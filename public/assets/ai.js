@@ -510,7 +510,7 @@ export async function findBridge(port = BRIDGE_PORT) {
 }
 // The bridge's version this page expects (bridge.mjs, VERSION): an older one is downloaded again.
 // The newest bridge; the page needs at least BRIDGE_NEEDS (an older one is downloaded again). 1.12.0 only adds /v1/tools.
-export const BRIDGE_VERSION = '1.13.0';
+export const BRIDGE_VERSION = '1.13.1';
 const BRIDGE_NEEDS = '1.11.0';
 // «Ver a mi IA en una terminal»: the bridge opens a window that shows the exact instructions and, live, what the AI
 // does. Chosen by the person, kept in this browser.

@@ -14,7 +14,7 @@ import { homedir, platform, tmpdir } from 'node:os';
 import path from 'node:path';
 import { AsyncLocalStorage } from 'node:async_hooks';
 
-const VERSION = '1.13.0';
+const VERSION = '1.13.1';
 const NAME = 'studium-bridge';
 const DEFAULT_PORT = 41730;
 const MAX_BODY = 64 * 1024 * 1024;
@@ -448,7 +448,7 @@ function writeRun(dir, body) {
   writeFileSync(path.join(dir, 'INSTRUCCIONES.md'), `${String(body.system ?? '')}\n\n---\n\n${String(body.text ?? '')}\n`, 'utf8');
   return names;
 }
-const placePrompt = (names, place) => `Trabajas en la carpeta de este trabajo, la carpeta actual; puedes ${MODES[place.mode].label}, solo dentro de ella. Sigue las instrucciones de ${place.rel}/INSTRUCCIONES.md.${names.length ? ` Lo que Studium te mandó está en ${place.rel}: ${names.join(', ')}. Léelo todo.` : ''} No toques la carpeta .studium. Responde solo con el resultado final que piden las instrucciones, sin comentarios antes ni después.`;
+const placePrompt = (names, place) => `Trabajas en la carpeta de este trabajo, la carpeta actual; puedes ${MODES[place.mode].label}, solo dentro de ella. Sigue las instrucciones de ${place.rel}/INSTRUCCIONES.md.${names.length ? ` Lo que Studium te mandó está en ${place.rel}: ${names.join(', ')}. Léelo todo.` : ''} No toques la carpeta .studium. No cambies, muevas ni borres los archivos que ya estaban en la carpeta, salvo que las instrucciones o la persona lo pidan expresamente. Responde solo con el resultado final que piden las instrucciones, sin comentarios antes ni después.`;
 // Where the AI leaves what it makes: «salida», inside the run's folder. Studium gets back every file in it.
 const OUT = (place) => (place ? `${place.rel}/salida` : 'salida');
 const outNote = (place) => ` Si las instrucciones piden archivos, escríbelos en ${OUT(place)}/ (y en ningún otro lugar).`;
@@ -615,7 +615,7 @@ function showStep(line, run = null) {
     if (c.type !== 'tool_use') continue;
     const target = c.input?.file_path ?? c.input?.path ?? c.input?.pattern ?? c.input?.command ?? '';
     const what = { Read: 'lee', Glob: 'busca archivos', Grep: 'busca en los archivos', Edit: 'edita', Write: 'escribe', MultiEdit: 'edita', NotebookEdit: 'edita el notebook', Bash: 'ejecuta' }[c.name] ?? c.name;
-    console.log(`    · ${what} ${String(target).slice(0, 140)}`);
+    console.log(`    · ${what} ${String(target).split(/[\\/]/).slice(-2).join('/').slice(0, 70)}`);
     run?.events.push({ at: Date.now(), kind: c.name, target: String(target).split(/[\\/]/).slice(-2).join('/').slice(0, 120) });
   }
   if (run && run.events.length > 400) run.events.splice(0, run.events.length - 400);
@@ -697,7 +697,7 @@ function claudeInWindow(b, { body, account, ask, allow, deny, cwd, dir, live, ti
   const transcript = path.join(home, 'projects', cwd.replace(/[^A-Za-z0-9]/g, '-'), `${session}.jsonl`);
   const done = path.join(dir, 'salida', 'LISTO');
   const again = resumeCommand(account, session);
-  console.log(`  Se abrió Claude Code en su propia ventana («Studium · Claude Code», sesión ${session}). Ahí lo ves trabajar; Esc lo detiene.`);
+  console.log('  Claude Code trabaja en su propia ventana («Studium · Claude Code»); Esc lo detiene.');
   const signal = asking.getStore();
   return new Promise((resolve, reject) => {
     // A continued session already has its earlier turns in its record: only what comes now is read.
@@ -730,7 +730,7 @@ function claudeInWindow(b, { body, account, ask, allow, deny, cwd, dir, live, ti
       readNew();
       if (existsSync(done)) {
         const outputs = readOutputs(path.join(dir, 'salida'));
-        console.log(`  Claude Code terminó. Su ventana sigue abierta para que sigas hablándole.\n      (otra vez, más tarde: ${again})`);
+        console.log('  ✓ Listo. Su ventana sigue abierta por si quieres seguir hablándole.');
         body.keepFolder = true; // Claude Code is still open in it
         end(() => resolve({ text: outputs['RESPUESTA.md'] || 'Listo.', session, resume: again }));
       } else if (LIMIT_SAID.test(lastSaid)) {
@@ -801,15 +801,14 @@ const ENGINES = {
       const deny = [...(mode ? [...mode.deny, ...never] : ['Bash', 'MultiEdit', 'NotebookEdit', ...never]), ...SECRETS];
       const links = (Array.isArray(body.links) ? body.links.slice(0, 10) : []).map(String).filter((u) => { try { return hosts.includes(new URL(u).hostname.toLowerCase()); } catch { return false; } });
       const ask = (body.place ? placePrompt(names, body.place) : prompt(names)) + outNote(body.place) + linksNote(links, body.place);
-      if (hosts.length) console.log(`  Puede abrir solo estos sitios: ${hosts.join(', ')}.`);
       const cwd = body.place ? body.place.path : dir;
       // The session to continue, only from the folder it worked in and while Claude Code still keeps it.
       const prevS = body.continue ? findSession(body.continue, body.place?.path ?? '') : null;
       const same = prevS?.cwd && path.resolve(prevS.cwd).toLowerCase() === path.resolve(cwd).toLowerCase() && existsSync(sessionFile(account, cwd, prevS.id));
       const resumeId = same ? prevS.id : '';
       const note = body.continue && !same ? (prevS?.cwd ? `Sesión nueva: la anterior trabajó en ${prevS.cwd}; para seguirla, presta esa carpeta otra vez.` : prevS ? 'Sesión nueva: la anterior trabajó en otra carpeta; para seguirla, presta la carpeta donde se escribió la guía.' : 'Sesión nueva: esta computadora ya no tiene la sesión anterior de esta guía.') : '';
-      if (resumeId) console.log(`  Sigue la sesión ${resumeId} de Claude Code, en la misma carpeta.`); else if (note) console.log(`  ${note}`);
-      console.log(`\nTu IA trabaja (${account.email || account.id}, ${body.model}${body.place ? `, en ${body.place.path}, puede ${MODES[body.place.mode].label}` : ', en una carpeta temporal'})…`);
+      console.log(`\nPedido de Studium: ${body.model}, ${body.place ? `en ${body.place.path} (${MODES[body.place.mode].label})` : 'en una carpeta temporal'}${hosts.length ? `; puede abrir ${hosts.join(', ')}` : ''}${resumeId ? '; sigue la sesión anterior' : ''}…`);
+      if (note) console.log(`  ${note}`);
       const live = progressOf(body.runId);
       if (body.watch && WIN) {
         const got = await claudeInWindow(b, { body, account, ask: ask + windowNote(body.place), allow, deny, cwd, dir, live, timeoutMs, resumeId, note });
@@ -827,7 +826,7 @@ const ENGINES = {
         if (result.session_id) {
           const again = resumeCommand(account, result.session_id);
           keepSession(result.session_id, cwd);
-          console.log(`  Para seguir hablando con tu IA sobre este pedido, en ${body.place ? body.place.path : 'cualquier carpeta'}:\n      ${again}`);
+          console.log('  ✓ Listo.');
           return { text: result.result, session: result.session_id, resume: again, continued: !!resumeId, note };
         }
         return result.result;
@@ -1323,17 +1322,14 @@ server.listen(port, '127.0.0.1', async () => {
   // First what the person needs (the code, the link), at once; then the AIs, one line each as soon as they are found.
   const code = `${port}.${TOKEN}`;
   const links = [...extraOrigins, SITE, ...(dev ? ['http://localhost:5173'] : [])].map((o) => `${o}/studium/#/ajustes?puente=${code}`);
-  console.log(`\nEl puente de Studium está abierto en este computador (puerto ${port}, versión ${VERSION}).\n`);
-  console.log('Para enlazarlo, copia este código y pégalo en Studium, en «Código de enlace del puente»:\n');
-  console.log(`    ${code}\n`);
-  console.log('O abre este enlace en el navegador donde tienes Studium abierto:');
-  for (const l of links) console.log(`    ${l}`);
-  console.log('\nBuscando tus IA en este computador (tarda unos segundos; puedes enlazar mientras tanto)...');
+  // Short (his words, 2026-11-28: «el puente es MUY labioso»): the code, the link, one line per AI, how to close it.
+  console.log(`\nPuente de Studium ${VERSION}, abierto. Tu código de enlace (pégalo en Studium):\n\n    ${code}\n`);
+  console.log(`O abre en tu navegador:\n${links.map((l) => `    ${l}`).join('\n')}\n`);
   const all = await detectAll();
   for (const e of all) {
-    const state = e.ready && e.paused ? `instalado, ${e.paused}` : e.ready ? `lista, ${e.detail}` : e.detail;
+    const who = (e.accounts ?? []).filter((a) => a.ready).map((a) => a.email || a.id).join(', ');
+    const state = e.ready && e.paused ? `instalado, ${e.paused}` : e.ready ? who || 'lista' : e.detail;
     console.log(`  ${e.ready && !e.paused ? '✓' : '·'} ${e.name}: ${state}`);
-    for (const a of e.accounts ?? []) if (a.ready) console.log(`      cuenta ${a.email || a.id}${a.plan ? ` (plan ${a.plan})` : ''} · carpeta ${a.id}`);
   }
-  console.log('\nListo. Déjalo abierto mientras Studium usa tu IA; al cerrar esta ventana (o con Ctrl+C), el puente se apaga.\n');
+  console.log('\nDéjalo abierto mientras usas Studium. Ctrl+C o cerrar esta ventana lo apaga.\n');
 });
