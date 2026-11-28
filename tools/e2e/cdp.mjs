@@ -26,6 +26,10 @@ export async function open({ port = 9333, width = 1463, height = 746, shots = '.
   await send('Runtime.enable');
   await send('Page.enable');
   await send('DOM.enable');
+  // The person's real bridge (port 41730) may be open on this computer while the tests run: the page would find it
+  // and choose it, and the result would depend on the machine. Tests use fake bridges on ports of their own.
+  await send('Network.enable');
+  await send('Network.setBlockedURLs', { urls: ['http://127.0.0.1:41730/*', 'http://localhost:41730/*'] });
   await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
   const js = async (expression) => {
     const r = await send('Runtime.evaluate', { expression: `(async () => { ${expression} })()`, awaitPromise: true, returnByValue: true });

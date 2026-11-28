@@ -28,6 +28,10 @@ try {
   await W(2500);
   // THEME=dark runs it all in the dark theme (his report: the error screen mixed light and dark).
   if (process.env.THEME === 'dark') { await B.js(`const { prefs } = await import('/studium/assets/prefs.js'); prefs.set({ theme: 'dark' }); return 1;`); await W(800); }
+  // No AI connected, whatever an earlier run left on this account (keys follow the account: estudio.mjs connects a
+  // fake Gemini key to the same test member).
+  await B.js(`const ai = await import('/studium/assets/ai.js'); for (const w of ai.connected()) ai.forget(w.startsWith('bridge:') ? 'bridge' : w); return 1;`);
+  await W(800);
   await B.js(`location.hash = '#/trabajos';`);
   await B.wait(`document.querySelector('[data-tj="new"]')`);
   ok('signed in and on Trabajos', true);
