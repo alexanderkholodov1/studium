@@ -23,5 +23,8 @@ export function markWip(view) {
 export function markBeta() {
   if (!BETA) return;
   document.documentElement.classList.add('is-beta');
-  if (!document.querySelector('.beta-ribbon')) document.body.insertAdjacentHTML('beforeend', `<a class="beta-ribbon" href="#/novedades" title="Studium beta · v${VERSION}">Beta</a>`);
+  // Which beta and what a beta is (his words, 2026-11-28: «hay que decir qué beta es, no solo BETA»).
+  const m = VERSION.match(/^(\d+\.\d+\.\d+)-beta\.(\d+)/);
+  const which = m ? `Beta ${m[2]} de la ${m[1]}` : 'Beta';
+  if (!document.querySelector('.beta-ribbon')) document.body.insertAdjacentHTML('beforeend', `<a class="beta-ribbon" href="#/novedades" title="Versión de prueba de Studium (v${VERSION}): trae lo nuevo antes de que salga para todos. Usa tu misma cuenta y tus datos; algo puede fallar o cambiar. Cuéntalo con «Feedback»."><b>${which}</b><span class="beta-what"> · versión de prueba</span></a>`);
 }

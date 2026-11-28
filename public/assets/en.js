@@ -1222,3 +1222,17 @@ Object.assign(EN, {
   'Usa tu Claude Code, Codex o Antigravity, con la suscripción que ya tienes, desde tu computadora. Funciona solo mientras está abierto y solo con pedidos de Studium; se apaga cerrando su ventana. ¿Nunca abriste una terminal? Usa la forma por chat, arriba.': 'Uses your Claude Code, Codex or Antigravity, with the subscription you already have, from your computer. It works only while it is open and only with Studium’s requests; it stops when you close its window. Never opened a terminal? Use the chat way, above.',
   'Qué responde, cuánto te queda y cuándo se reinicia.': 'What answers, how much you have left and when it resets.',
 });
+Object.assign(EN, {
+  '· versión de prueba': '· test version',
+  'también escribe lo que hace en su propia carpeta de Studium (.studium), dentro de esta; tus archivos no los cambia, salvo que se lo pidas; no ejecuta comandos': 'also writes what it makes in Studium’s own folder (.studium), inside this one; it does not change your files unless you ask; it runs no commands',
+  'además usa git aquí (commits y push a tu nombre) cuando se lo pides; tus archivos no los cambia sin que se lo pidas': 'also uses git here (commits and push in your name) when you ask; it does not change your files without your asking',
+  'y, en la carpeta donde lo guardaste, ábrelo con': 'and, in the folder where you saved it, open it with',
+  '. Si tenías abierto uno anterior, ciérralo antes (Ctrl+C en su ventana).': '. If you had an older one open, close it first (Ctrl+C in its window).',
+  'O conecta una carpeta por el puente, sin subir nada': 'Or connect a folder through the bridge, uploading nothing',
+  'La guía es privada: solo tú la ves en Studium.': 'The guide is private: only you see it in Studium.',
+});
+PATTERNS.push(
+  [/^Beta (\d+) de la ([\d.]+)$/, 'Beta $1 of $2'],
+  [/^Para usar tus carpetas necesitas el puente ([\d.]+):$/, 'To use your folders you need bridge $1:'],
+  [/^Versión de prueba de Studium \(v([^)]+)\): trae lo nuevo antes de que salga para todos\. Usa tu misma cuenta y tus datos; algo puede fallar o cambiar\. Cuéntalo con «Feedback»\.$/, 'Studium’s test version (v$1): what is new, before it reaches everyone. Same account, same data; something may fail or change. Tell us with «Feedback».'],
+);

@@ -1081,7 +1081,7 @@ async function folderStateNow(id) {
 const usesFolder = () => ai.choice('solution').provider === 'bridge:claude' && !ai.bridgeOld();
 const FOLDER_GONE = 'Tu carpeta se desconectó del puente (se cerró o reinició el puente, o pasó el tiempo que la prestaste). No escribí nada en otra carpeta: elígela otra vez aquí abajo, o elige «Solo lo que trajiste».';
 const MODE_TEXT = { read: 'Solo leer', write: 'Leer y escribir archivos', git: 'Leer, escribir y usar git' };
-const MODE_WHY = { read: 'lee tus archivos; no cambia nada', write: 'también crea y edita archivos de esta carpeta, nunca fuera de ella; no ejecuta comandos', git: 'también usa git aquí (commits y push a tu nombre); nada más' };
+const MODE_WHY = { read: 'lee tus archivos; no cambia nada', write: 'también escribe lo que hace en su propia carpeta de Studium (.studium), dentro de esta; tus archivos no los cambia, salvo que se lo pidas; no ejecuta comandos', git: 'además usa git aquí (commits y push a tu nombre) cuando se lo pides; tus archivos no los cambia sin que se lo pidas' };
 // The choice of where the AI works: a temporary folder, or one of the person's folders with its permission.
 // The folder where the person opened the bridge, which the bridge knows (and the browser never does): lent with one tap,
 // without the folder dialog (his words: «no me debe volver a preguntar la carpeta»; another one does open the dialog).
@@ -1100,7 +1100,7 @@ function hereHTML() {
 function placeHTML(now) {
   const f = (ai.bridgeOf()?.folders ?? []).find((x) => x.id === now && !x.expired && x.exists !== false);
   const modeSel = (x) => `<select data-tj-mode="${esc(x.id)}" aria-label="Permiso en ${esc(x.name)}">${Object.entries(MODE_TEXT).map(([k, v]) => `<option value="${k}" ${x.mode === k ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select>`;
-  if (ai.bridgeOld()) return `<p class="tj-warn">Para usar tus carpetas, actualiza el puente: <a href="${esc(ai.BRIDGE_URL)}" download="studium-bridge.mjs">descárgalo</a>, ciérralo (Ctrl+C) y ábrelo con <code>${esc(ai.bridgeCommand())}</code>. <button type="button" class="link" data-tj="bridge-recheck">Ya lo abrí</button></p>`;
+  if (ai.bridgeOld()) return `<p class="tj-warn">Para usar tus carpetas necesitas el puente ${esc(ai.BRIDGE_VERSION)}: <a href="${esc(ai.BRIDGE_URL)}" download="studium-bridge.mjs">descárgalo</a> y, en la carpeta donde lo guardaste, ábrelo con <code class="bridge-cmd">${esc(ai.bridgeCommand())}</code> <button type="button" class="link" data-ai-copy="${esc(ai.bridgeCommand())}">copiar</button>. Si tenías abierto uno anterior, ciérralo antes (Ctrl+C en su ventana). <button type="button" class="link" data-tj="bridge-recheck">Ya lo abrí</button></p>`;
   const cwd = String(ai.bridgeOf()?.cwd ?? '');
   const here = hereName();
   const norm = (x) => String(x ?? '').toLowerCase().replace(/[\\/]+$/, '');
@@ -1170,7 +1170,7 @@ function bringHTML() {
   return `<div class="tj-sources">
       ${rows.length ? `<ul class="tj-files">${rows.join('')}</ul>` : ''}
       ${draft.addLink ? `<p class="tj-linkadd"><input class="tj-input" name="link" type="url" inputmode="url" placeholder="https://… (la página del profe, un documento, un repositorio de GitHub)" maxlength="500" autocomplete="off"> <button type="button" class="button ghost small" data-tj="src-link-add">Agregar</button></p>` : ''}
-      <p class="tj-addsrc">${f ? '' : '<button type="button" class="link" data-tj="src-folder">+ Una carpeta de tu computadora</button>'} <button type="button" class="link" data-tj="src-link">+ Un enlace o un repositorio de GitHub</button> ${infoButton('fuentes', 'De dónde saca tu IA la información')}</p>
+      <p class="tj-addsrc"><button type="button" class="link" data-tj="src-link">+ Un enlace o un repositorio de GitHub</button> ${infoButton('fuentes', 'De dónde saca tu IA la información')}</p>
       ${draft.srcBridge && bridgeLive.state !== 'ok' ? `<div data-bridge-state>${bridgeStateHTML()}</div><p class="fine">O, sin el puente, sube sus archivos con «Elegir una carpeta…».</p>` : ''}
       <p class="fine" id="tj-src-status" role="status"></p>
       ${links.length ? `<p class="fine">Claude Code abre los enlaces por el puente (solo esos sitios) y la guía guarda lo que leyó.${!paired ? ' Con otra IA, solo recibe la dirección.' : ai.bridgeAtLeast('1.12.0') ? '' : ` Tu puente no los abre todavía: <a href="${esc(ai.BRIDGE_URL)}" download="studium-bridge.mjs">descarga la versión ${esc(ai.BRIDGE_VERSION)}</a> y ábrelo otra vez.`}</p>` : ''}
@@ -1251,6 +1251,7 @@ function renderDraft(error = '') {
         <span class="fine">o pulsa para elegir archivos · puedes traer varios, de una vez o uno por uno</span>
       </label>
       <p class="tj-folderpick"><label class="button ghost small"><input type="file" name="folder" webkitdirectory multiple hidden> Elegir una carpeta…</label>
+        ${(ai.bridgeOf()?.folders ?? []).some((x) => x.id === draft.workspace && !x.expired && x.exists !== false) ? '' : '<button type="button" class="link" data-tj="src-folder">O conecta una carpeta por el puente, sin subir nada</button>'}
         ${draft.broughtFolder ? `<span class="fine">Trajiste la carpeta <b>${esc(draft.broughtFolder)}</b>${draft.folderNote ? ` (${esc(draft.folderNote)})` : ''}. Si tu IA trabaja con el puente, en «Tu IA» puedes hacer que trabaje directamente en ella.</span>` : ''}</p>
       ${draft.kept ? `<p class="tj-kept">Ya está guardado ${isStudy(draft) ? 'el material' : 'el enunciado'} que trajiste${draft.kept.files.length ? `, con ${draft.kept.files.slice(0, 4).map((f) => `«${esc(f.name)}»`).join(', ')}${draft.kept.files.length > 4 ? ` y ${draft.kept.files.length - 4} más` : ''}` : ''}. Lo que traigas ahora se agrega a eso.</p>` : ''}
       ${draft.unread?.length ? `<p class="tj-warn">No pude leer ${draft.unread.map((n) => `«${esc(n)}»`).join(', ')}: puede que esté abierto en otro programa, se haya movido o se esté sincronizando (OneDrive). Ciérralo o espera, y vuelve a traerlo.</p>` : ''}
@@ -1341,7 +1342,7 @@ function renderDraft(error = '') {
     control = `<p class="tj-sentence">${sentence}</p>
       ${ai.ready() ? ai.pickerHTML('solution') : '<p class="tj-warn">Para escribirla necesitas una IA conectada. <button type="button" class="link" data-tj="connect" data-vendor="gemini">Conectar Gemini, gratis</button>, o créala ahora y escríbela después.</p>'}
       ${ai.promptHTML((ai.choice('solution').provider === 'bridge:claude' && draft.prefs.writeAll !== 'outline' && !ai.bridgeOld() ? wholePrompt : outlinePrompt)({ parts: draft.parts, course: draft.course, deadline: deadlineText(draftDeadline()), prefs: s ? studyPrefs(draft) : draft.prefs }), '', s ? 'tu material' : 'el enunciado y lo que trajiste')}
-      <p class="tj-vis">${s ? 'Solo la ves tú.' : 'Lo ven solo tú y quienes invites después: tus amigos de Studium, o quien tenga su enlace.'}</p>`;
+      <p class="tj-vis">${s ? 'La guía es privada: solo tú la ves en Studium.' : 'Lo ven solo tú y quienes invites después: tus amigos de Studium, o quien tenga su enlace.'}</p>`;
   }
   root.innerHTML = `<form class="tj-wizard panel glass" id="tj-wizard" data-d="${esc(draft.id)}" data-at="${draft.at}">
       <div class="tj-dots" aria-hidden="true">${dots}</div>
@@ -2629,7 +2630,7 @@ function wire(root) {
     if (kind === 'draft-resume') { const d = await getDraft(b.dataset.id); if (d) { draft = d; renderDraft(); } return; }
     if (kind === 'draft-drop') {
       const card = b.closest('.tj-card');
-      if (b.dataset.sure) { await dropDraft(b.dataset.id); await renderList(); return; }
+      if (b.dataset.sure) { await dropDraft(b.dataset.id); await (root?.id === 'eg-body' ? renderStudyList() : renderList()); return; }
       b.dataset.sure = '1'; b.textContent = '¿Eliminar este borrador? Pulsa otra vez'; card?.classList.add('asking');
       return;
     }
@@ -2999,21 +3000,66 @@ async function renderStudyList() {
   const [drafts, ids] = await Promise.all([listDrafts('estudio'), myIds()]);
   const rows = (await Promise.all(ids.map((id) => getDoc(tRef(id)).then((x) => (x.exists() ? { id, ...x.data() } : null)).catch(() => null))))
     .filter((r) => r && isStudy(r) && r.owner === uid()).sort((a, b) => (b.updated?.seconds ?? 0) - (a.updated?.seconds ?? 0));
-  const shared = await getDocs(query(collection(db, 'publicas'), where('visibility', '==', 'public'), limit(60))).then((q) => q.docs.map((d) => ({ id: d.id, ...d.data() }))).catch(() => []);
-  const date = (d) => (d ? new Date(`${d.slice(0, 10)}T12:00`).toLocaleDateString('es', { day: 'numeric', month: 'short' }) : '');
+  // Guides other students made public (their own appear once, in «Tus guías»; his words, 2026-11-28: the split into
+  // shared and not shared, the layout and the missing information were confusing).
+  const others = await getDocs(query(collection(db, 'publicas'), where('visibility', '==', 'public'), limit(60)))
+    .then((q) => q.docs.map((d) => ({ id: d.id, ...d.data() })).filter((r) => r.kind === 'estudio' && r.owner !== uid() && !ids.includes(r.id))).catch(() => []);
+  const topics = await Promise.all(rows.map((r) => (r.outline ? unpack(r.outline).then((s) => JSON.parse(s)?.hitos?.length ?? 0).catch(() => 0) : 0)));
+  // One list: drafts and guides, by the day of their evaluation (the next first; then those without a day; then the
+  // ones already past, at the end and quieter).
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const dayOf = (d) => (d ? new Date(`${String(d).slice(0, 10)}T00:00`) : null);
+  const items = [
+    ...drafts.map((d) => ({ draft: d, title: d.title || (d.course ? `Guía de ${d.course}` : 'Guía sin nombre'), course: d.course ?? '', day: dayOf(d.date) })),
+    ...rows.map((r, i) => ({ row: r, title: r.title, course: r.course ?? '', day: dayOf(r.deadline), topics: topics[i] })),
+  ];
+  const rank = (x) => (!x.day ? 1 : x.day < today ? 2 : 0);
+  items.sort((a, b) => rank(a) - rank(b) || (a.day && b.day ? (rank(a) === 2 ? b.day - a.day : a.day - b.day) : 0));
+  const dateBox = (day) => {
+    if (!day) return '<div class="es-day none" aria-hidden="true"><b>—</b><small>sin fecha</small></div>';
+    return `<div class="es-day"><b>${day.getDate()}</b><small>${esc(day.toLocaleDateString('es', { month: 'short' }).replace('.', ''))}</small></div>`;
+  };
+  const whenText = (day) => {
+    if (!day) return 'Sin fecha de evaluación.';
+    const n = Math.round((day - today) / 86400000);
+    const long = day.toLocaleDateString('es', { weekday: 'long', day: 'numeric', month: 'long' });
+    return n < 0 ? `La evaluación fue el ${long}.` : n === 0 ? '<b>La evaluación es hoy.</b>' : n === 1 ? '<b>La evaluación es mañana.</b>' : `Evaluación el ${long}, <b>en ${n} días</b>.`;
+  };
+  const VIS_TEXT = { private: 'Privada: solo tú la ves.', link: 'La lee quien tenga el enlace.', public: 'Pública: otros estudiantes la ven en Studium.' };
+  const savedAt = (t) => new Date(t).toLocaleString('es', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const card = (x) => {
+    const past = x.day && x.day < today;
+    if (x.draft) {
+      const d = x.draft;
+      return `<div class="tj-card tj-draft es-row glass ${past ? 'past' : ''}" data-id="${esc(d.id)}">${dateBox(x.day)}
+        <div class="es-main"><b class="no-i18n">${esc(x.title)}</b><span class="es-course no-i18n">${esc(x.course)}</span>
+          <p class="es-state"><span class="es-tag draft">Sin terminar</span> Te quedaste en «${esc(questionsOf(d)[d.at]?.ask ?? '')}»${d.files?.length ? `, con ${d.files.length} ${d.files.length === 1 ? 'archivo' : 'archivos'}` : ''}. Guardada el ${esc(savedAt(d.saved))}.</p>
+          <p class="es-when">${whenText(x.day)}</p></div>
+        <div class="es-act"><button type="button" class="button primary small" data-tj="draft-resume" data-id="${esc(d.id)}">Seguir</button><button type="button" class="link danger" data-tj="draft-drop" data-id="${esc(d.id)}">Eliminar</button></div></div>`;
+    }
+    const r = x.row;
+    const state = r.outline ? `<span class="es-tag ok">Lista</span> ${x.topics ? `${x.topics} ${x.topics === 1 ? 'tema' : 'temas'} para estudiar.` : 'Escrita por tu IA.'}` : '<span class="es-tag todo">Sin escribir</span> Tiene tu material; falta que tu IA la escriba.';
+    return `<div class="tj-card es-row glass ${past ? 'past' : ''}" data-id="${esc(r.id)}">${dateBox(x.day)}
+        <a class="es-main" href="#/estudio/${esc(r.id)}"><b class="no-i18n">${esc(x.title)}</b><span class="es-course no-i18n">${esc(x.course)}</span>
+          <p class="es-state">${state} <span class="es-vis">${VIS_TEXT[visOf(r)] ?? ''}</span></p>
+          <p class="es-when">${whenText(x.day)}</p></a>
+        <div class="es-act"><a class="button ${r.outline ? 'ghost' : 'primary'} small" href="#/estudio/${esc(r.id)}">${r.outline ? 'Estudiar' : 'Escribirla'}</a>
+          <details class="tj-menu"><summary aria-label="Más opciones de ${esc(r.title)}">⋯</summary><div class="tj-menu-list glass">
+            <a href="#/estudio/${esc(r.id)}">Abrir la guía</a>
+            <span class="tj-menu-note">${VIS_TEXT[visOf(r)] ?? ''} Cámbialo dentro de la guía, arriba.</span>
+            <button type="button" class="danger" data-tj="delete-ask" data-id="${esc(r.id)}">Eliminar…</button>
+          </div></details></div>
+        <div class="tj-card-extra" data-extra></div></div>`;
+  };
+  const pastFrom = items.findIndex((x) => rank(x) === 2);
   root.innerHTML = `<div class="page-head"><h1>Estudiar</h1><button type="button" class="button primary" data-tj="study-new">Empezar una guía nueva</button></div>
-    <p class="lede-small tj-lede">Prepara una evaluación con una guía de estudio, tema por tema, entendiendo cada concepto.</p>
-    ${draftsHTML(drafts)}${drafts.length && rows.length ? '<h2 class="tj-sub">Tus guías</h2>' : ''}
-    ${rows.length ? `<div class="tj-cards">${rows.map((r) => `<div class="tj-card glass" data-id="${esc(r.id)}">
-        <a class="tj-card-main" href="#/estudio/${esc(r.id)}"><b class="no-i18n">${esc(r.title)}</b><span class="fine"><span class="no-i18n">${esc(r.course ?? '')}</span>${r.deadline ? `<br>evaluación: ${esc(date(r.deadline))}` : ''}${r.outline ? '' : '<br><b>todavía sin escribir</b>'}</span></a>
-        <details class="tj-menu"><summary aria-label="Más opciones de ${esc(r.title)}">⋯</summary><div class="tj-menu-list glass">
-          <a href="#/estudio/${esc(r.id)}">Abrir la guía</a>
-          <span class="tj-menu-note">${visOf(r) === 'private' ? 'Solo la ves <b>tú</b>.' : visOf(r) === 'link' ? 'La lee <b>quien tenga el enlace</b>.' : '<b>Pública</b> en Studium.'} Cámbialo en la guía, arriba.</span>
-          <button type="button" class="danger" data-tj="delete-ask" data-id="${esc(r.id)}">Eliminar…</button>
-        </div></details>
-        <div class="tj-card-extra" data-extra></div></div>`).join('')}</div>` : drafts.length ? '' : '<p class="fine">Todavía no tienes guías de estudio.</p>'}
-    ${shared.length ? `<h2 class="tj-sub">Compartidas en Studium</h2><div class="tj-cards">${shared.map((r) => `<div class="tj-card glass">
-        <a class="tj-card-main" href="#/${r.kind === 'estudio' ? 'estudio' : 'trabajos'}/${esc(r.id)}"><b class="no-i18n">${esc(r.title)}</b><span class="fine"><span class="no-i18n">${esc(r.course ?? '')}</span> · ${r.kind === 'estudio' ? 'guía de estudio' : 'guía de solución'}${r.ownerName ? ` · <span class="no-i18n">${esc(r.ownerName)}</span>` : ''}</span></a></div>`).join('')}</div>` : ''}
+    <p class="lede-small tj-lede">Prepara una evaluación con una guía de estudio: tu IA lee tu material y la escribe tema por tema, con ejemplos y preguntas como las del examen.</p>
+    <h2 class="tj-sub">Tus guías</h2>
+    ${items.length ? `<div class="es-list">${items.map((x, i) => `${i === pastFrom && i > 0 ? '<h3 class="es-past-head">Evaluaciones que ya pasaron</h3>' : ''}${card(x)}`).join('')}</div>`
+      : '<div class="es-empty glass"><p><b>Todavía no tienes guías de estudio.</b> Empieza una con «Empezar una guía nueva»: dices qué evaluación preparas, traes tu material y tu IA la escribe.</p></div>'}
+    ${others.length ? `<h2 class="tj-sub">De otros estudiantes</h2>
+      <p class="fine es-others-lede">Guías de estudio que otros hicieron públicas. Puedes leerlas y hacer tu propia copia.</p>
+      <div class="es-others">${others.map((r) => `<a class="es-other glass" href="#/estudio/${esc(r.id)}"><b class="no-i18n">${esc(r.title)}</b><span class="no-i18n">${esc(r.course ?? '')}</span><small>${r.ownerName ? `de <span class="no-i18n">${esc(r.ownerName)}</span>` : ''}${r.deadline ? `${r.ownerName ? ' · ' : ''}para el ${esc(dayOf(r.deadline).toLocaleDateString('es', { day: 'numeric', month: 'short' }))}` : ''}</small></a>`).join('')}</div>` : ''}
     <p class="fine tj-more-links">También en Estudiar: <a href="#/estudiar/escritorio">Tu escritorio</a>, todo el material de tus materias ordenado en carpetas; y las <a href="#/guias">guías de la comunidad</a>.</p>`;
   listRows = rows;
 }

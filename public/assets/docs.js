@@ -36,7 +36,7 @@ export const DOCS = [
       { text: '«Sin carpeta tuya»: Studium copia lo que trajiste a una carpeta temporal, tu IA trabaja ahí y el puente la borra al terminar.', sel: '[data-tj-ws][value="temp"]' },
       { text: 'Una carpeta tuya se presta con la ventana de tu computadora (o, si es donde abriste el puente, con un toque). La página nunca ve la ruta hasta que tú la eliges.', sel: '.tj-places' },
       { text: '«Solo leer»: tu IA lee, busca y lista archivos; no cambia nada ni ejecuta comandos.', sel: '[data-tj-mode]' },
-      { text: '«Leer y escribir archivos»: además crea y edita archivos de esa carpeta, nunca fuera de ella; tampoco ejecuta comandos.' },
+      { text: '«Leer y escribir archivos»: además escribe lo que hace en su propia carpeta de Studium (.studium), dentro de la tuya; tus archivos no los cambia, salvo que se lo pidas. Nunca escribe fuera de esa carpeta ni ejecuta comandos.' },
       { text: '«Leer, escribir y usar git»: además puede usar git ahí, y solo estos comandos: status, diff, log, add, commit, push, pull, switch y branch.' },
       { text: 'El préstamo dura lo que elegiste (una hora, 8 horas o una semana; 8 por defecto) y Studium lo suelta cuando la guía queda escrita. Cerrar el puente también lo olvida.' },
     ],

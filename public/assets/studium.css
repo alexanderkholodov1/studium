@@ -3797,3 +3797,55 @@ canvas.prop { display: block; }
 /* The map's credits sit above the floating «?» and Feedback, never under them. */
 @media (min-width: 861px) { .map-credits { bottom: 66px; } }
 .fb-fab-icon { flex: none; }
+
+/* The beta ribbon says which beta and what it is; on the phone only which one, above the tab bar. */
+.beta-ribbon { letter-spacing: .04em; text-transform: none; font-size: 12.5px; }
+.beta-ribbon b { font-weight: 850; }
+.beta-ribbon .beta-what { font-weight: 650; }
+@media (max-width: 860px) { .beta-ribbon { bottom: calc(max(12px, env(safe-area-inset-bottom)) + 74px); } .beta-ribbon .beta-what { display: none; } }
+
+/* Estudiar: one list of your guides, by the day of their evaluation; each row says its day, its state and what to do. */
+.es-list { display: grid; gap: 10px; }
+.es-row { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; align-items: center; gap: 18px; padding: 14px 18px; }
+.es-row.tj-draft { padding: 14px 18px; }
+.es-row.past { opacity: .72; }
+.es-day { display: grid; place-items: center; width: 64px; height: 64px; border-radius: 16px; background: color-mix(in oklab, var(--blue) 14%, transparent); line-height: 1; }
+.es-day b { font: 800 26px var(--display); }
+.es-day small { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-top: -10px; }
+.es-day.none { background: color-mix(in oklab, var(--ink) 6%, transparent); }
+.es-day.none b { font-size: 18px; color: var(--muted); }
+.es-day.none small { text-transform: none; letter-spacing: 0; font-size: 11px; }
+.es-main { display: grid; gap: 2px; min-width: 0; padding: 0; color: var(--ink); text-decoration: none; }
+.es-main > b { font: 750 19px var(--display); overflow-wrap: anywhere; }
+.es-course { color: var(--muted); font-size: 14px; }
+.es-state, .es-when { margin: 4px 0 0; font-size: 14px; line-height: 1.45; }
+.es-when { margin-top: 0; color: var(--muted); }
+.es-vis { color: var(--muted); }
+.es-tag { display: inline-block; padding: 1px 9px; margin-right: 4px; border-radius: 999px; font: 700 12px var(--display); vertical-align: 1px; }
+.es-tag.ok { background: color-mix(in oklab, var(--teal, #13987f) 22%, transparent); }
+.es-tag.todo { background: var(--butter, #ffe08a); color: #3b2a00; }
+.es-tag.draft { border: 1.5px dashed color-mix(in oklab, var(--blue) 55%, transparent); }
+.es-act { display: flex; align-items: center; gap: 10px; }
+.es-act .tj-menu { position: relative; top: auto; right: auto; }
+.es-row .tj-card-extra { grid-column: 1 / -1; }
+.es-row .tj-card-extra:not(:empty) { padding: 0; }
+.es-past-head { margin: 14px 0 0; font-size: 14px; color: var(--muted); font-weight: 650; }
+.es-empty { padding: 18px 20px; }
+.es-empty p { margin: 0; }
+.es-others-lede { margin: -4px 0 10px; }
+.es-others { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
+.es-other { display: grid; gap: 2px; padding: 14px 16px; color: var(--ink); text-decoration: none; }
+.es-other b { font: 700 16px var(--display); }
+.es-other span, .es-other small { color: var(--muted); font-size: 13px; }
+@media (max-width: 640px) {
+  .es-row { grid-template-columns: 52px minmax(0, 1fr); gap: 12px; }
+  .es-day { width: 52px; height: 52px; }
+  .es-act { grid-column: 2; }
+}
+/* The rows of Estudiar are not the old cards: none of their spacing or bold titles inside. */
+.es-row { gap: 4px 18px; }
+.es-row .es-main > * { margin: 0; padding: 0; }
+.es-row .es-main { gap: 3px; align-content: center; }
+.es-row .es-state { margin-top: 4px; }
+.es-row .es-state b, .es-row .es-when b { font: inherit; font-weight: 700; }
+.es-row .es-main > b { font: 750 19px var(--display); }

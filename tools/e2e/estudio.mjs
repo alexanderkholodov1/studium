@@ -28,6 +28,10 @@ try {
   await B.wait(`document.querySelector('input[type=password]')?.offsetParent`);
   await B.js(`const f = [...document.querySelectorAll('input')].filter((i) => i.offsetParent); const em = f.find((i) => i.type === 'email' || /mail/i.test(i.name)); const pw = f.find((i) => i.type === 'password'); em.value = ${JSON.stringify(email)}; pw.value = ${JSON.stringify(password)}; em.dispatchEvent(new Event('input', { bubbles: true })); pw.dispatchEvent(new Event('input', { bubbles: true })); pw.form.requestSubmit();`);
   await W(2500);
+  // No AI connected at the start, whatever an earlier run left on this account (keys follow the account; this test
+  // connects a fake Gemini key further down).
+  await B.js(`const ai = await import('/studium/assets/ai.js'); for (const w of ai.connected()) ai.forget(w.startsWith('bridge:') ? 'bridge' : w); return 1;`);
+  await W(800);
   await B.js(`localStorage.setItem('studium-lang', 'es');`);
 
   // Estudiar: the same page as Trabajos — a title, «Empezar una guía nueva», no tabs, no «en construcción» tape
