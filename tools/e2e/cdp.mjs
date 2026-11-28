@@ -1,11 +1,19 @@
 // A small Chrome DevTools Protocol driver: headless Chrome with its own profile, nothing downloaded.
 import { spawn } from 'node:child_process';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, rmSync, readdirSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
+// Profiles of earlier runs that ended without closing (more than an hour old): removed.
+function dropOld() {
+  for (const n of readdirSync(tmpdir()).filter((x) => x.startsWith('studium-e2e-'))) {
+    const p = path.join(tmpdir(), n);
+    try { if (Date.now() - statSync(p).mtimeMs > 3600_000) rmSync(p, { recursive: true, force: true }); } catch { /* in use */ }
+  }
+}
 export async function open({ port = 9333, width = 1463, height = 746, shots = '.' } = {}) {
+  dropOld();
   const profile = mkdtempSync(path.join(tmpdir(), 'studium-e2e-'));
   const chrome = spawn(CHROME, ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, `--window-size=${width},${height}`, '--no-first-run', '--no-default-browser-check', 'about:blank'], { stdio: 'ignore' });
   let list = null;
@@ -45,6 +53,16 @@ export async function open({ port = 9333, width = 1463, height = 746, shots = '.
     if (!nodeId) throw new Error(`no ${selector}`);
     await send('DOM.setFileInputFiles', { nodeId, files });
   };
-  const close = () => { try { ws.close(); } catch { /* gone */ } chrome.kill(); setTimeout(() => { try { rmSync(profile, { recursive: true, force: true }); } catch { /* in use */ } }, 1500); };
+  // The test's Chrome profile is removed when it closes (his rule: what an agent leaves behind is cleaned up). The
+  // tests exit right after close(), so the profile is removed once Chrome has exited, and again, synchronously, when
+  // the test process ends; profiles left by an earlier crashed run are removed when the next run opens.
+  const drop = () => { try { rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } catch { /* in use */ } };
+  process.on('exit', () => { try { chrome.kill(); } catch { /* gone */ } drop(); });
+  const close = () => new Promise((done) => {
+    try { ws.close(); } catch { /* gone */ }
+    if (chrome.exitCode != null) { drop(); done(); return; }
+    chrome.once('exit', () => { setTimeout(() => { drop(); done(); }, 300); });
+    chrome.kill();
+  });
   return { send, js, wait, go, shot, setFiles, logs, close };
 }
