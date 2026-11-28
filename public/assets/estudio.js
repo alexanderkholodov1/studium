@@ -67,12 +67,31 @@ function shape(g) {
 /* ---------- formatting ---------- */
 let terms = [];
 function prepareTerms() {
-  terms = (G?.outline?.glosario ?? []).filter((g) => g.termino.length > 1).map((g) => ({
+  terms = (G?.outline?.glosario ?? []).filter((g) => g.termino.length > 1).sort((a, b) => b.termino.length - a.termino.length).map((g) => ({
     low: g.termino.toLowerCase(), def: esc(`${g.siglas ? `${g.siglas}. ` : ''}${g.en ? `(en inglés: ${g.en}) ` : ''}${g.definicion}`),
     rx: new RegExp(`(^|[^\\wáéíóúñ])(${g.termino.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})(?=[^\\wáéíóúñ]|$)`, 'i'),
   }));
 }
-const withTerms = (html) => { let out = html; const low = html.toLowerCase(); for (const t of terms) if (low.includes(t.low)) out = out.replace(t.rx, (m, pre, w) => `${pre}<dfn title="${t.def}">${w}</dfn>`); return out; };
+// The first time a term appears in a paragraph it gets its definition on hover; only in the text, never inside a tag or
+// another term's definition (a definition that names another term printed «…">UDP» in the guide, his report).
+function withTerms(html) {
+  let out = html;
+  const low = html.toLowerCase();
+  for (const t of terms) {
+    if (!low.includes(t.low)) continue;
+    const parts = out.split(/(<[^>]*>)/);
+    let inside = 0;
+    for (let i = 0; i < parts.length; i += 1) {
+      const p = parts[i];
+      if (i % 2) { if (/^<dfn\b/i.test(p)) inside += 1; else if (/^<\/dfn>/i.test(p)) inside -= 1; continue; }
+      if (inside || !t.rx.test(p)) continue;
+      parts[i] = p.replace(t.rx, (m, pre, w) => `${pre}<dfn title="${t.def}">${w}</dfn>`);
+      break;
+    }
+    out = parts.join('');
+  }
+  return out;
+}
 const inline = (s) => String(s ?? '').split('`').map((part, i) => (i % 2 ? `<code>${esc(part)}</code>` : withTerms(esc(part).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/(^|[^*])\*([^*\s][^*]*)\*/g, '$1<i>$2</i>')))).join('');
 function md(text) {
   return String(text ?? '').split(/```/).map((b, i) => {
@@ -382,9 +401,23 @@ async function keepSession(id) {
   if (G.owner === uid()) await setDoc(tRef(G.id), { session: id, updated: serverTimestamp() }, { merge: true }).catch((e) => console.warn('session', e));
 }
 const claude = () => ai.choice('solution').provider === 'bridge:claude';
+// The folder lent to the bridge for this guide, while it is still lent.
+const lentFolder = () => { const id = local(FOLDERS)[G.id]; return id ? (ai.bridgeOf()?.folders ?? []).find((f) => f.id === id && !f.expired && f.exists !== false) ?? null : null; };
+async function lendFolder(here) {
+  const f = await ai.pickBridgeFolder('read', { hours: 8, here });
+  keepLocal(FOLDERS, G.id, f.id);
+  return f;
+}
 function runHTML() {
   if (!ai.ready()) return '<p class="lb-warn">Conecta una IA en <a href="#/ajustes">Ajustes</a> (la de Gemini es gratis) o abre el puente con tu Claude Code.</p>';
-  return `<div class="lb-run">${ai.pickerHTML('solution')}
+  // Where Claude Code works: the folder lent for this guide (a session is continued only from the folder it worked in).
+  const lent = claude() ? lentFolder() : null;
+  const here = claude() ? String(ai.bridgeOf()?.cwd ?? '') : '';
+  const hereName = here && !/^[A-Za-z]:[\\/]?$|^[A-Za-z]:[\\/]Users[\\/][^\\/]+[\\/]?$/i.test(here) ? here.split(/[\\/]/).filter(Boolean).pop() : '';
+  const where = !claude() ? '' : lent
+    ? `<p class="lb-check">Trabaja en tu carpeta <b>«${esc(lent.name)}»</b> <button type="button" class="lb-link" data-es="folder">cambiar</button></p>`
+    : `<p class="lb-check"><span>Trabaja en una carpeta temporal.${sessionOf() ? ' Para seguir la sesión que escribió la guía, presta la carpeta donde la escribió:' : ''}</span> ${hereName ? `<button type="button" class="lb-link" data-es="folder" data-here="1">Trabajar en «${esc(hereName)}»</button> · ` : ''}<button type="button" class="lb-link" data-es="folder">${hereName ? 'otra carpeta…' : 'Elegir una carpeta…'}</button></p>`;
+  return `<div class="lb-run">${ai.pickerHTML('solution')}${where}
     ${claude() ? `<label class="lb-check"><input type="checkbox" data-es-watch ${ai.watchTerminal() ? 'checked' : ''}> Ver a Claude Code trabajar en su ventana</label>` : ''}
     ${claude() && sessionOf() ? `<label class="lb-check"><input type="checkbox" data-es-cont ${contOn() ? 'checked' : ''}> Seguir la sesión de Claude Code que escribió esta guía <small>recuerda todo lo que leyó e hizo</small></label>` : ''}</div>`;
 }
@@ -423,8 +456,7 @@ async function run(system, text, label, box) {
   await loadLearned();
   const feed = liveFeed(box);
   ctl = new AbortController();
-  const folderId = claude() ? local(FOLDERS)[G.id] ?? '' : '';
-  const folder = folderId && (ai.bridgeOf()?.folders ?? []).some((f) => f.id === folderId && !f.expired && f.exists !== false) ? folderId : '';
+  const folder = claude() ? lentFolder()?.id ?? '' : '';
   const cont = claude() && contOn() ? sessionOf() : '';
   try {
     // The files the person brought as they are (PDFs, pictures), kept on this device when the guide was created.
@@ -637,7 +669,14 @@ function wire(r) {
     if (kind === 'card-ok' || kind === 'card-no') { if (kind === 'card-ok') deck.known += 1; else deck.list.push(deck.list[deck.i]); deck.i += 1; deck.flipped = false; $('[data-cards]', r).innerHTML = cardsHTML(); $('.lb-flip', r)?.focus(); return; }
     if (kind === 'cards-again') { deck = null; $('[data-cards]', r).innerHTML = cardsHTML(); return; }
     if (kind === 'vis') { await busy(b, async () => { await setVisibility(b.dataset.v); repaint(); ctx?.toast?.(b.dataset.v === 'private' ? 'Ahora solo la ves tú.' : b.dataset.v === 'link' ? 'Lista: la lee quien tenga el enlace.' : 'Lista: aparece en Studium para todos.'); }); return; }
-    if (kind === 'ask-open') { $('.lb-more', r)?.removeAttribute('open'); const p = $('.lb-askpanel', r); p.hidden = false; p.querySelector('textarea')?.focus(); return; }
+    if (kind === 'ask-open') {
+      $('.lb-more', r)?.removeAttribute('open');
+      // By default the change goes to the Claude Code session that wrote the guide (his words, 2026-11-28), when the
+      // bridge answers: the choice is set to Claude Code and its options are drawn again.
+      if (sessionOf() && !claude() && ai.connected().includes('bridge:claude')) { ai.setChoice('solution', { provider: 'bridge:claude', model: '', effort: '' }); for (const box of r.querySelectorAll('.lb-run')) box.outerHTML = runHTML(); }
+      const p = $('.lb-askpanel', r); p.hidden = false; p.querySelector('textarea')?.focus(); return;
+    }
+    if (kind === 'folder') { await busy(b, async () => { const f = await lendFolder(!!b.dataset.here); ctx?.toast?.(`Tu IA trabajará en «${f.name}».`); for (const box of r.querySelectorAll('.lb-run')) box.outerHTML = runHTML(); }); return; }
     if (kind === 'ask-close') { $('.lb-askpanel', r).hidden = true; return; }
     if (kind === 'stop') { stopped = true; ctl?.abort(); return; }
     if (kind === 'undo') { await busy(b, async () => { await undoChange(); repaint(); ctx?.toast?.('Volvió como estaba antes del último cambio.'); }); return; }

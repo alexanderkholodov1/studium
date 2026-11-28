@@ -69,12 +69,23 @@ let draft = null;
 /* ---------- a little formatting, always escaped first ---------- */
 // Terms of the glossary get their definition on hover, the first time they appear in each paragraph.
 let terms = [];
+// Only in the text, never inside a tag or another term's definition (a definition that names another term printed
+// «…">ospfd» in the guide, his report of 2026-11-28).
 function withTerms(html) {
   let out = html;
   const low = html.toLowerCase();
   for (const g of terms) {
     if (!low.includes(g.low)) continue;
-    out = out.replace(g.rx, (m, pre, word) => `${pre}<dfn title="${g.def}">${word}</dfn>`);
+    const parts = out.split(/(<[^>]*>)/);
+    let inside = 0;
+    for (let i = 0; i < parts.length; i += 1) {
+      const p = parts[i];
+      if (i % 2) { if (/^<dfn\b/i.test(p)) inside += 1; else if (/^<\/dfn>/i.test(p)) inside -= 1; continue; }
+      if (inside || !g.rx.test(p)) continue;
+      parts[i] = p.replace(g.rx, (m, pre, word) => `${pre}<dfn title="${g.def}">${word}</dfn>`);
+      break;
+    }
+    out = parts.join('');
   }
   return out;
 }
@@ -82,7 +93,7 @@ let termsOf = null;
 function prepareTerms() {
   if (termsOf === T.outline) return;
   termsOf = T.outline;
-  terms = (T.outline?.glosario ?? []).filter((g) => g.termino.length > 1).map((g) => ({
+  terms = (T.outline?.glosario ?? []).filter((g) => g.termino.length > 1).sort((a, b) => b.termino.length - a.termino.length).map((g) => ({
     low: g.termino.toLowerCase(), def: esc(`${g.siglas ? `${g.termino}: ${g.siglas}. ` : ''}${g.definicion}`),
     rx: new RegExp(`(^|[^\\wáéíóúñ])(${g.termino.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})(?=[^\\wáéíóúñ]|$)`, 'i'),
   }));

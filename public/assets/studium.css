@@ -4023,3 +4023,5 @@ canvas.prop { display: block; }
 .beta-ribbon small { font-weight: 600; opacity: .75; }
 @media (max-width: 860px) { .beta-ribbon { bottom: calc(max(12px, env(safe-area-inset-bottom)) + 74px); } }
 .in-tjg .beta-ribbon { bottom: 14px; left: auto; right: 14px; top: auto; display: none; }
+.lb-check input[type="checkbox"] { width: auto; flex: none; margin: 0; }
+.lb-check { justify-content: flex-start; text-align: left; }
