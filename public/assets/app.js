@@ -41,7 +41,8 @@ import { mountAdmin, renderAdmin } from './admin.js';
 import { mountFeedback } from './feedback.js';
 import * as vault from './vault.js';
 import { mountComunidad, renderComunidad } from './comunidad.js';
-import { mountTrabajos, renderTrabajos, renderStudy, renderStudyHome, openStudy, useGraph } from './trabajos.js';
+import { mountTrabajos, renderTrabajos, renderStudy, renderStudyHome, useGraph } from './trabajos.js';
+import { mountEstudio, openEstudio } from './estudio.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -343,6 +344,7 @@ mountAdmin(context);
 mountFeedback();
 mountComunidad(context);
 mountTrabajos(context);
+mountEstudio(context);
 useGraph(studyGraph(state));
 mountCommunity(context);
 mountLibrary(context);
@@ -555,8 +557,8 @@ async function route() {
       // Guías: the person's own study guides on top («Tus guías»), then everyone's.
       // Guías de la comunidad (the person's own study guides live in Estudiar, as Trabajos keeps its own).
       guias: ['catalog', 'Guías', renderCatalog],
-      // A study guide opens apart from Studium's page, in the same environment as a trabajo's guide.
-      estudio: ['trabajo', 'Guía de estudio', () => openStudy(arg[0])],
+      // A study guide opens apart from Studium's page, in its own engine (estudio.js), like a book.
+      estudio: ['trabajo', 'Guía de estudio', () => openEstudio(arg[0])],
       comunidad: ['comunidad', 'Comunidad', renderComunidad],
       // A friend's link (amigos.js): Comunidad, with the friend's proposal on top.
       amigos: ['comunidad', 'Comunidad', () => renderComunidad(arg)],

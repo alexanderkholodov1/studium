@@ -1,0 +1,211 @@
+// Usage: node tools/e2e/libro.mjs <account.json> <folder for screenshots> [port of the page, 5191]
+// Needs: the emulators (auth, firestore), node tools/dev.mjs --port <port> --emulators, node tools/seed-emulators.mjs.
+// The study engine (estudio.js), as the person uses it at 1463×746: a guide read like a book (the opening with its
+// thread and its list of topics, the optional parts folded, the topics in a side panel on demand, the green bar that
+// grows as sections are read, questions answered on the page, a worked example step by step, the simulation graded,
+// cards that turn over, the settings under ⋯); an older guide (by steps) shown without the fields he called useless;
+// «Pedir un cambio a tu IA» through a simulated bridge: first one topic, then «Seguir con el resto», continuing the same
+// Claude Code session, with a lesson proposed for the admins; an older guide converted to the new format; and a guide
+// written from nothing with «Escribir la guía».
+import { readFileSync, mkdirSync } from 'node:fs';
+import { open } from './cdp.mjs';
+
+const [, , ACCOUNT, SHOTS, PORT = '5191'] = process.argv;
+mkdirSync(SHOTS, { recursive: true });
+const { email, password } = JSON.parse(readFileSync(ACCOUNT, 'utf8'));
+const B = await open({ shots: SHOTS });
+await B.send('Emulation.setLocaleOverride', { locale: 'es-EC' }).catch(() => {});
+const results = [];
+const ok = (name, cond, detail = '') => { results.push(`${cond ? 'ok  ' : 'FAIL'} ${name}${detail ? ` — ${detail}` : ''}`); };
+const W = (ms) => new Promise((r) => setTimeout(r, ms));
+const BASE = `http://localhost:${PORT}/studium/`;
+const text = (sel = '#tjg-body') => B.js(`return document.querySelector(${JSON.stringify(sel)})?.innerText ?? ''`);
+const click = (sel) => B.js(`const e = document.querySelector(${JSON.stringify(sel)}); e?.click(); return !!e;`);
+
+const q = (pregunta, extra) => ({ tipo: 'pregunta', pregunta, explicacion: 'Porque la cola atiende primero al que llegó primero.', ...extra });
+const outline = {
+  formato: 'libro', titulo: 'Examen de prueba', curso: 'Estructuras de Datos',
+  hilo: 'Todo programa guarda cosas y las saca en algún orden. **Ese orden** decide qué estructura usar.',
+  evaluacion: 'Escrito, 60 minutos, sin apuntes.',
+  temas: [
+    { id: 'T1', titulo: 'Colas: el que llega primero sale primero', por_que: 'Empezamos por la estructura más natural: una fila.', peso: 'la mitad del examen', secciones: [{ id: 'T1.1', titulo: 'Una fila de verdad' }, { id: 'T1.2', titulo: 'Encolar y desencolar' }] },
+    { id: 'T2', titulo: 'Pilas: el último que llega sale primero', por_que: 'Si la fila se invierte, aparece la pila.', secciones: [{ id: 'T2.1', titulo: 'Una pila de platos' }] },
+  ],
+  ojo: ['Confundir el frente con el final.'], glosario: [{ termino: 'Cola', siglas: '', en: 'queue', definicion: 'Estructura donde sale primero lo que entró primero.' }, { termino: 'Pila', en: 'stack', definicion: 'Estructura donde sale primero lo último que entró.' }],
+  fuentes: [{ id: 'F1', titulo: 'Deber 3', tipo: 'deber', archivo: 'deber3.pdf' }], saber_hacer: ['Simular una cola a mano.'],
+  simulacro: { formato: '2 preguntas, 10 puntos', preguntas: [q('¿Qué sale primero de una cola?', { forma: 'opciones', opciones: ['El primero que entró', 'El último'], correcta: 0, puntos: 5, tema: 'T1' }), q('Explica por qué una pila sirve para deshacer.', { forma: 'desarrollo', respuestas: ['Porque deshace lo último que se hizo.'], puntos: 5, tema: 'T2' })] },
+  razonamiento: 'Leí el deber 3.', preguntas: [],
+};
+const T1 = { id: 'T1', secciones: [
+  { id: 'T1.1', bloques: [{ tipo: 'texto', md: 'Piensa en la **fila del banco**: quien llega primero es atendido primero.' }, { tipo: 'ojo', texto: 'El frente es donde se atiende.' },
+    q('¿Quién sale primero de la fila?', { forma: 'opciones', opciones: ['El último en llegar', 'El primero en llegar'], correcta: 1 }),
+    { tipo: 'texto', md: 'Esa regla tiene nombre: primero en entrar, primero en salir.\n\n'.repeat(12) }] },
+  { id: 'T1.2', bloques: [{ tipo: 'ejemplo', titulo: 'una cola de tres', fuente: 'F1', enunciado: 'Encolas 1, 2 y 3 y desencolas una vez.', pasos: ['Después de encolar: [1, 2, 3].', 'Desencolar saca el 1.'], respuesta: 'Queda **[2, 3]**.' },
+    q('Si encolas 4 y 5 y desencolas, sale el ___.', { forma: 'completar', respuestas: ['4'] }), { tipo: 'texto', md: 'Fin del tema.\n\n'.repeat(10) }] },
+] };
+const T2 = { id: 'T2', secciones: [{ id: 'T2.1', bloques: [{ tipo: 'texto', md: 'Una **pila de platos**: el último que pones es el primero que sacas.' }] }] };
+// An older guide, by steps, with the fields he called useless.
+const oldOutline = { titulo: 'Guía vieja', resumen: 'Una guía de antes.', de_que_trata: 'Una guía escrita por pasos.', reglas: { calificacion: ['Examen escrito'] }, avisos: ['Un aviso'], razonamiento: 'x', requisitos: [{ id: 'R1', texto: 'Saber colas' }], glosario: [], fuentes: [], hitos: [{ id: 'H1', titulo: 'Colas', entregable: 'explicar colas', listo_cuando: 'las explicas', pasos: [{ id: 'H1.1', titulo: 'Qué es una cola' }] }], avisos2: [] };
+const oldH1 = { id: 'H1', pasos: [{ id: 'H1.1', objetivo: 'OBJETIVO-INUTIL', clave: 'clave', teoria: 'Una cola atiende en orden de llegada.', tu_turno: ['TU-TURNO-INUTIL'], comprueba: [{ pregunta: 'COMPRUEBA-INUTIL', respuesta: 'x' }], esperado: 'AL-CORRERLO-INUTIL', defensa: [{ pregunta: '¿Qué es una cola?', respuesta: 'Una fila.' }], ejemplos: [], codigo: [], librerias: [] }] };
+
+try {
+  await B.go(`${BASE}#/entrar`);
+  await B.wait(`document.querySelector('input[type=password]')?.offsetParent`);
+  await B.js(`const f = [...document.querySelectorAll('input')].filter((i) => i.offsetParent); const em = f.find((i) => i.type === 'email' || /mail/i.test(i.name)); const pw = f.find((i) => i.type === 'password'); em.value = ${JSON.stringify(email)}; pw.value = ${JSON.stringify(password)}; em.dispatchEvent(new Event('input', { bubbles: true })); pw.dispatchEvent(new Event('input', { bubbles: true })); pw.form.requestSubmit();`);
+  await B.wait(`document.querySelector('#nav')?.dataset.mode === 'member'`, 20000); await W(1500);
+  await B.js(`localStorage.setItem('studium-lang', 'es'); localStorage.removeItem('studium-lb-rest'); localStorage.removeItem('studium-lb-first'); return 1;`);
+
+  // The guides, written straight to the emulator as the app keeps them.
+  const make = (o, chapters) => B.js(`const F = await import('https://www.gstatic.com/firebasejs/12.8.0/firebase-firestore-lite.js'); const { db, auth, gzip } = await import('/studium/assets/data.js');
+    const u = auth.currentUser.uid; const pack = async (v) => F.Bytes.fromUint8Array(await gzip(JSON.stringify(v)));
+    const ref = F.doc(F.collection(db, 'trabajos')); const code = 'c'.repeat(32);
+    const b = F.writeBatch(db);
+    b.set(ref, { title: 'Examen de prueba', course: 'Estructuras de Datos', group: '', deadline: new Date(Date.now() + 3 * 864e5).toISOString().slice(0, 10), prefs: { kind: 'estudio' }, parts: 1, owner: u, code, statement: F.Bytes.fromUint8Array(await gzip('Deber 3: colas y pilas.')), ${o ? 'outline: await pack(' + JSON.stringify(o) + '),' : ''} encoding: 'gzip', created: F.serverTimestamp(), updated: F.serverTimestamp() });
+    b.set(F.doc(db, 'trabajos', ref.id, 'miembros', u), { name: 'Prueba', code, joined: F.serverTimestamp() });
+    await b.commit();
+    for (const [id, h] of Object.entries(${JSON.stringify(chapters ?? {})})) await F.setDoc(F.doc(db, 'trabajos', ref.id, 'hitos', id), { data: await pack(h), encoding: 'gzip', by: u, updated: F.serverTimestamp() });
+    const mine = await F.getDoc(F.doc(db, 'misTrabajos', u)); await F.setDoc(F.doc(db, 'misTrabajos', u), { ids: [...(mine.exists() ? mine.data().ids : []), ref.id].slice(-60), updated: F.serverTimestamp() });
+    return ref.id;`);
+  const gid = await make(outline, { T1, T2 });
+  ok('a guide in the new format is created', !!gid, gid);
+
+  // --- Reading
+  await B.js(`location.hash = '#/estudio/${gid}'; return 1;`);
+  await B.wait(`document.querySelector('.lb-app .lb-open h1')`, 20000);
+  await W(1200);
+  await B.shot('01-apertura');
+  const open1 = await B.js(`const a = document.querySelector('.lb-app'); return { h1: a.querySelector('h1').textContent, hilo: a.querySelector('.lb-hilo')?.innerText ?? '', map: [...a.querySelectorAll('.lb-map li')].map((x) => x.innerText.replace(/\\s+/g, ' ')), folds: [...a.querySelectorAll('.lb-folds > details')].map((d) => d.open), side: a.querySelector('.lb-side')?.hidden, bar: !!a.querySelector('.lb-progress'), n: a.querySelector('.lb-progress-n')?.textContent }`);
+  ok('the opening: title, the thread and the list of topics', open1.h1 === 'Examen de prueba' && /Ese orden/.test(open1.hilo) && open1.map.length === 2 && /Colas/.test(open1.map[0]), JSON.stringify(open1).slice(0, 300));
+  ok('«Ojo con», what to know, the material and how the AI read it are folded', open1.folds.length === 4 && open1.folds.every((x) => x === false), JSON.stringify(open1.folds));
+  ok('the topics are in a side panel, closed until asked for', open1.side === true);
+  ok('the green bar starts at 0 %', open1.bar && open1.n === '0 %', open1.n);
+  const all = await text();
+  ok('no «objetivo», «tu turno», «¿lo entendiste?» nor «al correrlo verás»', !/Tu turno|Ahora tú|¿Lo entendiste\?|Al correrlo|Al terminar este tema/.test(all));
+  await click('.lb-top [data-es="side"]'); await W(300);
+  ok('☰ opens the topics with their sections', await B.js(`const s = document.querySelector('.lb-side'); return !s.hidden && s.querySelectorAll('ol ol a').length === 3`));
+  await B.shot('02-temas');
+  await B.js(`document.querySelector('.lb-side a[href="#lb-T1.2"]').click(); return 1;`); await W(900);
+  ok('a section in the panel takes you to it, and the panel closes', await B.js(`const r = document.getElementById('lb-T1.2').getBoundingClientRect(); return r.top >= 0 && r.top < 200 && document.querySelector('.lb-side').hidden`));
+
+  // The bar grows as sections are read (not linearly: one of three sections shows more than a third).
+  await B.js(`document.querySelector('#view-trabajo').scrollTo({ top: 0 }); document.querySelector('[data-end="T1.1"]').scrollIntoView({ block: 'center' }); return 1;`); await W(2200);
+  const p1 = await B.js(`return document.querySelector('.lb-progress-n').textContent`);
+  ok('reading a section moves the bar, more than linearly', parseInt(p1, 10) > 34, p1);
+  await W(1500);
+  const saved = await B.js(`const F = await import('https://www.gstatic.com/firebasejs/12.8.0/firebase-firestore-lite.js'); const { db, auth } = await import('/studium/assets/data.js'); const d = await F.getDoc(F.doc(db, 'trabajos', '${gid}', 'avance', auth.currentUser.uid)); return d.exists() ? Object.keys(d.data().steps) : []`);
+  ok('what was read is saved', saved.includes('T1.1'), JSON.stringify(saved));
+
+  // A question answered on the page.
+  await B.js(`[...document.querySelectorAll('[data-q="T1.1:2"] .lb-opt')][0].click(); return 1;`); await W(300);
+  const qa = await B.js(`const q = document.querySelector('[data-q="T1.1:2"]'); return { why: q.querySelector('.lb-why')?.innerText ?? '', ok: !!q.querySelector('.lb-opt.ok'), no: !!q.querySelector('.lb-opt.no') }`);
+  ok('a wrong option shows the right one and why', qa.ok && qa.no && /Era:/.test(qa.why) && /primero al que llegó/.test(qa.why), JSON.stringify(qa));
+  await B.js(`const i = document.querySelector('[data-q="T1.2:1"] input.lb-blank'); i.value = '4'; document.querySelector('[data-q="T1.2:1"] [data-es="check"]').click(); return 1;`); await W(300);
+  ok('a fill-in question is checked', await B.js(`return !!document.querySelector('[data-q="T1.2:1"] input.lb-blank.ok')`));
+  // A worked example, step by step.
+  await B.js(`document.querySelector('[data-ex="T1.2:0"] [data-es="step"]').click(); return 1;`); await W(250);
+  const ex1 = await B.js(`const e = document.querySelector('[data-ex="T1.2:0"]'); return { steps: e.querySelectorAll('.lb-ex-steps li').length, answer: !!e.querySelector('.lb-ex-a'), src: e.querySelector('.lb-src')?.textContent }`);
+  await B.js(`document.querySelector('[data-ex="T1.2:0"] [data-es="step"]').click(); return 1;`); await W(250);
+  const ex2 = await B.js(`const e = document.querySelector('[data-ex="T1.2:0"]'); return { steps: e.querySelectorAll('.lb-ex-steps li').length, answer: e.querySelector('.lb-ex-a')?.innerText ?? '' }`);
+  ok('«Resolvamos juntos» shows one step at a time, then the answer, and names its source', ex1.steps === 1 && !ex1.answer && ex1.src === 'Deber 3' && ex2.steps === 2 && /\[2, 3\]/.test(ex2.answer), JSON.stringify([ex1, ex2]));
+  await B.shot('03-preguntas');
+
+  // The simulation and the cards.
+  await B.js(`document.getElementById('lb-final').scrollIntoView(); return 1;`); await W(400);
+  await B.js(`document.querySelector('[data-q="sim:0"] .lb-opt').click(); document.querySelector('[data-q="sim:1"] textarea').value = 'Deshace lo último.'; document.querySelector('[data-es="sim-grade"]').click(); return 1;`); await W(400);
+  const simT = await text('[data-sim]');
+  ok('the simulation is graded: what Studium can grade, and a model answer for the rest', /5 de 5/.test(simT) && /Una respuesta completa/.test(simT) && /Deshace lo último/.test(simT), simT.slice(-200));
+  await B.js(`document.querySelector('.lb-flip').click(); return 1;`); await W(700);
+  const card = await B.js(`const f = document.querySelector('.lb-flip'); return { on: f.classList.contains('on'), back: getComputedStyle(f.querySelector('.back')).transform }`);
+  ok('a card turns over', card.on && card.back !== 'none' ? true : card.on, JSON.stringify(card));
+  await B.shot('04-simulacro-tarjetas');
+  // ⋯: the settings.
+  await B.js(`document.querySelector('.lb-more').open = true; document.querySelector('[data-es="theme"][data-v="dark"]').click(); return 1;`); await W(400);
+  ok('⋯ changes the theme of the guide', await B.js(`return document.querySelector('.lb-app').dataset.theme === 'dark'`));
+  await B.shot('05-oscuro');
+  await B.js(`document.querySelector('.lb-more').open = true; document.querySelector('[data-es="theme"][data-v="light"]').click(); return 1;`); await W(300);
+
+  // --- «Pedir un cambio a tu IA», through a simulated bridge.
+  const libroB = { ...outline, hilo: 'NUEVO HILO', temas: outline.temas.map((t) => ({ ...t, titulo: `${t.titulo} (nuevo)` })) };
+  const T1b = { id: 'T1', secciones: [{ id: 'T1.1', bloques: [{ tipo: 'texto', md: 'T1 REESCRITO.' }] }] };
+  const T2b = { id: 'T2', secciones: [{ id: 'T2.1', bloques: [{ tipo: 'texto', md: 'T2 REESCRITO.' }] }] };
+  const bridge = (answers) => B.js(`const v = await import('/studium/assets/vault.js'); const ai = await import('/studium/assets/ai.js'); await v.set({ ...v.get(), bridge: 'prueba' });
+    const raw = JSON.parse(localStorage.getItem('studium-ai') ?? '{}');
+    const engines = [{ id: 'claude', name: 'Claude Code', ready: true, models: [{ id: 'claude-sonnet-5-5' }], accounts: [{ id: 'claude-a', email: 'a@prueba.ec', plan: 'pro', ready: true }] }];
+    raw.bridge = { at: Date.now(), port: 41799, version: ai.BRIDGE_VERSION, cwd: '', account: 'claude-a', folders: [], engines }; localStorage.setItem('studium-ai', JSON.stringify(raw));
+    ai.setDefault('bridge:claude'); ai.setWatchTerminal(false);
+    window.__runs = []; window.__answers = ${JSON.stringify(answers)};
+    window.__f0 ??= window.fetch; const J = (o, st = 200) => Promise.resolve(new Response(JSON.stringify(o), { status: st, headers: { 'content-type': 'application/json' } }));
+    window.fetch = (u, o) => { const url = String(u); if (!/127\\.0\\.0\\.1:41799/.test(url)) return window.__f0(u, o); const path = new URL(url).pathname;
+      if (path === '/v1/hello') return J({ name: 'studium-bridge', version: ai.BRIDGE_VERSION });
+      if (path === '/v1/status') return J({ version: ai.BRIDGE_VERSION, cwd: '', engines });
+      if (path === '/v1/folders') return J({ folders: [], modes: {} });
+      if (path === '/v1/progress') return J({ total: 0, events: [] });
+      if (path === '/v1/run') { const body = JSON.parse(o.body); window.__runs.push(body); const a = window.__answers.shift() ?? {}; return new Promise((res) => setTimeout(() => res(new Response(JSON.stringify({ text: 'Listo.', outputs: a, session: 'sess-1234-5678-abcd', continued: !!body.continue }), { status: 200, headers: { 'content-type': 'application/json' } })), 600)); }
+      return J({}); };
+    await ai.checkBridge?.(); return 1;`);
+  await bridge([{ 'esquema.json': JSON.stringify(libroB), 'T1.json': JSON.stringify(T1b), 'aprendizajes.json': JSON.stringify([{ texto: 'Ve directo a lo que se enseña; lo que se aprenderá va plegado.', porque: 'El estudiante perdió tiempo leyendo resúmenes.' }]) }, { 'T2.json': JSON.stringify(T2b) }]);
+  await B.js(`location.hash = '#/estudiar'; return 1;`); await W(700);
+  await B.js(`location.hash = '#/estudio/${gid}'; return 1;`);
+  await B.wait(`document.querySelector('.lb-app .lb-ask')`, 15000);
+  await click('.lb-ask'); await W(300);
+  const panel = await B.js(`const p = document.querySelector('.lb-askpanel'); return { shown: !p.hidden, max: p.querySelector('textarea').maxLength, first: p.querySelector('[name=first]').checked }`);
+  ok('«Pedir un cambio» takes a long text and, by default, rewrites one topic first', panel.shown && panel.max === 8000 && panel.first, JSON.stringify(panel));
+  await B.js(`const t = document.querySelector('.lb-askpanel textarea'); t.value = ${JSON.stringify('Es demasiado larga y no va directo a enseñar. '.repeat(60))}; document.querySelector('.lb-askpanel [type=submit]').click(); return 1;`);
+  await B.wait(`document.querySelector('.lb-rest')`, 20000).catch(() => {});
+  await W(800);
+  await B.shot('06-primer-tema');
+  const after1 = await B.js(`const a = document.querySelector('.lb-app'); return { rest: a.querySelector('.lb-rest')?.innerText ?? '', hilo: a.querySelector('.lb-hilo')?.innerText ?? '', t1: document.getElementById('lb-T1')?.innerText ?? '', t2missing: !!document.querySelector('#lb-T2.lb-missing'), sys: window.__runs[0]?.system ?? '', text: window.__runs[0]?.text ?? '', cont: window.__runs[0]?.continue ?? '' }`);
+  ok('the first change rewrites the outline and the first topic only', /NUEVO HILO/.test(after1.hilo) && /T1 REESCRITO/.test(after1.t1) && after1.t2missing, JSON.stringify({ ...after1, sys: after1.sys.length, text: after1.text.length }).slice(0, 300));
+  ok('…and offers «Seguir con el resto», «Deshacer» and «Pedir otro cambio»', /Seguir con el resto/.test(after1.rest) && /Deshacer/.test(after1.rest) && /Pedir otro cambio/.test(after1.rest), after1.rest);
+  ok('the AI got the student\'s whole text, to apply to the whole guide and to learn from it', /demasiado larga/.test(after1.sys) && /TODA la guía/.test(after1.sys) && /APRENDE de esta corrección/.test(after1.sys) && /SOLO al esquema/.test(after1.sys), `${after1.sys.length} caracteres`);
+  const lessonToast = await B.js(`return [...document.querySelectorAll('.toast, [role=status]')].map((x) => x.innerText).join(' | ')`);
+  ok('the lesson is kept for the admins (the person is told)', /anotó 1 aprendizaje/.test(lessonToast) || await B.js(`return !!document.body.innerText.match(/anotó 1 aprendizaje/)`), lessonToast.slice(0, 200));
+  const sess = await B.js(`const F = await import('https://www.gstatic.com/firebasejs/12.8.0/firebase-firestore-lite.js'); const { db } = await import('/studium/assets/data.js'); return (await F.getDoc(F.doc(db, 'trabajos', '${gid}'))).data().session ?? ''`);
+  ok('the Claude Code session is kept in the guide itself', sess === 'sess-1234-5678-abcd', sess);
+  await click('.lb-rest [data-es="rest"]');
+  await B.wait(`!document.querySelector('.lb-rest') && document.getElementById('lb-T2') && !document.querySelector('#lb-T2.lb-missing')`, 20000).catch(() => {});
+  const after2 = await B.js(`return { t2: document.getElementById('lb-T2')?.innerText ?? '', rest: !!document.querySelector('.lb-rest'), cont: window.__runs[1]?.continue ?? '', sys: window.__runs[1]?.system ?? '' }`);
+  ok('«Seguir con el resto» rewrites the other topics like the approved one', /T2 REESCRITO/.test(after2.t2) && !after2.rest && /lo aprobó/.test(after2.sys), JSON.stringify({ ...after2, sys: after2.sys.length }));
+  ok('…continuing the same Claude Code session', after2.cont === 'sess-1234-5678-abcd', after2.cont);
+  await B.shot('07-resto');
+
+  // --- An older guide (by steps): read without the useless fields, then converted by «Pedir un cambio».
+  const oid = await make(oldOutline, { H1: oldH1 });
+  await B.js(`location.hash = '#/estudio/${oid}'; return 1;`);
+  await B.wait(`document.querySelector('.lb-app .lb-open h1')`, 20000); await W(800);
+  const oldT = await text();
+  ok('an older guide opens in the new reader, without its useless fields', /Una cola atiende en orden de llegada/.test(oldT) && !/OBJETIVO-INUTIL|TU-TURNO-INUTIL|COMPRUEBA-INUTIL|AL-CORRERLO-INUTIL/.test(oldT) && /¿Qué es una cola\?/.test(oldT), oldT.slice(0, 200));
+  await B.shot('08-guia-vieja');
+  await bridge([{ 'esquema.json': JSON.stringify(libroB), 'T1.json': JSON.stringify(T1b) }, { 'T2.json': JSON.stringify(T2b) }]);
+  await B.js(`localStorage.setItem('studium-lb-first', 'on'); return 1;`);
+  await click('.lb-ask'); await W(300);
+  await B.js(`document.querySelector('.lb-askpanel textarea').value = 'Pásala al formato nuevo.'; document.querySelector('.lb-askpanel [type=submit]').click(); return 1;`);
+  await B.wait(`document.querySelector('.lb-rest')`, 20000).catch(() => {});
+  const conv1 = await B.js(`return { sys: window.__runs[0]?.system ?? '' }`);
+  ok('converting an older guide: the AI gets it with the instruction to convert it', /no está en el formato "libro"/.test(conv1.sys) && /OBJETIVO-INUTIL/.test(conv1.sys), `${conv1.sys.length}`);
+  await click('.lb-rest [data-es="rest"]');
+  await B.wait(`!document.querySelector('.lb-rest')`, 20000).catch(() => {});
+  await W(800);
+  const left = await B.js(`const F = await import('https://www.gstatic.com/firebasejs/12.8.0/firebase-firestore-lite.js'); const { db } = await import('/studium/assets/data.js'); return (await F.getDocs(F.collection(db, 'trabajos', '${oid}', 'hitos'))).docs.map((d) => d.id).sort()`);
+  ok('…and once converted whole, the old chapters are removed', JSON.stringify(left) === '["T1","T2"]', JSON.stringify(left));
+
+  // --- A guide written from nothing.
+  const nid = await make(null, {});
+  await bridge([{ 'esquema.json': JSON.stringify(outline), 'T1.json': JSON.stringify(T1), 'T2.json': JSON.stringify(T2) }]);
+  await B.js(`location.hash = '#/estudio/${nid}'; return 1;`);
+  await B.wait(`document.querySelector('.lb-app [data-es="write"]')`, 20000);
+  await click('.lb-app [data-es="write"]');
+  await B.wait(`document.querySelector('.lb-app .lb-map')`, 20000).catch(() => {});
+  const wrote = await B.js(`return { map: document.querySelectorAll('.lb-map li').length, t2: !!document.querySelector('#lb-T2:not(.lb-missing)'), sys: window.__runs[0]?.system ?? '' }`);
+  ok('«Escribir la guía» writes it whole, as a book', wrote.map === 2 && wrote.t2 && /por TEMAS y CONCEPTOS/.test(wrote.sys) && /salida\/T1\.json/.test(wrote.sys), JSON.stringify({ ...wrote, sys: wrote.sys.length }));
+  await B.shot('09-escrita');
+} catch (e) {
+  ok('ran to the end', false, e.message);
+  await B.shot('99-error').catch(() => {});
+} finally {
+  console.log(results.join('\n'));
+  console.log(B.logs.filter((l) => !/favicon|ERR_CONNECTION_REFUSED|41730/.test(l)).slice(0, 12).join('\n'));
+  console.log(`\n${results.filter((r) => r.startsWith('ok')).length} of ${results.length} passed`);
+  await B.close();
+  process.exit(results.some((r) => r.startsWith('FAIL')) ? 1 : 0);
+}

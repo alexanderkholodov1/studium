@@ -1,0 +1,730 @@
+// The study engine (his words, 2026-11-28: «Haz un motor nuevo para estudios, trabajos es muy distinto»). A study guide
+// is one person's book for one evaluation: read from the first page to the last, by topic, with one thread; questions
+// like the evaluation's answered on the page; a simulation of the evaluation and term cards at the end; a green bar
+// that rewards reading. «Pedir un cambio a tu IA» continues the Claude Code session that wrote the guide, generalizes
+// the student's words to the whole guide, rewrites first one topic to see, then the rest, and leaves what it learned
+// for the admins (aprendizajes.js). The format and the instructions are in estudio-libro.js; the data stays where the
+// study guides always were (trabajos/{id}, hitos/{T…}, avance/{uid}).
+import {
+  doc, getDoc, getDocs, setDoc, deleteDoc, collection, writeBatch, serverTimestamp, Bytes,
+} from 'https://www.gstatic.com/firebasejs/12.8.0/firebase-firestore-lite.js';
+import { db, auth, gzip, gunzip } from './data.js';
+import * as ai from './ai.js';
+import * as L from './estudio-libro.js';
+import { escenaHTML, escenaShow, cleanEscena } from './escena.js';
+import { loadLearned, lessonsOf, proposeLessons } from './aprendizajes.js';
+import { filesOf } from './trabajos.js';
+
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const uid = () => auth.currentUser?.uid ?? '';
+const pack = async (v) => Bytes.fromUint8Array(await gzip(typeof v === 'string' ? v : JSON.stringify(v)));
+const unpack = async (b) => (b ? gunzip(b.toUint8Array()) : '');
+const tRef = (id, ...rest) => doc(db, 'trabajos', id, ...rest);
+const root = () => $('#tjg-body');
+const scroller = () => $('#view-trabajo');
+let ctx = null;
+let G = null; // the guide open now
+
+/* ---------- loading ---------- */
+async function loadGuide(id) {
+  const snap = await getDoc(tRef(id));
+  if (!snap.exists()) return loadShared(id);
+  const d = snap.data();
+  const statement = d.statement ? await unpack(d.statement) : '';
+  const raw = d.outline ? JSON.parse(await unpack(d.outline)) : null;
+  const docs = (await getDocs(collection(db, 'trabajos', id, 'hitos')).catch(() => null))?.docs ?? [];
+  const chapters = {};
+  for (const h of docs) { try { chapters[h.id] = { ...JSON.parse(await unpack(h.data().data)), ai: h.data().ai }; } catch { /* unreadable */ } }
+  const mine = await getDoc(tRef(id, 'avance', uid())).catch(() => null);
+  const g = { id, owner: d.owner, title: d.title, course: d.course ?? '', deadline: d.deadline ?? '', prefs: d.prefs ?? {}, statement, session: d.session ?? '', ai: d.ai ?? null, read: mine?.exists() ? mine.data().steps ?? {} : {}, readonly: d.owner !== uid(), raw, chapters };
+  return shape(g);
+}
+async function loadShared(id) {
+  const snap = await getDoc(doc(db, 'publicas', id));
+  if (!snap.exists()) return null;
+  const d = snap.data();
+  const raw = JSON.parse(await unpack(d.outline));
+  const docs = (await getDocs(collection(db, 'publicas', id, 'hitos')).catch(() => null))?.docs ?? [];
+  const chapters = {};
+  for (const h of docs) { try { chapters[h.id] = JSON.parse(await unpack(h.data().data)); } catch { /* unreadable */ } }
+  return shape({ id, owner: d.owner, ownerName: d.ownerName ?? '', title: d.title, course: d.course ?? '', deadline: d.deadline ?? '', prefs: { visibility: d.visibility }, statement: '', read: {}, readonly: true, shared: true, raw, chapters });
+}
+// The book as the reader draws it: a guide in the «libro» format as it is; an older one converted.
+function shape(g) {
+  if (!g.raw) return { ...g, outline: null, topics: {}, legacy: false };
+  if (g.raw.formato === 'libro') {
+    let outline;
+    try { outline = L.cleanOutline(g.raw); } catch { outline = null; }
+    const topics = {};
+    for (const t of outline?.temas ?? []) if (g.chapters[t.id]) topics[t.id] = L.cleanTopic(g.chapters[t.id], t);
+    return { ...g, outline, topics, legacy: false };
+  }
+  const { outline, topics } = L.fromSteps(g.raw, g.chapters);
+  return { ...g, outline, topics, legacy: true };
+}
+
+/* ---------- formatting ---------- */
+let terms = [];
+function prepareTerms() {
+  terms = (G?.outline?.glosario ?? []).filter((g) => g.termino.length > 1).map((g) => ({
+    low: g.termino.toLowerCase(), def: esc(`${g.siglas ? `${g.siglas}. ` : ''}${g.en ? `(en inglés: ${g.en}) ` : ''}${g.definicion}`),
+    rx: new RegExp(`(^|[^\\wáéíóúñ])(${g.termino.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})(?=[^\\wáéíóúñ]|$)`, 'i'),
+  }));
+}
+const withTerms = (html) => { let out = html; const low = html.toLowerCase(); for (const t of terms) if (low.includes(t.low)) out = out.replace(t.rx, (m, pre, w) => `${pre}<dfn title="${t.def}">${w}</dfn>`); return out; };
+const inline = (s) => String(s ?? '').split('`').map((part, i) => (i % 2 ? `<code>${esc(part)}</code>` : withTerms(esc(part).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/(^|[^*])\*([^*\s][^*]*)\*/g, '$1<i>$2</i>')))).join('');
+function md(text) {
+  return String(text ?? '').split(/```/).map((b, i) => {
+    if (i % 2) return `<pre class="lb-pre"><code>${esc(b.replace(/^[a-z]*\n/, ''))}</code></pre>`;
+    return b.split(/\n{2,}/).map((para) => {
+      const lines = para.split('\n').filter((l) => l.trim());
+      if (!lines.length) return '';
+      if (lines.every((l) => /^\s*[-*]\s/.test(l))) return `<ul>${lines.map((l) => `<li>${inline(l.replace(/^\s*[-*]\s/, ''))}</li>`).join('')}</ul>`;
+      if (lines.every((l) => /^\s*\d+[.)]\s/.test(l))) return `<ol>${lines.map((l) => `<li>${inline(l.replace(/^\s*\d+[.)]\s/, ''))}</li>`).join('')}</ol>`;
+      if (lines.length > 1 && lines.every((l) => /^\s*\|.*\|\s*$/.test(l))) {
+        const rows = lines.filter((l) => !/^\s*\|[\s:|-]+\|\s*$/.test(l)).map((l) => l.trim().slice(1, -1).split('|').map((c) => c.trim()));
+        return `<div class="lb-tablewrap"><table class="lb-table"><thead><tr>${rows[0].map((c) => `<th>${inline(c)}</th>`).join('')}</tr></thead><tbody>${rows.slice(1).map((r) => `<tr>${r.map((c) => `<td>${inline(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+      }
+      const h = lines[0].match(/^#{2,4}\s+(.*)$/);
+      if (h && lines.length === 1) return `<h4>${inline(h[1])}</h4>`;
+      return `<p>${lines.map(inline).join('<br>')}</p>`;
+    }).join('');
+  }).join('');
+}
+const dateOf = (d) => (d ? new Date(`${String(d).slice(0, 10)}T00:00`) : null);
+function countdown(d) {
+  const day = dateOf(d);
+  if (!day || Number.isNaN(day.getTime())) return '';
+  const t = new Date(); t.setHours(0, 0, 0, 0);
+  const n = Math.round((day - t) / 864e5);
+  const long = day.toLocaleDateString('es', { weekday: 'long', day: 'numeric', month: 'long' });
+  return n < 0 ? `fue el ${long}` : n === 0 ? '<b>es hoy</b>' : n === 1 ? '<b>es mañana</b>' : `es el ${long}, <b>en ${n} días</b>`;
+}
+
+/* ---------- progress: what was read, and a bar that rewards it ---------- */
+// Only the content counts (the sections of each topic), not the opening, the simulation or the cards. The bar is not
+// linear (his words: «como en Duolingo… para que se sienta que avanzas más rápido»): it shows 1 − (1 − p)^1.8, so the
+// first sections move it the most, and each section read makes it pulse.
+const sections = () => (G?.outline?.temas ?? []).flatMap((t) => (G.topics[t.id] ? t.secciones.filter((s) => G.topics[t.id].secciones.some((x) => x.id === s.id)) : []).map((s) => ({ ...s, tema: t.id })));
+const isRead = (id) => !!G?.read?.[id]?.u;
+const shown = (p) => (p <= 0 ? 0 : p >= 1 ? 1 : 1 - (1 - p) ** 1.8);
+function progress() { const all = sections(); const n = all.filter((s) => isRead(s.id)).length; return { n, of: all.length, p: all.length ? n / all.length : 0 }; }
+let saveTimer = null;
+function markRead(id) {
+  if (G.readonly || isRead(id)) return;
+  G.read = { ...G.read, [id]: { ...(G.read[id] ?? {}), u: true } };
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => setDoc(tRef(G.id, 'avance', uid()), { steps: G.read, updated: serverTimestamp() }).catch((e) => console.warn('avance', e)), 1200);
+  paintProgress(true);
+  const tema = sections().find((s) => s.id === id)?.tema;
+  const mine = sections().filter((s) => s.tema === tema);
+  if (tema && mine.every((s) => isRead(s.id))) cheer(tema);
+}
+function paintProgress(pulse = false) {
+  const { n, of, p } = progress();
+  const bar = $('.lb-progress', root());
+  if (!bar) return;
+  bar.style.setProperty('--lb-p', `${(shown(p) * 100).toFixed(1)}%`);
+  bar.title = `${n} de ${of} secciones leídas`;
+  $('.lb-progress-n', root()).textContent = of ? `${Math.round(shown(p) * 100)} %` : '';
+  if (pulse) { bar.classList.remove('pulse'); void bar.offsetWidth; bar.classList.add('pulse'); }
+  for (const a of root().querySelectorAll('[data-lb-sec]')) a.classList.toggle('read', isRead(a.dataset.lbSec));
+}
+function cheer(tema) {
+  const i = G.outline.temas.findIndex((t) => t.id === tema);
+  const left = G.outline.temas.filter((t) => sections().some((s) => s.tema === t.id && !isRead(s.id))).length;
+  const box = document.createElement('div');
+  box.className = 'lb-cheer';
+  box.innerHTML = `<b>¡Tema ${i + 1} listo!</b><span>${left ? `${left === 1 ? 'Te queda 1 tema' : `Te quedan ${left} temas`}.` : 'Leíste toda la guía. Ahora, el simulacro.'}</span>`;
+  root().querySelector('.lb-app')?.append(box);
+  setTimeout(() => box.classList.add('out'), 2600);
+  setTimeout(() => box.remove(), 3200);
+}
+let watcher = null;
+function watchReading() {
+  watcher?.disconnect();
+  if (G.readonly) return;
+  watcher = new IntersectionObserver((entries) => { for (const e of entries) if (e.isIntersecting) markRead(e.target.dataset.end); }, { rootMargin: '0px 0px -15% 0px' });
+  for (const el of root().querySelectorAll('[data-end]')) watcher.observe(el);
+}
+
+/* ---------- the blocks ---------- */
+const scenes = new Map();
+const sceneAt = new Map();
+const answers = new Map(); // question key -> what the person answered (this visit)
+function questionHTML(q, key) {
+  const a = answers.get(key);
+  const head = q.puntos ? `<span class="lb-pts">${q.puntos} ${q.puntos === 1 ? 'punto' : 'puntos'}</span>` : '';
+  if (q.forma === 'opciones') {
+    return `<div class="lb-q" data-q="${esc(key)}">${head}<div class="lb-qt">${md(q.pregunta)}</div><div class="lb-opts">${q.opciones.map((o, i) => {
+      const cls = a == null ? '' : i === q.correcta ? 'ok' : i === a ? 'no' : 'dim';
+      return `<button type="button" class="lb-opt ${cls}" data-es="pick" data-i="${i}" ${a == null ? '' : 'disabled'}>${inline(o)}</button>`;
+    }).join('')}</div>${a == null ? '' : `<div class="lb-why ${a === q.correcta ? 'ok' : 'no'}"><b>${a === q.correcta ? '¡Bien!' : `Era: ${inline(q.opciones[q.correcta])}`}</b> ${md(q.explicacion)}</div>`}</div>`;
+  }
+  if (q.forma === 'completar') {
+    let k = 0;
+    const filled = esc(q.pregunta).replace(/_{3,}/g, () => { const i = k; k += 1; const v = a?.[i] ?? ''; const ok = a && norm(v) === norm(q.respuestas[i]); return `<input class="lb-blank ${a ? (ok ? 'ok' : 'no') : ''}" data-i="${i}" value="${esc(v)}" size="${Math.max(4, String(q.respuestas[i] ?? '').length + 2)}" aria-label="Espacio ${i + 1}" ${a ? 'disabled' : ''}>`; });
+    return `<div class="lb-q" data-q="${esc(key)}">${head}<p class="lb-qt">${filled}</p>${a ? `<div class="lb-why ${q.respuestas.every((r, i) => norm(a[i]) === norm(r)) ? 'ok' : 'no'}"><b>Respuesta:</b> ${q.respuestas.map(inline).join(' · ')}. ${md(q.explicacion)}</div>` : '<p><button type="button" class="lb-btn" data-es="check">Comprobar</button></p>'}</div>`;
+  }
+  return `<div class="lb-q" data-q="${esc(key)}">${head}<div class="lb-qt">${md(q.pregunta)}</div>${a ? `<div class="lb-why"><b>Una respuesta completa:</b>${md(q.respuestas?.[0] ?? '')}${q.explicacion ? md(q.explicacion) : ''}</div>` : '<p class="lb-dev"><span>Respóndela en papel o en voz alta, y después mírala.</span> <button type="button" class="lb-btn" data-es="reveal">Ver la respuesta</button></p>'}</div>`;
+}
+const norm = (s) => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[\s.,;:]+/g, ' ').trim();
+const walked = new Map(); // example key -> steps shown
+function blockHTML(b, key) {
+  switch (b.tipo) {
+    case 'texto': return `<div class="lb-text">${md(b.md)}</div>`;
+    case 'escena': { const e = cleanEscena(b.escena); if (!e) return ''; scenes.set(key, e); return escenaHTML(key, e).replaceAll('data-tj="es-go"', 'data-es="scene"'); }
+    case 'diagrama': return `<figure class="lb-fig"><pre class="mermaid">${esc(b.mermaid)}</pre></figure>`;
+    case 'tabla': return `<figure class="lb-fig">${b.titulo ? `<figcaption>${inline(b.titulo)}</figcaption>` : ''}<div class="lb-tablewrap"><table class="lb-table"><thead><tr>${b.columnas.map((c) => `<th>${inline(c)}</th>`).join('')}</tr></thead><tbody>${b.filas.map((r) => `<tr>${r.map((c) => `<td>${inline(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div></figure>`;
+    case 'ejemplo': {
+      const n = walked.get(key) ?? 0;
+      const total = b.pasos.length;
+      return `<div class="lb-ex" data-ex="${esc(key)}"><p class="lb-ex-h">Resolvamos juntos${b.titulo ? `: ${inline(b.titulo)}` : ''}${b.fuente ? ` <span class="lb-src">${esc(sourceName(b.fuente))}</span>` : ''}</p>
+        <div class="lb-ex-q">${md(b.enunciado)}</div>
+        ${total ? `<ol class="lb-ex-steps">${b.pasos.slice(0, n).map((p) => `<li>${md(p)}</li>`).join('')}</ol>` : ''}
+        ${n >= total && b.respuesta ? `<div class="lb-ex-a"><b>Respuesta</b>${md(b.respuesta)}</div>` : ''}
+        ${n < total || (!total && !walked.has(key)) ? `<p><button type="button" class="lb-btn" data-es="step">${n === 0 ? (total ? 'Empezar' : 'Ver la solución') : n < total - 1 ? 'Siguiente paso' : 'Último paso'}</button>${total > 1 && n === 0 ? ` <button type="button" class="lb-link" data-es="all">ver todo</button>` : ''} <span class="lb-mut">${total ? `${n} de ${total}` : ''}</span></p>` : ''}</div>`;
+    }
+    case 'pregunta': return questionHTML(b, key);
+    case 'ojo': return `<aside class="lb-ojo"><b>Ojo</b> ${inline(b.texto)}</aside>`;
+    case 'codigo': {
+      const lines = b.codigo.replace(/\n$/, '').split('\n');
+      const ex = new Map(b.lineas.map((l) => [l.n, l.explicacion]));
+      const term = /^(terminal|consola|shell)$/i.test(b.archivo);
+      return `<figure class="lb-code"><figcaption><span>${term ? 'En la terminal' : b.archivo ? esc(b.archivo) : 'Código'}</span><span class="lb-mut">${esc(b.lenguaje)}</span><button type="button" class="lb-link" data-es="copy" data-text="${esc(b.codigo)}">copiar</button></figcaption>${b.proposito ? `<p class="lb-mut">${inline(b.proposito)}</p>` : ''}
+        <div class="lb-tablewrap"><table><tbody>${lines.map((l, i) => `<tr><td class="ln">${i + 1}</td><td class="cd">${esc(l) || ' '}</td><td class="lx">${ex.has(i + 1) ? inline(ex.get(i + 1)) : ''}</td></tr>`).join('')}</tbody></table></div></figure>`;
+    }
+    default: return '';
+  }
+}
+const sourceName = (id) => G.outline.fuentes.find((f) => f.id === id)?.titulo ?? id;
+
+/* ---------- the page ---------- */
+const THEME = 'studium-lb-theme';
+const SIZE = 'studium-lb-size';
+const themeNow = () => { try { return localStorage.getItem(THEME) || ''; } catch { return ''; } };
+const sizeNow = () => { try { return Number(localStorage.getItem(SIZE)) || 0; } catch { return 0; } };
+
+function opening() {
+  const o = G.outline;
+  const when = countdown(G.deadline);
+  const temas = o.temas;
+  return `<section class="lb-open" id="lb-inicio">
+      <p class="lb-kicker">${esc(G.course || o.curso)}${when ? ` · la evaluación ${when}` : ''}${G.shared && G.ownerName ? ` · de ${esc(G.ownerName)}` : ''}</p>
+      <h1>${esc(G.title)}</h1>
+      ${o.hilo ? `<div class="lb-hilo">${md(o.hilo)}</div>` : ''}
+      <ol class="lb-map">${temas.map((t, i) => `<li><a href="#lb-${esc(t.id)}" data-es="go"><span class="lb-n">${i + 1}</span><span><b>${esc(t.titulo)}</b>${t.peso ? `<small>${esc(t.peso)}</small>` : ''}</span></a></li>`).join('')}</ol>
+      ${o.evaluacion ? `<p class="lb-eval"><b>La evaluación:</b> ${inline(o.evaluacion)}</p>` : ''}
+      <p><a class="lb-start" href="#lb-${esc(temas[0]?.id ?? '')}" data-es="go">${progress().n ? 'Seguir leyendo' : 'Empezar'} →</a></p>
+      <div class="lb-folds">
+        ${o.ojo.length ? `<details><summary>Ojo con <small>${o.ojo.length}</small></summary><ul>${o.ojo.map((x) => `<li>${inline(x)}</li>`).join('')}</ul></details>` : ''}
+        ${o.saber_hacer.length ? `<details><summary>Lo que tienes que saber hacer</summary><ul>${o.saber_hacer.map((x) => `<li>${inline(x)}</li>`).join('')}</ul></details>` : ''}
+        ${o.fuentes.length || G.statement ? `<details><summary>El material de esta guía</summary>${o.fuentes.length ? `<ul>${o.fuentes.map((f) => `<li><b>${esc(f.titulo)}</b>${f.tipo ? ` <small>${esc(f.tipo)}</small>` : ''}</li>`).join('')}</ul>` : ''}${G.statement ? `<details class="lb-inner"><summary>Ver el texto que leyó tu IA</summary><pre class="lb-src-text">${esc(G.statement.slice(0, 200000))}</pre></details>` : ''}</details>` : ''}
+        ${o.razonamiento ? `<details><summary>Cómo leyó tu IA el material</summary>${md(o.razonamiento)}</details>` : ''}
+      </div>
+      ${pendingRestHTML()}
+    </section>`;
+}
+function topicHTML(t, i) {
+  const data = G.topics[t.id];
+  const head = `<p class="lb-kicker">Tema ${i + 1} de ${G.outline.temas.length}${t.peso ? ` · ${esc(t.peso)}` : ''}</p><h2>${esc(t.titulo)}</h2>${t.por_que ? `<p class="lb-why-topic">${inline(t.por_que)}</p>` : ''}`;
+  if (!data) {
+    return `<section class="lb-topic lb-missing" id="lb-${esc(t.id)}">${head}
+      <div class="lb-card"><p>${G.rest ? 'Este tema se reescribe con tus cambios cuando digas «Seguir con el resto».' : 'Este tema todavía no está escrito.'} Lo que trae:</p><ul>${t.secciones.map((s) => `<li>${esc(s.titulo)}</li>`).join('')}</ul>
+      ${G.readonly || G.rest ? '' : `<p><button type="button" class="lb-btn primary" data-es="write-topic" data-t="${esc(t.id)}">Escribirlo con tu IA</button></p>`}</div></section>`;
+  }
+  const titles = new Map(t.secciones.map((s) => [s.id, s.titulo]));
+  return `<section class="lb-topic" id="lb-${esc(t.id)}">${head}
+      ${data.secciones.map((s, k) => `<article class="lb-sec" id="lb-${esc(s.id)}"><h3><span class="lb-n">${i + 1}.${k + 1}</span>${esc(titles.get(s.id) ?? '')}</h3>
+        ${s.bloques.map((b, j) => blockHTML(b, `${s.id}:${j}`)).join('')}
+        <div class="lb-end" data-end="${esc(s.id)}" aria-hidden="true"></div></article>`).join('')}
+    </section>`;
+}
+function finalHTML() {
+  const sim = G.outline.simulacro;
+  const fromTopics = sim.preguntas.length ? [] : Object.values(G.topics).flatMap((t) => t.secciones.flatMap((s) => s.bloques.filter((b) => b.tipo === 'pregunta')));
+  const qs = sim.preguntas.length ? sim.preguntas : fromTopics.slice(0, 12);
+  return `<section class="lb-final" id="lb-final">
+      <p class="lb-kicker">Para cerrar</p><h2>Simulacro</h2>
+      ${qs.length ? `<p class="lb-mut">${sim.formato ? `${inline(sim.formato)} ` : ''}Respóndelo sin mirar la guía; al final, corrígelo.</p>${simHTML(qs)}` : '<p class="lb-mut">Esta guía no trae simulacro.</p>'}
+      ${G.outline.glosario.length ? `<h2>Tarjetas</h2><p class="lb-mut">Di en voz alta qué es y voltéala. <small>Espacio voltea · 1 lo sabía · 2 otra vez</small></p><div class="lb-cards" data-cards>${cardsHTML()}</div>
+        <details class="lb-fold"><summary>Todos los términos</summary><dl class="lb-gloss">${G.outline.glosario.map((g) => `<dt>${esc(g.termino)}${g.siglas ? ` <small>${esc(g.siglas)}</small>` : ''}${g.en ? ` <small lang="en">${esc(g.en)}</small>` : ''}</dt><dd>${inline(g.definicion)}</dd>`).join('')}</dl></details>` : ''}
+    </section>`;
+}
+// The simulation: every question answered, then «Corregir»: what Studium can grade is graded; the rest is shown next to
+// a model answer, for the person to grade.
+let sim = { done: false };
+function simHTML(qs) {
+  sim.qs = qs;
+  const total = qs.reduce((n, q) => n + (q.puntos || 1), 0);
+  let got = 0;
+  const body = qs.map((q, i) => {
+    const key = `sim:${i}`;
+    const a = answers.get(key);
+    if (sim.done && a != null) {
+      const ok = q.forma === 'opciones' ? a === q.correcta : q.forma === 'completar' ? q.respuestas.every((r, k) => norm(a[k]) === norm(r)) : null;
+      if (ok) got += q.puntos || 1;
+    }
+    if (!sim.done) {
+      if (q.forma === 'opciones') return `<div class="lb-q lb-simq" data-q="${esc(key)}"><span class="lb-n">${i + 1}</span>${q.puntos ? `<span class="lb-pts">${q.puntos} pts</span>` : ''}<div class="lb-qt">${md(q.pregunta)}</div><div class="lb-opts">${q.opciones.map((o, k) => `<button type="button" class="lb-opt ${a === k ? 'sel' : ''}" data-es="sim-pick" data-i="${k}">${inline(o)}</button>`).join('')}</div></div>`;
+      if (q.forma === 'completar') { let k = 0; return `<div class="lb-q lb-simq" data-q="${esc(key)}"><span class="lb-n">${i + 1}</span><p class="lb-qt">${esc(q.pregunta).replace(/_{3,}/g, () => { const j = k; k += 1; return `<input class="lb-blank" data-i="${j}" data-sim value="${esc(a?.[j] ?? '')}" size="${Math.max(4, String(q.respuestas[j] ?? '').length + 2)}">`; })}</p></div>`; }
+      return `<div class="lb-q lb-simq" data-q="${esc(key)}"><span class="lb-n">${i + 1}</span>${q.puntos ? `<span class="lb-pts">${q.puntos} pts</span>` : ''}<div class="lb-qt">${md(q.pregunta)}</div><textarea class="lb-answer" data-sim-text rows="3" placeholder="Tu respuesta">${esc(a ?? '')}</textarea></div>`;
+    }
+    const mark = q.forma === 'desarrollo' ? '' : (q.forma === 'opciones' ? a === q.correcta : q.respuestas.every((r, k) => norm(a?.[k]) === norm(r))) ? '<span class="lb-tag ok">bien</span>' : '<span class="lb-tag no">revisar</span>';
+    return `<div class="lb-q lb-simq done" data-q="${esc(key)}"><span class="lb-n">${i + 1}</span>${mark}<div class="lb-qt">${md(q.pregunta)}</div>
+      ${q.forma === 'opciones' ? `<p>Respondiste: <b>${a == null ? '—' : inline(q.opciones[a])}</b>. Era: <b>${inline(q.opciones[q.correcta])}</b>.</p>` : q.forma === 'completar' ? `<p>Respondiste: <b>${esc((a ?? []).join(' · ') || '—')}</b>. Era: <b>${q.respuestas.map(esc).join(' · ')}</b>.</p>` : `${a ? `<blockquote>${esc(a)}</blockquote>` : ''}<div class="lb-why"><b>Una respuesta completa:</b>${md(q.respuestas?.[0] ?? '')}</div>`}
+      ${q.explicacion ? `<div class="lb-why">${md(q.explicacion)}</div>` : ''}</div>`;
+  }).join('');
+  const graded = qs.filter((q) => q.forma !== 'desarrollo').reduce((n, q) => n + (q.puntos || 1), 0);
+  return `<div class="lb-sim" data-sim>${body}<p class="lb-simbar">${sim.done ? `<b>${got} de ${graded}</b> en lo que Studium corrige${graded < total ? '; las de desarrollo, compáralas tú con la respuesta completa' : ''}. <button type="button" class="lb-btn" data-es="sim-again">Hacerlo otra vez</button>` : '<button type="button" class="lb-btn primary" data-es="sim-grade">Corregir</button>'}</p></div>`;
+}
+// The cards: a real card that turns over (his words: the old ones were «SIMPLEMENTE HORRIBLE»).
+let deck = null;
+const shuffle = (a) => { for (let k = a.length - 1; k > 0; k -= 1) { const j = Math.floor(Math.random() * (k + 1)); [a[k], a[j]] = [a[j], a[k]]; } return a; };
+function cardsHTML() {
+  if (!deck || deck.of !== G.id) deck = { of: G.id, list: shuffle([...G.outline.glosario]), i: 0, known: 0, flipped: false };
+  const c = deck.list[deck.i];
+  if (!c) return `<div class="lb-cardend"><b>¡Vuelta completa!</b><span>Sabías ${deck.known} de ${G.outline.glosario.length} a la primera.</span><button type="button" class="lb-btn" data-es="cards-again">Barajar otra vez</button></div>`;
+  return `<div class="lb-flip ${deck.flipped ? 'on' : ''}" tabindex="0" role="button" aria-label="Voltear la tarjeta" data-es="flip">
+      <div class="lb-face front"><span class="lb-term">${esc(c.termino)}</span>${c.en ? `<small lang="en">${esc(c.en)}</small>` : ''}<span class="lb-hint">¿Qué es?</span></div>
+      <div class="lb-face back">${c.siglas ? `<small>${esc(c.siglas)}</small>` : ''}<p>${inline(c.definicion)}</p></div></div>
+    <div class="lb-cardbtns">${deck.flipped ? '<button type="button" class="lb-btn ok" data-es="card-ok">Lo sabía</button><button type="button" class="lb-btn" data-es="card-no">Otra vez</button>' : '<button type="button" class="lb-btn primary" data-es="flip">Voltear</button>'}<span class="lb-mut">${deck.i + 1} de ${deck.list.length}</span></div>`;
+}
+
+function topbar() {
+  const { of } = progress();
+  return `<header class="lb-top">
+      <button type="button" class="lb-icon" data-es="side" aria-label="Temas" title="Temas">☰</button>
+      <span class="lb-title no-i18n">${esc(G.title)}</span>
+      ${of ? '<span class="lb-progress" role="progressbar" aria-label="Lo que leíste de la guía"><i></i></span><span class="lb-progress-n"></span>' : '<span class="lb-sp"></span>'}
+      <details class="lb-more"><summary class="lb-icon" aria-label="Más opciones" title="Más opciones">⋯</summary><div class="lb-menu">
+        <div class="lb-row"><span>Tema</span>${[['', 'Como Studium'], ['light', 'Claro'], ['dark', 'Oscuro']].map(([v, n]) => `<button type="button" class="lb-chip ${themeNow() === v ? 'on' : ''}" data-es="theme" data-v="${v}">${n}</button>`).join('')}</div>
+        <div class="lb-row"><span>Letra</span><button type="button" class="lb-chip" data-es="size" data-v="-1">A−</button><button type="button" class="lb-chip" data-es="size" data-v="1">A+</button></div>
+        ${G.readonly ? '' : `<div class="lb-row"><span>Quién la ve</span>${[['private', 'Solo tú'], ['link', 'Con el enlace'], ['public', 'Todo Studium']].map(([v, n]) => `<button type="button" class="lb-chip ${(G.prefs.visibility ?? 'private') === v ? 'on' : ''}" data-es="vis" data-v="${v}">${n}</button>`).join('')}</div>
+        <button type="button" class="lb-mi" data-es="ask-open">Pedir un cambio a tu IA</button>
+        ${G.undo ? '<button type="button" class="lb-mi" data-es="undo">Deshacer el último cambio</button>' : ''}`}
+        <a class="lb-mi" href="#/estudiar">Volver a Estudiar</a>
+      </div></details>
+    </header>
+    <aside class="lb-side no-i18n" hidden><p class="lb-side-h">Temas <button type="button" class="lb-icon" data-es="side" aria-label="Cerrar">×</button></p>
+      <ol>${G.outline.temas.map((t, i) => `<li><a href="#lb-${esc(t.id)}" data-es="go"><span class="lb-n">${i + 1}</span>${esc(t.titulo)}</a>
+        ${G.topics[t.id] ? `<ol>${t.secciones.filter((s) => G.topics[t.id].secciones.some((x) => x.id === s.id)).map((s) => `<li><a href="#lb-${esc(s.id)}" data-es="go" data-lb-sec="${esc(s.id)}" class="${isRead(s.id) ? 'read' : ''}">${esc(s.titulo)}</a></li>`).join('')}</ol>` : ''}</li>`).join('')}
+        <li><a href="#lb-final" data-es="go"><span class="lb-n">✓</span>Simulacro y tarjetas</a></li></ol></aside>`;
+}
+
+function paint() {
+  if (!G) return;
+  const r = root();
+  scenes.clear();
+  if (!G.outline) { r.innerHTML = `<div class="lb-app" ${themeNow() ? `data-theme="${themeNow()}"` : ''}>${unwritten()}</div>`; return; }
+  prepareTerms();
+  r.innerHTML = `<div class="lb-app" ${themeNow() ? `data-theme="${themeNow()}"` : ''} style="--lb-size:${16 + sizeNow()}px">${topbar()}<main class="lb-book no-i18n">${opening()}${G.outline.temas.map(topicHTML).join('')}${finalHTML()}</main>
+    ${G.readonly ? '' : '<button type="button" class="lb-ask" data-es="ask-open">Pedir un cambio a tu IA</button>'}${askPanel()}</div>`;
+  paintProgress();
+  for (const fig of r.querySelectorAll('figure.escena')) { const e = scenes.get(fig.dataset.escena); try { if (e) escenaShow(fig, e, sceneAt.get(fig.dataset.escena) ?? -1); } catch (err) { console.warn('escena', err); } }
+  drawDiagrams();
+  drawMath();
+  watchReading();
+}
+function repaint() { const sc = scroller(); const y = sc?.scrollTop ?? window.scrollY; paint(); if (sc) sc.scrollTop = y; else window.scrollTo(0, y); }
+function unwritten() {
+  if (G.readonly) return '<section class="lb-open"><h1>Esta guía todavía no está escrita</h1></section>';
+  return `<section class="lb-open"><p class="lb-kicker">${esc(G.course)}</p><h1>${esc(G.title)}</h1>
+      <p>Tu IA lee tu material y escribe la guía por temas, como un libro: cada concepto explicado, ejemplos resueltos juntos y preguntas como las de la evaluación, para responder ahí mismo.</p>
+      <div class="lb-card">${runHTML()}<p><button type="button" class="lb-btn primary" data-es="write">Escribir la guía</button></p><div data-live></div></div></section>`;
+}
+
+/* ---------- figures: Mermaid and formulas ---------- */
+let mermaidLib = null;
+async function drawDiagrams() {
+  const nodes = [...root().querySelectorAll('pre.mermaid:not([data-processed])')];
+  if (!nodes.length) return;
+  try {
+    await document.fonts?.ready;
+    mermaidLib ??= import('https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.esm.min.mjs').then((m) => { m.default.initialize({ startOnLoad: false, securityLevel: 'strict', theme: 'neutral' }); return m.default; });
+    const mermaid = await mermaidLib;
+    const ok = [];
+    for (const n of nodes) { if ((await mermaid.parse(n.textContent, { suppressErrors: true })) !== false) ok.push(n); else n.closest('figure')?.remove(); }
+    if (ok.length) await mermaid.run({ nodes: ok, suppressErrors: true });
+  } catch { for (const n of nodes) n.closest('figure')?.remove(); }
+}
+let katexLib = null;
+async function drawMath() {
+  const app = root().querySelector('.lb-book');
+  if (!app || !/\$[^$\s]/.test(app.textContent)) return;
+  try {
+    katexLib ??= (async () => {
+      const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = 'https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css'; document.head.append(css);
+      await import('https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.mjs').then((m) => { window.katex = m.default; });
+      return (await import('https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.mjs')).default;
+    })();
+    (await katexLib)(app, { delimiters: [{ left: '$$', right: '$$', display: true }, { left: '$', right: '$', display: false }], ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'input'], throwOnError: false, trust: false });
+  } catch { /* the formulas stay as text */ }
+}
+
+/* ---------- the AI: writing, and «Pedir un cambio a tu IA» ---------- */
+// The Claude Code session that wrote the guide, kept in the guide itself (so it follows the person to any address and
+// device) and on this device (the key Trabajos used, for the guides written before).
+const SESS = 'studium-tj-sessions';
+const FOLDERS = 'studium-tj-folders';
+const CONT = 'studium-tj-continue';
+const FIRST = 'studium-lb-first';
+const local = (k) => { try { return JSON.parse(localStorage.getItem(k) ?? '{}'); } catch { return {}; } };
+const keepLocal = (k, id, v) => { try { const m = local(k); if (v == null) delete m[id]; else m[id] = v; localStorage.setItem(k, JSON.stringify(m)); } catch { /* this time only */ } };
+const sessionOf = () => G.session || local(SESS)[G.id] || '';
+const contOn = () => local(CONT)[G.id] !== false;
+const firstOn = () => { try { return localStorage.getItem(FIRST) !== 'off'; } catch { return true; } };
+async function keepSession(id) {
+  if (!id || id === G.session) return;
+  G.session = id;
+  keepLocal(SESS, G.id, id);
+  if (G.owner === uid()) await setDoc(tRef(G.id), { session: id, updated: serverTimestamp() }, { merge: true }).catch((e) => console.warn('session', e));
+}
+const claude = () => ai.choice('solution').provider === 'bridge:claude';
+function runHTML() {
+  if (!ai.ready()) return '<p class="lb-warn">Conecta una IA en <a href="#/ajustes">Ajustes</a> (la de Gemini es gratis) o abre el puente con tu Claude Code.</p>';
+  return `<div class="lb-run">${ai.pickerHTML('solution')}
+    ${claude() ? `<label class="lb-check"><input type="checkbox" data-es-watch ${ai.watchTerminal() ? 'checked' : ''}> Ver a Claude Code trabajar en su ventana</label>` : ''}
+    ${claude() && sessionOf() ? `<label class="lb-check"><input type="checkbox" data-es-cont ${contOn() ? 'checked' : ''}> Seguir la sesión de Claude Code que escribió esta guía <small>recuerda todo lo que leyó e hizo</small></label>` : ''}</div>`;
+}
+function askPanel() {
+  return `<div class="lb-askpanel" hidden><form data-es-form>
+      <h3>Pedir un cambio a tu IA</h3>
+      <p class="lb-mut">Dile qué está mal o qué quieres distinto, con tus palabras y tan largo como haga falta. Tu IA lo aplica a <b>toda la guía</b>, no solo donde lo señalas, y aprende de tu corrección para las próximas guías.</p>
+      <textarea name="note" rows="8" maxlength="8000" placeholder="Por ejemplo: qué sobra, qué no se entiende, qué gráfica no sirve, cómo la quieres…"></textarea>
+      <label class="lb-check"><input type="checkbox" name="first" ${firstOn() ? 'checked' : ''}> Primero rehaz un tema y muéstramelo; si me gusta, sigue con el resto</label>
+      ${runHTML()}
+      <p class="lb-btns"><button type="submit" class="lb-btn primary">Pedir el cambio</button><button type="button" class="lb-btn" data-es="ask-close">Cancelar</button></p>
+      <div data-live></div></form></div>`;
+}
+function pendingRestHTML() {
+  if (!G.rest || G.readonly) return '';
+  const model = G.outline.temas.find((t) => t.id === G.rest.model);
+  const left = G.outline.temas.filter((t) => !G.topics[t.id]).length;
+  return `<div class="lb-rest"><p><b>Así queda con tus cambios.</b> Lee ${model ? `el tema «${esc(model.titulo)}»` : 'el tema reescrito'}${left ? ` y, si te gusta, sigo con ${left === 1 ? 'el otro tema' : `los otros ${left} temas`} igual.` : '.'}</p>
+      <p class="lb-btns">${left ? '<button type="button" class="lb-btn primary" data-es="rest">Seguir con el resto</button>' : ''}${G.undo ? '<button type="button" class="lb-btn" data-es="undo">Deshacer</button>' : ''}<button type="button" class="lb-btn" data-es="ask-open">Pedir otro cambio</button></p><div data-live></div></div>`;
+}
+// What the AI is doing, live.
+function liveFeed(box) {
+  if (!box) return {};
+  box.innerHTML = '<div class="lb-live"><p class="lb-live-h"><span class="lb-dot"></span> <b>Tu IA trabaja</b> <span class="lb-mut" data-live-t></span> <button type="button" class="lb-link" data-es="stop">Detener</button></p><ol class="lb-live-log"></ol></div>';
+  const started = Date.now();
+  const t = setInterval(() => { const el = box.querySelector('[data-live-t]'); if (!el) { clearInterval(t); return; } el.textContent = `${Math.round((Date.now() - started) / 1000)} s`; }, 1000);
+  const add = (text) => { const ol = box.querySelector('.lb-live-log'); if (!ol || !text) return; const li = document.createElement('li'); li.textContent = text; ol.append(li); while (ol.children.length > 8) ol.firstChild.remove(); };
+  return {
+    onEvent: (e) => { const what = { Read: 'lee', Write: 'escribe', Edit: 'edita', Glob: 'busca', Grep: 'busca en', write: 'escribe', think: 'piensa' }[e?.kind] ?? ''; if (what) add(`${what} ${String(e.target ?? '').split(/[\\/]/).pop()}`); },
+    onProgress: (n) => { if (n > 0) { const el = box.querySelector('[data-live-t]'); if (el) el.dataset.n = n; } },
+    stop: () => clearInterval(t),
+  };
+}
+let ctl = null;
+async function run(system, text, label, box) {
+  await loadLearned();
+  const feed = liveFeed(box);
+  ctl = new AbortController();
+  const folderId = claude() ? local(FOLDERS)[G.id] ?? '' : '';
+  const folder = folderId && (ai.bridgeOf()?.folders ?? []).some((f) => f.id === folderId && !f.expired && f.exists !== false) ? folderId : '';
+  const cont = claude() && contOn() ? sessionOf() : '';
+  try {
+    // The files the person brought as they are (PDFs, pictures), kept on this device when the guide was created.
+    const files = await filesOf(G.id).catch(() => []);
+    const r = await ai.run({ system, text, files, task: 'solution', label, folder, cont, runId: ai.newRunId(), signal: ctl.signal, maxTokens: ai.longest(ai.choice('solution')), onEvent: feed.onEvent, onProgress: feed.onProgress });
+    if (r.session) await keepSession(r.session);
+    if (cont) ctx?.toast?.(r.continued ? 'Siguió la misma sesión de Claude Code que escribió la guía.' : (r.note || 'Claude Code empezó una sesión nueva.'));
+    await logAI(label, r, system);
+    return r;
+  } finally { feed.stop?.(); ctl = null; }
+}
+async function logAI(step, r, system) {
+  const entry = { at: new Date().toISOString(), task: 'solution', step, model: r.model, provider: r.way, prompt: String(system).slice(0, 20000) };
+  const snap = await getDoc(tRef(G.id, 'ia', uid())).catch(() => null);
+  const log = [...(snap?.exists() ? snap.data().log ?? [] : []), entry].slice(-40);
+  await setDoc(tRef(G.id, 'ia', uid()), { log, updated: serverTimestamp() }).catch((e) => console.warn('ia log', e));
+}
+const madeBy = (r) => ({ provider: ['anthropic', 'openai', 'gemini'].includes(r.provider) ? r.provider : 'other', model: String(r.model ?? '').slice(0, 80), effort: ['', 'low', 'medium', 'high', 'xhigh'].includes(r.effort) ? r.effort : '' });
+const material = () => `El material de estudio para «${G.title}»${G.course ? ` (${G.course})` : ''}:\n\n${G.statement}`;
+const prefsFor = () => ({ ...G.prefs, exam: G.title, when: G.deadline ? dateOf(G.deadline)?.toLocaleDateString('es', { weekday: 'long', day: 'numeric', month: 'long' }) : '' });
+
+// What came back: the files of the bridge, or one JSON. Saved as it comes; returns the ids written.
+async function adopt(r, { onlyTopics = null } = {}) {
+  const files = r.outputs ?? {};
+  let esquema = null;
+  let temas = [];
+  let lessons = [];
+  if (Object.keys(files).length) {
+    esquema = files['esquema.json'] ? L.parseJSON(files['esquema.json']) : null;
+    temas = Object.entries(files).filter(([n]) => /^T\d{1,3}\.json$/.test(n)).map(([, t]) => L.parseJSON(t));
+    lessons = lessonsOf(files['aprendizajes.json'] ?? '');
+  } else {
+    const j = L.parseJSON(r.text);
+    if (j?.temas?.[0]?.secciones?.[0]?.titulo && !j.esquema) esquema = j; // a bare outline
+    else { esquema = j?.esquema ?? null; temas = Array.isArray(j?.temas) && j.temas[0]?.secciones?.[0]?.bloques ? j.temas : []; lessons = lessonsOf(j?.aprendizajes ?? []); }
+  }
+  const written = [];
+  if (esquema) {
+    const outline = L.cleanOutline(esquema);
+    await setDoc(tRef(G.id), { outline: await pack(outline), ai: madeBy(r), updated: serverTimestamp() }, { merge: true });
+    if (G.legacy || G.outline?.formato !== 'libro') G.topics = {};
+    G.outline = outline; G.legacy = false; G.raw = outline;
+    written.push('esquema');
+  }
+  if (!G.outline || G.outline.formato !== 'libro') throw new Error('Tu IA no devolvió el esquema de la guía (esquema.json), y sin él no se puede armar.');
+  for (const raw of temas) {
+    const def = G.outline.temas.find((t) => t.id === raw?.id);
+    if (!def || (onlyTopics && !onlyTopics.includes(def.id))) continue;
+    const topic = L.cleanTopic(raw, def);
+    if (!topic.secciones.length) continue;
+    await setDoc(tRef(G.id, 'hitos', def.id), { data: await pack(topic), encoding: 'gzip', by: uid(), ai: madeBy(r), updated: serverTimestamp() });
+    G.topics[def.id] = topic;
+    written.push(def.id);
+  }
+  if (written.includes('esquema')) await setDoc(tRef(G.id), { outline: await pack(G.outline), updated: serverTimestamp() }, { merge: true });
+  return { written, lessons };
+}
+// The chapters of the older format (H1…), removed once the whole guide is in the new one.
+async function dropLegacy() {
+  const docs = (await getDocs(collection(db, 'trabajos', G.id, 'hitos')).catch(() => null))?.docs ?? [];
+  for (const d of docs) if (!/^T\d{1,3}$/.test(d.id)) await deleteDoc(d.ref).catch(() => {});
+}
+
+async function write(box) {
+  if (claude() && !ai.bridgeOld()) {
+    const r = await run(L.wholePrompt({ course: G.course, deadline: prefsFor().when, prefs: prefsFor() }), material(), `Guía completa de «${G.title}»`, box);
+    await adopt(r);
+  } else {
+    const r = await run(L.outlinePrompt({ course: G.course, deadline: prefsFor().when, prefs: prefsFor() }), material(), `Esquema de «${G.title}»`, box);
+    await adopt(r);
+  }
+  for (const t of G.outline.temas) {
+    if (G.topics[t.id] || stopped) continue;
+    await writeTopic(t.id, box);
+  }
+}
+let stopped = false;
+async function writeTopic(id, box) {
+  const t = G.outline.temas.find((x) => x.id === id);
+  const r = await run(L.topicPrompt({ topic: t, outline: G.outline, prefs: prefsFor() }), material(), `Tema ${id} de «${G.title}»`, box);
+  const j = Object.keys(r.outputs ?? {}).length ? L.parseJSON(r.outputs[`${id}.json`] ?? Object.values(r.outputs)[0]) : L.parseJSON(r.text);
+  const topic = L.cleanTopic(j, t);
+  if (!topic.secciones.length) throw new Error(`Tu IA no escribió el tema ${id}.`);
+  await setDoc(tRef(G.id, 'hitos', id), { data: await pack(topic), encoding: 'gzip', by: uid(), ai: madeBy(r), updated: serverTimestamp() });
+  G.topics[id] = topic;
+  await setDoc(tRef(G.id), { outline: await pack(G.outline), updated: serverTimestamp() }, { merge: true });
+}
+
+// The guide as the AI reads it to change it: the new format as it is; an older one with its content, to convert.
+const guideForAI = () => (G.legacy ? { formato: 'pasos (anterior)', esquema: { ...G.raw, razonamiento: undefined }, temas: G.chapters } : { esquema: { ...G.outline, razonamiento: undefined }, temas: Object.values(G.topics) });
+const REST = 'studium-lb-rest';
+async function askChange(note, first, box) {
+  const changes = [{ kind: 'todo', label: 'toda la guía', note }];
+  const snapshot = { raw: G.raw, outline: G.outline, topics: { ...G.topics }, legacy: G.legacy, chapters: G.chapters };
+  const firstId = first ? (G.legacy ? 'T1' : G.outline.temas[0]?.id) : null;
+  const phase = first ? { first: `tema ${firstId} (el primero)` } : null;
+  const system = L.adjustPrompt({ guide: guideForAI(), changes, prefs: prefsFor(), files: claude() && !ai.bridgeOld(), phase, learn: true });
+  const r = await run(system, material(), `Cambios en «${G.title}»`, box);
+  const { written, lessons } = await adopt(r, { onlyTopics: first ? [G.outline?.formato === 'libro' && !G.legacy ? firstId : null, 'T1'].filter(Boolean) : null });
+  if (!written.length) throw new Error('Tu IA no devolvió ninguna parte cambiada. Prueba a decirlo con otras palabras.');
+  G.undo = snapshot;
+  // The topics not rewritten yet: in a converted guide they are gone (they come in «Seguir con el resto»).
+  if (first) {
+    // Every other topic waits for «Seguir con el resto» (kept on this device, so a reload keeps the choice).
+    const model = written.find((x) => x !== 'esquema') ?? G.outline.temas[0]?.id;
+    const todo = G.outline.temas.map((t) => t.id).filter((id) => id !== model);
+    for (const id of todo) delete G.topics[id];
+    G.rest = { note, model, legacy: snapshot.legacy, todo };
+    keepLocal(REST, G.id, G.rest);
+  } else {
+    // All at once: whatever topic the AI did not write in that answer is written now, one by one.
+    for (const t of G.outline.temas) { if (stopped) break; if (!G.topics[t.id]) { await writeTopic(t.id, box); written.push(t.id); } }
+    if (snapshot.legacy) await dropLegacy();
+  }
+  let learned = 0;
+  if (lessons.length) learned = await proposeLessons(lessons, { de: note, guia: G.id, titulo: G.title, kind: 'estudio' }).catch(() => 0);
+  return { written, learned };
+}
+async function askRest(box) {
+  const rest = G.outline.temas.filter((t) => !G.topics[t.id] || G.rest.todo?.includes(t.id)).map((t) => t.id);
+  if (!rest.length) { G.rest = null; keepLocal(REST, G.id, null); return []; }
+  const model = G.rest.model;
+  const guide = { esquema: { ...G.outline, razonamiento: undefined }, temas: [G.topics[model]].filter(Boolean), ...(G.rest.legacy && G.undo?.chapters ? { anterior: { esquema: { ...G.undo.raw, razonamiento: undefined }, temas: G.undo.chapters } } : {}) };
+  const system = L.adjustPrompt({ guide, changes: [{ kind: 'todo', label: 'toda la guía', note: G.rest.note }], prefs: prefsFor(), files: claude() && !ai.bridgeOld(), phase: { model: `el tema ${model}`, rest: rest.map((x) => `el tema ${x}`) }, learn: false });
+  const r = await run(system, material(), `El resto de «${G.title}», con tus cambios`, box);
+  const { written } = await adopt(r, { onlyTopics: rest });
+  for (const id of rest.filter((x) => !G.topics[x])) { if (stopped) break; await writeTopic(id, box); written.push(id); }
+  if (G.rest.legacy) await dropLegacy();
+  G.rest = null; keepLocal(REST, G.id, null);
+  return written;
+}
+async function undoChange() {
+  const u = G.undo;
+  if (!u) return;
+  await setDoc(tRef(G.id), { outline: await pack(u.raw), updated: serverTimestamp() }, { merge: true });
+  for (const [id, t] of Object.entries(u.topics)) if (!u.legacy) await setDoc(tRef(G.id, 'hitos', id), { data: await pack(t), encoding: 'gzip', by: uid(), updated: serverTimestamp() });
+  Object.assign(G, { raw: u.raw, outline: u.outline, topics: u.topics, legacy: u.legacy, chapters: u.chapters, undo: null, rest: null });
+  keepLocal(REST, G.id, null);
+}
+
+/* ---------- sharing ---------- */
+async function setVisibility(vis) {
+  const batch = writeBatch(db);
+  const pRef = (...rest) => doc(db, 'publicas', G.id, ...rest);
+  if (vis === 'private') {
+    for (const h of (await getDocs(collection(db, 'publicas', G.id, 'hitos')).catch(() => null))?.docs ?? []) batch.delete(h.ref);
+    batch.delete(pRef());
+  } else {
+    if (!G.outline || G.legacy) throw new Error(G.legacy ? 'Primero pide a tu IA que la pase al formato nuevo («Pedir un cambio»).' : 'Primero tu IA tiene que escribir la guía.');
+    const name = String(auth.currentUser?.displayName || (auth.currentUser?.email ?? '').split('@')[0] || 'Yo').slice(0, 40);
+    batch.set(pRef(), { title: String(G.title).slice(0, 160), course: String(G.course).slice(0, 120), kind: 'estudio', visibility: vis, owner: uid(), ownerName: name, outline: await pack({ ...G.outline, razonamiento: undefined }), template: 'libro', deadline: String(G.deadline).slice(0, 40), encoding: 'gzip', updated: serverTimestamp() });
+    for (const [id, t] of Object.entries(G.topics)) batch.set(pRef('hitos', id), { data: await pack(t), encoding: 'gzip', updated: serverTimestamp() });
+  }
+  await batch.commit();
+  G.prefs = { ...G.prefs, visibility: vis };
+  await setDoc(tRef(G.id), { prefs: G.prefs, updated: serverTimestamp() }, { merge: true });
+}
+
+/* ---------- what the buttons do ---------- */
+const boxOf = (b) => b.closest('form, .lb-rest, .lb-card')?.querySelector('[data-live]') ?? $('.lb-askpanel [data-live]', root());
+async function busy(b, work) {
+  const was = b?.disabled; if (b) b.disabled = true;
+  try { return await work(); } catch (e) {
+    console.error(e);
+    const box = b ? boxOf(b) : null;
+    const msg = e?.kind === 'cancel' ? 'Lo detuviste.' : e?.message || 'No se pudo.';
+    if (box) box.innerHTML = `<p class="lb-warn">${esc(msg)}</p>`; else ctx?.toast?.(msg);
+    return null;
+  } finally { if (b?.isConnected) b.disabled = was; }
+}
+function wire(r) {
+  if (r.dataset.lbWired) return;
+  r.dataset.lbWired = '1';
+  r.addEventListener('click', async (ev) => {
+    if (!G || !r.querySelector('.lb-app')) return;
+    const b = ev.target.closest('[data-es]');
+    if (!b) return;
+    const kind = b.dataset.es;
+    const q = b.closest('[data-q]');
+    if (kind === 'go') { ev.preventDefault(); const id = b.getAttribute('href').slice(1); $('.lb-side', r).hidden = true; document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+    if (kind === 'side') { const s = $('.lb-side', r); s.hidden = !s.hidden; return; }
+    if (kind === 'theme') { try { localStorage.setItem(THEME, b.dataset.v); } catch { /* this time */ } repaint(); return; }
+    if (kind === 'size') { try { localStorage.setItem(SIZE, String(Math.max(-2, Math.min(4, sizeNow() + Number(b.dataset.v))))); } catch { /* this time */ } repaint(); return; }
+    if (kind === 'copy') { navigator.clipboard.writeText(b.dataset.text).then(() => ctx?.toast?.('Copiado.'), () => {}); return; }
+    if (kind === 'pick' && q) {
+      const i = Number(b.dataset.i); answers.set(q.dataset.q, i);
+      const blk = blockAt(q.dataset.q); q.outerHTML = questionHTML(blk, q.dataset.q);
+      if (blk.correcta === i) burst(r.querySelector(`[data-q="${CSS.escape(q.dataset.q)}"]`));
+      return;
+    }
+    if (kind === 'check' && q) { answers.set(q.dataset.q, [...q.querySelectorAll('input.lb-blank')].map((x) => x.value)); const blk = blockAt(q.dataset.q); q.outerHTML = questionHTML(blk, q.dataset.q); return; }
+    if (kind === 'reveal' && q) { answers.set(q.dataset.q, true); q.outerHTML = questionHTML(blockAt(q.dataset.q), q.dataset.q); drawMath(); return; }
+    if (kind === 'step' || kind === 'all') { const ex = b.closest('[data-ex]'); const key = ex.dataset.ex; const blk = blockAt(key); walked.set(key, kind === 'all' ? blk.pasos.length : Math.min(blk.pasos.length, (walked.get(key) ?? 0) + 1)); ex.outerHTML = blockHTML(blk, key); drawMath(); return; }
+    if (kind === 'scene') {
+      const fig = b.closest('figure.escena'); const e = fig && scenes.get(fig.dataset.escena); if (!e) return;
+      const key = fig.dataset.escena;
+      if (b.dataset.go === 'play') {
+        if (fig.dataset.playing) { clearInterval(Number(fig.dataset.playing)); delete fig.dataset.playing; b.textContent = '▶ Reproducir'; return; }
+        let i = -1; b.textContent = 'Pausa';
+        const t = setInterval(() => { i += 1; if (i >= e.pasos.length || !fig.isConnected) { clearInterval(t); delete fig.dataset.playing; b.textContent = '▶ Reproducir'; return; } sceneAt.set(key, i); escenaShow(fig, e, i); }, 2600);
+        fig.dataset.playing = String(t); return;
+      }
+      const i = Math.max(-1, Math.min(e.pasos.length - 1, (sceneAt.get(key) ?? -1) + Number(b.dataset.go)));
+      sceneAt.set(key, i); escenaShow(fig, e, i); return;
+    }
+    if (kind === 'sim-pick' && q) { answers.set(q.dataset.q, Number(b.dataset.i)); for (const o of q.querySelectorAll('.lb-opt')) o.classList.toggle('sel', o === b); return; }
+    if (kind === 'sim-grade') { simKeep(r); sim.done = true; $('[data-sim]', r).outerHTML = simHTML(sim.qs); drawMath(); return; }
+    if (kind === 'sim-again') { for (const k of [...answers.keys()]) if (k.startsWith('sim:')) answers.delete(k); sim = { done: false }; $('[data-sim]', r).outerHTML = simHTML(finalQs()); return; }
+    if (kind === 'flip') { deck.flipped = !deck.flipped; $('[data-cards]', r).innerHTML = cardsHTML(); $('.lb-flip', r)?.focus(); return; }
+    if (kind === 'card-ok' || kind === 'card-no') { if (kind === 'card-ok') deck.known += 1; else deck.list.push(deck.list[deck.i]); deck.i += 1; deck.flipped = false; $('[data-cards]', r).innerHTML = cardsHTML(); $('.lb-flip', r)?.focus(); return; }
+    if (kind === 'cards-again') { deck = null; $('[data-cards]', r).innerHTML = cardsHTML(); return; }
+    if (kind === 'vis') { await busy(b, async () => { await setVisibility(b.dataset.v); repaint(); ctx?.toast?.(b.dataset.v === 'private' ? 'Ahora solo la ves tú.' : b.dataset.v === 'link' ? 'Lista: la lee quien tenga el enlace.' : 'Lista: aparece en Studium para todos.'); }); return; }
+    if (kind === 'ask-open') { $('.lb-more', r)?.removeAttribute('open'); const p = $('.lb-askpanel', r); p.hidden = false; p.querySelector('textarea')?.focus(); return; }
+    if (kind === 'ask-close') { $('.lb-askpanel', r).hidden = true; return; }
+    if (kind === 'stop') { stopped = true; ctl?.abort(); return; }
+    if (kind === 'undo') { await busy(b, async () => { await undoChange(); repaint(); ctx?.toast?.('Volvió como estaba antes del último cambio.'); }); return; }
+    if (kind === 'write') { stopped = false; await busy(b, async () => { await write(boxOf(b)); repaint(); }); return; }
+    if (kind === 'write-topic') { stopped = false; await busy(b, async () => { await writeTopic(b.dataset.t, b.closest('.lb-card').appendChild(Object.assign(document.createElement('div'), { dataset: { live: '' } }))); repaint(); }); return; }
+    if (kind === 'rest') { stopped = false; await busy(b, async () => { const w = await askRest(boxOf(b)); repaint(); ctx?.toast?.(`Listo: ${w.length} ${w.length === 1 ? 'tema reescrito' : 'temas reescritos'} con tus cambios.`); }); return; }
+  });
+  r.addEventListener('keydown', (ev) => {
+    if (!G || !r.querySelector('.lb-app') || ev.target.closest('input, textarea, select')) return;
+    if (!ev.target.closest('.lb-flip') && !ev.target.closest('[data-cards]')) return;
+    if (ev.key === ' ') { ev.preventDefault(); r.querySelector('.lb-flip')?.click(); }
+    if (deck?.flipped && ev.key === '1') r.querySelector('[data-es="card-ok"]')?.click();
+    if (deck?.flipped && ev.key === '2') r.querySelector('[data-es="card-no"]')?.click();
+  });
+  r.addEventListener('change', (ev) => {
+    if (!G || !r.querySelector('.lb-app')) return;
+    const el = ev.target;
+    if (el.matches('[data-es-watch]')) ai.setWatchTerminal(el.checked);
+    if (el.matches('[data-es-cont]')) keepLocal(CONT, G.id, el.checked);
+    if (el.name === 'first') { try { localStorage.setItem(FIRST, el.checked ? 'on' : 'off'); } catch { /* this time */ } }
+    // Another AI chosen (ai.js keeps the choice): its own options (the window, the session) are shown.
+    if (el.name === 'provider' && el.closest('.lb-run')) setTimeout(() => { for (const box of r.querySelectorAll('.lb-run')) box.outerHTML = runHTML(); }, 0);
+  });
+  r.addEventListener('submit', async (ev) => {
+    if (!G || !ev.target.matches('[data-es-form]')) return;
+    ev.preventDefault();
+    const form = ev.target;
+    const note = String(new FormData(form).get('note') ?? '').trim();
+    if (!note) { form.querySelector('textarea').focus(); return; }
+    // A converted older guide may become several topics: the first one alone is offered even if it had one.
+    const first = form.querySelector('[name=first]').checked && (G.legacy || (G.outline?.temas.length ?? 0) > 1);
+    stopped = false;
+    await busy(form.querySelector('[type=submit]'), async () => {
+      const { written: w, learned } = await askChange(note, first, form.querySelector('[data-live]'));
+      repaint();
+      const target = first ? document.getElementById(`lb-${G.rest?.model ?? 'inicio'}`) : null;
+      (target ?? document.getElementById('lb-inicio'))?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      const told = learned ? ` Tu IA anotó ${learned} ${learned === 1 ? 'aprendizaje' : 'aprendizajes'} de tu corrección; Studium los revisa antes de usarlos.` : '';
+      ctx?.toast?.(`${first ? 'Listo el primer tema con tus cambios: léelo y decide si sigo con el resto.' : `Listo: cambié ${w.filter((x) => x !== 'esquema').length} temas${w.includes('esquema') ? ' y el esquema' : ''}.`}${told}`);
+    });
+  });
+}
+const finalQs = () => (G.outline.simulacro.preguntas.length ? G.outline.simulacro.preguntas : Object.values(G.topics).flatMap((t) => t.secciones.flatMap((s) => s.bloques.filter((b) => b.tipo === 'pregunta'))).slice(0, 12));
+function simKeep(r) {
+  for (const q of r.querySelectorAll('[data-sim] [data-q]')) {
+    const blanks = [...q.querySelectorAll('input[data-sim]')];
+    const text = q.querySelector('[data-sim-text]');
+    if (blanks.length) answers.set(q.dataset.q, blanks.map((x) => x.value));
+    if (text) answers.set(q.dataset.q, text.value.trim());
+  }
+}
+function blockAt(key) {
+  if (key.startsWith('sim:')) return sim.qs[Number(key.slice(4))];
+  const [sec, j] = key.split(':');
+  for (const t of Object.values(G.topics)) { const s = t.secciones.find((x) => x.id === sec); if (s) return s.bloques[Number(j)]; }
+  return null;
+}
+// A small burst on a right answer: the reward is seen, not read.
+function burst(el) {
+  if (!el || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const s = document.createElement('span'); s.className = 'lb-burst'; s.setAttribute('aria-hidden', 'true');
+  el.append(s); setTimeout(() => s.remove(), 900);
+}
+
+/* ---------- entry points ---------- */
+export function mountEstudio(context) { ctx = context; }
+// A guide just created by the questions of «Empezar una guía nueva»: written here, by this engine, as soon as it opens.
+const WRITE_NOW = 'studium-lb-write';
+export function writeWhenOpened(id) { try { sessionStorage.setItem(WRITE_NOW, id); } catch { /* the button is there */ } }
+export async function openEstudio(id) {
+  const r = root();
+  wire(r);
+  if (G?.id !== id || G.viewer !== uid()) {
+    r.innerHTML = '<p class="tjg-status">Abriendo tu guía…</p>';
+    G = await loadGuide(id).catch((e) => { console.warn(e); return null; });
+    if (!G) { r.innerHTML = '<p class="tjg-status">Esa guía no existe, o no es tuya. <a href="#/estudiar">Volver</a></p>'; return; }
+    G.viewer = uid();
+    G.rest = local(REST)[id] ?? null;
+    // A change that waits for «Seguir con el resto»: the topics it will rewrite are not shown with their old text.
+    if (G.rest && G.outline) for (const t of G.rest.todo ?? G.outline.temas.map((x) => x.id).filter((x) => x !== G.rest.model)) delete G.topics[t];
+    answers.clear(); walked.clear(); sim = { done: false }; deck = null;
+    loadLearned();
+  }
+  paint();
+  (scroller() ?? window).scrollTo?.({ top: 0 });
+  let now = '';
+  try { now = sessionStorage.getItem(WRITE_NOW); if (now === id) sessionStorage.removeItem(WRITE_NOW); } catch { /* none */ }
+  if (now === id && !G.outline && ai.ready()) r.querySelector('[data-es="write"]')?.click();
+}
+export const isOpen = () => !!G && !!root()?.querySelector('.lb-app');

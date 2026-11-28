@@ -17,24 +17,28 @@ import { communityOf } from './settings.js';
 import { reunionBlock, wireReunion, resetReunion } from './reunion.js';
 import { bridgeSteps, pairBridge, findBridgeSay, toolsHTML, claudeInstallHTML } from './space.js';
 import { LETTERS, outlinePrompt as tjOutline, milestonePrompt as tjMilestone, wholePrompt as tjWhole, adjustPrompt as tjAdjust, ADJUST_KINDS, TUTOR as TJ_TUTOR, parseJSON, cleanOutline, cleanMilestone } from './trabajo-prompts.js';
-import * as EP from './estudio-prompts.js';
+// A study guide is written and read by its own engine (estudio.js, estudio-libro.js); here, only its questions are
+// asked, and the last one shows the exact instructions that engine sends.
+import * as EL from './estudio-libro.js';
+import { writeWhenOpened } from './estudio.js';
+import { loadLearned, lessonsOf, proposeLessons } from './aprendizajes.js';
 import { escenaHTML, escenaShow, cleanEscena } from './escena.js';
 import { prefs } from './prefs.js';
 import { infoButton } from './docs.js';
 
-// «Estudiar» uses this same engine for a study guide (his decision, 2026-11-23): a trabajo whose prefs say
-// kind «estudio», for one person, written from their material for one evaluation. Its own questions, its own
-// instructions to the AI (estudio-prompts.js) and its own words in the guide; the same environment, templates,
-// «Detener» and «Ajustar». No new database fields: the kind lives in prefs, which the rules already allow.
+// «Estudiar» keeps its guides where trabajos are kept (a trabajo whose prefs say kind «estudio», for one person), and
+// asks its questions here; since 2026-11-28 (his words: «Haz un motor nuevo para estudios, trabajos es muy distinto»)
+// a study guide is written, read and changed by its own engine, estudio.js. The study branches left in this file's
+// reader are no longer reached.
 const isStudy = (x) => x?.prefs?.kind === 'estudio' || x?.kind === 'estudio';
 // The guide open now, or else the draft being answered.
 const study = () => (T ? isStudy(T) : isStudy(draft));
-const outlinePrompt = (a) => (study() ? EP.outlinePrompt(a) : tjOutline(a));
-const milestonePrompt = (a) => (study() ? EP.milestonePrompt(a) : tjMilestone(a));
-const wholePrompt = (a) => (study() ? EP.wholePrompt(a) : tjWhole(a));
-const adjustPrompt = (a) => (study() ? EP.adjustPrompt(a) : tjAdjust(a));
-const tutorPrompt = () => (study() ? EP.TUTOR : TJ_TUTOR);
-const ADJ_KINDS = () => (study() ? EP.ADJUST_KINDS : ADJUST_KINDS);
+const outlinePrompt = (a) => (study() ? EL.outlinePrompt(a) : tjOutline(a));
+const milestonePrompt = (a) => tjMilestone(a);
+const wholePrompt = (a) => (study() ? EL.wholePrompt(a) : tjWhole(a));
+const adjustPrompt = (a) => tjAdjust(a);
+const tutorPrompt = () => (study() ? EL.TUTOR : TJ_TUTOR);
+const ADJ_KINDS = () => ADJUST_KINDS;
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -408,7 +412,7 @@ function adjOpen(key, quote = '') {
       <h4>Ajustar ${esc(t.label)}</h4>
       ${quote ? `<blockquote class="no-i18n">${esc(quote.slice(0, 600))}${quote.length > 600 ? '…' : ''}</blockquote><input type="hidden" name="quote" value="${esc(quote.slice(0, 1200))}">` : ''}
       <div class="tj-adjkinds">${Object.entries(t.kind === 'todo' ? { graphics: 'Rehacer las gráficas', simpler: 'Más simple', shorter: 'Más corto', deeper: 'Más detalle', fix: 'Hay un error', example: 'Más ejemplos' } : { simpler: 'Más simple', shorter: 'Más corto', deeper: 'Más detalle', fix: 'Hay un error', diagram: 'Una gráfica', example: 'Un ejemplo' }).map(([k, v]) => `<label><input type="checkbox" name="kinds" value="${k}"> ${esc(v)}</label>`).join('')}</div>
-      <textarea name="note" rows="3" maxlength="1500" placeholder="Qué cambiar, mejorar o corregir, en tus palabras (opcional si marcaste algo arriba)"></textarea>
+      <textarea name="note" rows="${t.kind === 'todo' ? 7 : 3}" maxlength="8000" placeholder="Qué cambiar, mejorar o corregir, en tus palabras (opcional si marcaste algo arriba)"></textarea>
       <div data-howrun>${howRunHTML()}</div>
       <p class="tj-adjbtns"><button type="submit" class="act" data-now="1">Ajustar ahora</button><button type="submit" class="ask">Agregar a la lista</button><button type="button" class="ask" data-tj="adj-close">Cancelar</button></p>
       <p class="mut small">${t.kind === 'todo' ? 'La IA que escribió esta guía hace el cambio en toda la guía y conserva lo demás. Ves el resultado al terminar, y puedes deshacerlo.' : 'Tu IA cambia solo esto; el resto de la guía queda igual. Puedes juntar varios cambios y aplicarlos de una vez.'}</p>
@@ -469,7 +473,10 @@ async function applyAdjust(list, box) {
   const hids = list.some((c) => c.kind === 'todo') ? Object.keys(T.hitos) : [...new Set(list.filter((c) => c.kind !== 'esquema').map((c) => c.hito))].filter((h) => T.hitos[h]);
   const files = ai.choice('solution').provider === 'bridge:claude' && !ai.bridgeOld();
   const chapters = hids.map((h) => { const { by: _by, ai: _ai, ...d } = T.hitos[h]; return d; });
-  const system = adjustPrompt({ outline: T.outline, chapters, changes: list, prefs: promptPrefs(), files });
+  // What the person wrote is also a lesson for every writer of this kind of guide (aprendizajes.js).
+  const learn = list.some((c) => c.note);
+  await loadLearned();
+  const system = adjustPrompt({ outline: T.outline, chapters, changes: list, prefs: promptPrefs(), files, learn });
   startWork();
   box.innerHTML = liveHTML('Tu IA ajusta la guía');
   // Kept before asking: if the answer is lost or cannot be applied, «Recoger lo que escribió tu IA» finds it again.
@@ -483,7 +490,15 @@ async function applyAdjust(list, box) {
     if (['folder', 'cancel', 'account', 'model'].includes(e?.kind) || !String(ai.choice('solution').provider).startsWith('bridge:')) forgetPending(tid);
     throw e;
   } finally { adjusting = false; }
-  return adoptAdjust(r, `${system.split('La guía tal como está ahora:')[0]}[la guía como estaba]`);
+  const done = await adoptAdjust(r, `${system.split('La guía tal como está ahora:')[0]}[la guía como estaba]`);
+  if (learn) {
+    let raw = r.outputs?.['aprendizajes.json'] ?? '';
+    if (!raw) { try { raw = parseJSON(r.text)?.aprendizajes ?? []; } catch { raw = []; } }
+    const lessons = lessonsOf(raw);
+    const n = lessons.length ? await proposeLessons(lessons, { de: list.map((c) => c.note).filter(Boolean).join('\n\n'), guia: T.id, titulo: T.title, kind: study() ? 'estudio' : 'trabajo' }).catch(() => 0) : 0;
+    if (n) done.notes.push(`Tu IA anotó ${n} ${n === 1 ? 'aprendizaje' : 'aprendizajes'} de tu corrección; Studium los revisa antes de usarlos.`);
+  }
+  return done;
 }
 // What the AI wrote, applied to the guide: the same every time for the same answer (no AI involved).
 async function adoptAdjust(r, prompt = '') {
@@ -1040,8 +1055,13 @@ const RESUME = 'studium-tj-resume';
 // The Claude Code session of each guide (on this device), to continue it on the next request.
 const SESS = 'studium-tj-sessions';
 // A guide written before sessions were kept still has its «claude --resume <session>» command.
-const sessionOf = (tid) => { try { return JSON.parse(localStorage.getItem(SESS) ?? '{}')[tid] ?? (resumeOf(tid).match(/--resume\s+([\w-]{8,80})/)?.[1] ?? ''); } catch { return ''; } };
-function keepSessionOf(tid, id) { try { const m = JSON.parse(localStorage.getItem(SESS) ?? '{}'); m[tid] = id; localStorage.setItem(SESS, JSON.stringify(m)); } catch { /* this device only */ } }
+// The session is also kept in the guide itself (his words, 2026-11-28: a change continues the session that wrote the
+// guide, by default), so it follows the person to any address or device.
+const sessionOf = (tid) => { try { return JSON.parse(localStorage.getItem(SESS) ?? '{}')[tid] ?? (T?.id === tid && T.session ? T.session : '') ?? (resumeOf(tid).match(/--resume\s+([\w-]{8,80})/)?.[1] ?? ''); } catch { return T?.id === tid ? T.session ?? '' : ''; } };
+function keepSessionOf(tid, id) {
+  try { const m = JSON.parse(localStorage.getItem(SESS) ?? '{}'); m[tid] = id; localStorage.setItem(SESS, JSON.stringify(m)); } catch { /* this device only */ }
+  if (T?.id === tid && T.owner === uid() && T.session !== id && /^[\w-]{8,80}$/.test(id)) { T.session = id; setDoc(tRef(tid), { session: id, updated: serverTimestamp() }, { merge: true }).catch((e) => console.warn('session', e)); }
+}
 const resumeOf = (tid) => { try { return JSON.parse(localStorage.getItem(RESUME) ?? '{}')[tid] ?? ''; } catch { return ''; } };
 function keepResume(tid, cmd) { if (!cmd) return; try { const m = JSON.parse(localStorage.getItem(RESUME) ?? '{}'); m[tid] = cmd; localStorage.setItem(RESUME, JSON.stringify(m)); } catch { /* this device only */ } }
 const folderOf = (tid) => { try { return JSON.parse(localStorage.getItem(FOLDERS) ?? '{}')[tid] ?? ''; } catch { return ''; } };
@@ -1501,7 +1521,7 @@ async function fitStatement(text) {
 // The PDFs, pictures and other files of the statement, kept on this device next to the trabajo: a guide written again
 // (after a failure or «Intentarlo otra vez») gets them too, not only their names.
 const keepFiles = (tid, files) => draftStore('readwrite', (st) => st.put({ kind: 'files', owner: uid(), files, saved: Date.now() }, `files:${tid}`)).catch(() => {});
-const filesOf = (tid) => draftStore('readonly', (st) => st.get(`files:${tid}`)).then((x) => x?.files ?? []).catch(() => []);
+export const filesOf = (tid) => draftStore('readonly', (st) => st.get(`files:${tid}`)).then((x) => x?.files ?? []).catch(() => []);
 // A study guide with no evaluation named is «Guía de <materia>».
 const titleOf = (d) => (isStudy(d) && !d.title ? `Guía de ${d.course}` : d.title);
 async function createTrabajo() {
@@ -2518,6 +2538,8 @@ function wire(root) {
         T = await loadTrabajo(made.id);
         dropDraft(draft.id);
         draft = null;
+        // A study guide is written by its own engine (estudio.js), as soon as it opens.
+        if (kindNow) { if (!later) writeWhenOpened(made.id); location.hash = `#/estudio/${made.id}`; return; }
         if (!later && ai.ready()) {
           const live = working(kindNow ? 'Tu IA está leyendo tu material y armando la guía' : 'Tu IA está leyendo el enunciado y armando la guía', true);
           startWork();
