@@ -1218,3 +1218,7 @@ PATTERNS.push(
   [/^Listo: (\d+) aprobadas y (\d+) cursando, según tu CAPP\.$/, 'Done: $1 passed and $2 in progress, from your CAPP.'],
   [/^[a-zé].*$/, (m) => { const out = m.split(' · ').map(AR_WHY); return out.every(Boolean) ? out.join(' · ') : m; }],
 );
+Object.assign(EN, {
+  'Usa tu Claude Code, Codex o Antigravity, con la suscripción que ya tienes, desde tu computadora. Funciona solo mientras está abierto y solo con pedidos de Studium; se apaga cerrando su ventana. ¿Nunca abriste una terminal? Usa la forma por chat, arriba.': 'Uses your Claude Code, Codex or Antigravity, with the subscription you already have, from your computer. It works only while it is open and only with Studium’s requests; it stops when you close its window. Never opened a terminal? Use the chat way, above.',
+  'Qué responde, cuánto te queda y cuándo se reinicia.': 'What answers, how much you have left and when it resets.',
+});

@@ -213,6 +213,10 @@ export function offerTour(tries = 0) {
       specter.visit(r.left - 46, r.top + r.height / 2);
     }
     const fold = () => { card.classList.add('out'); setTimeout(() => card.remove(), 450); if (!live) specter.comeBack(); };
+    // Going to another page is an answer too: the card never follows the person, covering what they came to see
+    // (the «?» stays for later).
+    const away = () => { if (!card.isConnected) { removeEventListener('hashchange', away); return; } removeEventListener('hashchange', away); if (live) specter.home(); fold(); };
+    addEventListener('hashchange', away);
     card.addEventListener('click', (e) => {
       if (e.target.closest('[data-yes]')) { card.remove(); if (live) specter.home(); else specter.comeBack(); startTour('general'); }
       else if (e.target.closest('[data-no]')) {

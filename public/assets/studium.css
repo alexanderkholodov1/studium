@@ -273,8 +273,9 @@ input[type="range"] { padding: 0; border: 0; background: none; accent-color: var
 ::view-transition-old(root) { animation: .28s ease-in both fade-out; }
 ::view-transition-new(root) { animation: .5s var(--spring) both view-in; }
 @keyframes fade-out { to { opacity: 0; } }
-.page { max-width: 1180px; margin: 0 auto; padding: 112px max(20px, env(safe-area-inset-left)) 90px; }
-.page.wide { max-width: 1320px; }
+/* Every page has the same width and the same left edge (only verify/denied are a narrow card): the title never jumps
+   sideways from page to page. A page of reading keeps its lines readable inside (.page.read), aligned to the left. */
+.page, .page.wide { max-width: 1320px; margin: 0 auto; padding: 112px max(20px, env(safe-area-inset-left)) 90px; }
 .page.narrow { max-width: 640px; }
 .page-head { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 18px; margin-bottom: 20px; }
 .page-head h1 { font-size: clamp(48px, 7vw, 88px); font-weight: 800; letter-spacing: -.05em; line-height: .9; }
@@ -784,7 +785,7 @@ input[type="range"] { padding: 0; border: 0; background: none; accent-color: var
   .map-views { right: auto; left: 0; }
   .map-chips { left: 8px; bottom: 70px; max-width: calc(100% - 80px); }
   .map-drawer:not([hidden]) ~ .map-chips { left: 8px; max-width: calc(100% - 80px); }
-  .map-zoom, .map-panel:not([hidden]) + .map-zoom { right: 10px; bottom: 96px; }
+  .map-zoom, .map-panel:not([hidden]) + .map-zoom { right: 10px; bottom: 146px; }
   .map-panel:not([hidden]) + .map-zoom { display: none; }
   .map-credits { display: none; }
   .drawer-credits { display: flex; }
@@ -907,8 +908,7 @@ mark:not(.hl) { background: color-mix(in oklab, var(--danger) 30%, transparent);
 /* Large screens (2K and up): use the width. */
 @media (min-width: 1900px) {
   body { font-size: 18px; }
-  .page { max-width: 1440px; }
-  .page.wide { max-width: 1680px; }
+  .page, .page.wide { max-width: 1680px; }
   .hero2 { max-width: 1720px; gap: 80px; }
   .stack { height: min(760px, 70svh); }
   .band, .creator, .cta-end, .about-hero, .how { max-width: 1600px; }
@@ -3555,8 +3555,8 @@ canvas.prop { display: block; }
 .fx-list li.fx-coord { background: color-mix(in oklab, var(--ink) 5%, transparent); }
 .fx-list small { color: var(--muted); }
 .fx-up { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-@media (max-width: 640px) { .fx-list li { grid-template-columns: 1fr; gap: 2px; } }
 .fx-list li { grid-template-columns: minmax(180px, 280px) 1fr auto; }
+@media (max-width: 640px) { .fx-list li { grid-template-columns: 1fr; gap: 4px; } .fx-list li > :last-child { justify-self: start; } }
 .fx-list li.fx-added { opacity: .75; }
 .fx-ok { font: 650 13px var(--display); color: var(--teal, #13987f); white-space: nowrap; }
 /* The error box on Studium's own pages (Trabajos, Estudiar), not only inside a guide: its buttons and the exact error
@@ -3758,3 +3758,42 @@ canvas.prop { display: block; }
 .ar-plan .tag { display: inline-block; margin-top: 2px; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-style: normal; }
 .ar-plan .tag.amber { background: var(--butter); color: #3b2a00; }
 @media (max-width: 600px) { .armar { padding: 12px; } .ar-comfort .field { flex: 1 1 100%; } }
+
+/* ---------- Phone: the floating buttons sit above the tab bar, never on it, and are large enough to tap ---------- */
+@media (max-width: 860px) {
+  .tour-help, .fb-fab, .quiet .fb-fab { bottom: calc(max(12px, env(safe-area-inset-bottom)) + 74px); }
+  .tour-help { right: 16px; width: 42px; height: 42px; }
+  .fb-fab, .quiet .fb-fab { right: 66px; min-width: 42px; min-height: 42px; justify-content: center; padding: 9px; opacity: .85; }
+  .fb-fab-label { display: none; }
+  .tour-offer { bottom: calc(max(12px, env(safe-area-inset-bottom)) + 128px); padding: 12px 14px; }
+  .tour-offer small { display: none; }
+}
+
+/* Settings: two components share the name «ai-status»; the badges of a connected AI stay pills, never full bars. */
+.ai-status > .badge { justify-self: start; width: fit-content; }
+
+/* The footer is the end of every page: at the bottom of the screen even when a page is short, and on the same left
+   edge as the page's content. */
+.page:not(.narrow) { min-height: calc(100svh - 64px); box-sizing: border-box; }
+.foot { max-width: 1320px; padding-left: max(20px, env(safe-area-inset-left)); padding-right: 20px; box-sizing: border-box; }
+@media (min-width: 1900px) { .foot { max-width: 1680px; } }
+
+/* Ajustes «Tú»: every label of a row on one line, whatever wraps it (the career picker is drawn later, in a div). */
+.set .grid3 { align-items: start; }
+.set .grid3 > [data-career-pick] > .field, .set .grid3 > .field { margin: 0; }
+.set .grid3 > fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+.set .grid3 .field > span, .set .grid3 legend { margin: 0 0 6px; line-height: 1.3; }
+.set .grid3 .field { gap: 0; }
+
+/* Inicio in one column (phone, narrow window): each tile as tall as what it holds. A tile is a «size» container for
+   the grid's fixed rows, and a size container never takes its height from its content: with automatic rows every tile
+   was 0 px tall and the contents fell over each other. */
+@media (max-width: 1000px) {
+  .dash-grid > .tile { container-type: inline-size; max-height: none; }
+  .dash-grid > .tile > .tile-body { flex: 0 0 auto; max-height: 70vh; overflow: auto; }
+  .dash-grid > .tile.postit .pi-paper { height: auto; }
+}
+
+/* The map's credits sit above the floating «?» and Feedback, never under them. */
+@media (min-width: 861px) { .map-credits { bottom: 66px; } }
+.fb-fab-icon { flex: none; }

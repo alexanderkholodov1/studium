@@ -547,7 +547,7 @@ export class GraphView {
       return { list, radius: list.length === 1 ? size(list[0]) : spacing * 0.62 * Math.sqrt(list.length) + spacing * 0.4 };
     });
     const total = groups.reduce((t, g) => t + 2.3 * g.radius, 0);
-    const R = groups.length === 1 ? 0 : Math.max(groups[0].radius * 1.3, total / (2 * Math.PI));
+    const R = groups.length <= 1 ? 0 : Math.max(groups[0].radius * 1.3, total / (2 * Math.PI));
     let cursor = 0;
     for (const g of groups) {
       const angle = groups.length === 1 ? 0 : ((cursor + 1.15 * g.radius) / total) * Math.PI * 2;

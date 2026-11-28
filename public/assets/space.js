@@ -830,13 +830,7 @@ function bridgeAdvanced() {
   const names = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity' };
   return `<details class="ai-advanced" ${b?.token ? 'open' : ''}><summary>El puente: para usar tu suscripción automáticamente ${infoButton('puente', '¿Qué hace exactamente el puente?')}</summary>
     <div class="ai-bridge">
-      <p><b>Qué es.</b> Un programa pequeño que corre en tu computadora mientras lo tienes abierto. Conecta Studium con Claude Code, Codex o Antigravity, si ya los tienes instalados con tu sesión iniciada, para usar tu suscripción sin pagar por uso.</p>
-      <ul>
-        <li><b>Qué hace:</b> recibe un pedido de Studium, se lo pasa a tu IA y devuelve la respuesta. Por defecto trabaja en una carpeta temporal que borra al terminar; si tú lo eliges, en una carpeta tuya, con el permiso que le des (solo leer, escribir archivos o también usar git). Su ventana muestra cada archivo que tu IA lee o cambia.</li>
-        <li><b>Qué no puede hacer:</b> nada fuera de las carpetas que le diste, nada en internet, y nada si no es un pedido de Studium con el código que muestra al abrirse.</li>
-        <li><b>Cómo apagarlo:</b> cierra la ventana de la terminal, o pulsa Ctrl+C en ella.</li>
-        <li><b>Para quién:</b> si nunca abriste una terminal, mejor usa la forma por chat: hace lo mismo, solo que a mano.</li>
-      </ul>
+      <p class="fine">Usa tu Claude Code, Codex o Antigravity, con la suscripción que ya tienes, desde tu computadora. Funciona solo mientras está abierto y solo con pedidos de Studium; se apaga cerrando su ventana. ¿Nunca abriste una terminal? Usa la forma por chat, arriba.</p>
       ${b?.token ? `${bridgeLiveHTML()}<p><b>Tus IA en esta computadora${ai.bridgeLive().state === 'ok' || ai.bridgeLive().state === 'noclaude' ? '' : ', según la última vez que respondió'}.</b> Elige cuáles usa Studium y, en Claude, con qué cuenta:</p>
         <ul class="engines">${engines.length ? engines.map((e) => {
           const usable = e.ready && !e.paused;
@@ -936,7 +930,7 @@ if (typeof document !== 'undefined') document.addEventListener('click', (e) => {
 // How to open and pair the bridge, step by step; also used by «Trabajos» (trabajos.js).
 export function bridgeSteps() {
   return `<ol class="howto">
-        <li>Necesitas <a href="https://nodejs.org/" target="_blank" rel="noopener noreferrer">Node</a> 20 o más nuevo.</li>
+        <li>Necesitas <a href="https://nodejs.org/" target="_blank" rel="noopener noreferrer">Node</a> 22 o más nuevo.</li>
         <li><a href="${esc(ai.BRIDGE_URL)}" download="studium-bridge.mjs">Descarga el puente</a> y guárdalo donde quieras (por ejemplo, en la carpeta de tu trabajo).</li>
         <li>Abre una terminal en esa carpeta y escribe: <code class="bridge-cmd">${esc(ai.bridgeCommand())}</code> <button type="button" class="link" data-ai-copy="${esc(ai.bridgeCommand())}">copiar</button></li>
         <li>Al instante te muestra un <b>código</b> que empieza con <code>41730.</code> seguido de letras. Cópialo entero y pégalo aquí abajo.</li>
@@ -953,7 +947,7 @@ function aiSettings() {
     <p class="ai-lede">Studium usa una IA para leer tus archivos, tu horario y crear guías. Tú eliges cuál. <strong>Studium no cobra nada.</strong></p>
     <div class="ai-now ${now.length ? 'on' : ''}">${c ? `Ahora Studium usa <b>${esc(ai.WAYS[c.provider]?.name ?? c.provider)}</b>, con el modelo adecuado para cada tarea. Hoy: ${count(ai.usageToday(c.provider), 'pedido', 'pedidos')}.${c.provider.startsWith('bridge:') && !now.includes(c.provider) ? ' <b>Pero el puente no responde ahora</b>: abajo, en «El puente», dice qué falta.' : ''}`
       : 'Todavía no conectaste ninguna. <b>Para empezar, Gemini es gratis y toma un minuto.</b> Si usas ChatGPT o Claude, también sirven.'}</div>
-    ${now.length ? `<div class="ai-status"><div class="ai-status-head"><div><h3>El estado de tus IA</h3><p class="fine">Qué está gratis, qué responde ahora, cuánto te queda y cuándo se reinicia, según cada proveedor.</p></div><div class="actions"><button type="button" class="button ghost small" data-ai-status>Revisar mis cuentas</button><button type="button" class="button ghost small" data-ai-full ${ai.connected().includes('bridge:claude') ? '' : 'disabled title="Necesita el puente con tu Claude Code"'}>Revisar el estado completo</button></div></div><div data-ai-status-out>${statusHTML(ai.lastStatus())}</div><div data-ai-full-out>${fullHTML(ai.lastCatalog())}</div></div>` : ''}
+    ${now.length ? `<div class="ai-status"><div class="ai-status-head"><div><h3>El estado de tus IA</h3><p class="fine">Qué responde, cuánto te queda y cuándo se reinicia.</p></div><div class="actions"><button type="button" class="button ghost small" data-ai-status>Revisar mis cuentas</button><button type="button" class="button ghost small" data-ai-full ${ai.connected().includes('bridge:claude') ? '' : 'disabled title="Necesita el puente con tu Claude Code"'}>Revisar el estado completo</button></div></div><div data-ai-status-out>${statusHTML(ai.lastStatus())}</div><div data-ai-full-out>${fullHTML(ai.lastCatalog())}</div></div>` : ''}
     <p class="ai-ask">¿Qué IA usas?</p>
     <div class="ai-vendors" role="tablist">${Object.entries(VENDORS).map(([k, x]) => `<button role="tab" class="ai-vendor" aria-selected="${k === v}" data-ai-vendor="${k}">${esc(x.name)}<small>${esc(x.note)}</small>${now.some((w) => vendorOfWay(w) === k) ? '<i class="dot" title="conectada"></i>' : ''}</button>`).join('')}</div>
     <div class="ai-panel">${vendorPanel(v)}</div>
@@ -990,7 +984,7 @@ function statusHTML(st) {
 const PROVIDER = { gemini: 'Gemini (API de Google)', claude: 'Claude y Claude Code', antigravity: 'Antigravity', codex: 'Codex (ChatGPT)' };
 const CHANGE = { new: 'Nuevo', 'now-free': 'Ahora es gratis', 'now-paid': 'Empieza a cobrar', plans: 'Cambió lo que incluye cada plan', temporary: 'Acceso temporal', gone: 'Ya no aparece', quotas: 'Cambió la cuota' };
 function fullHTML(c) {
-  if (!c) return '<p class="muted">La revisión completa lee las páginas oficiales de cada proveedor con tu Claude Code, por el puente, y verifica cada dato palabra por palabra.</p>';
+  if (!c) return '';
   const cite = (x) => `<details class="ai-cite"><summary>Fuente</summary><blockquote>${esc(x.quote)}</blockquote><a href="${esc(x.source)}" target="_blank" rel="noopener noreferrer">${esc(x.source)} ↗</a></details>`;
   const changes = (c.changes ?? []).map((x) => `<div class="ai-new"><span class="ai-new-burst" aria-hidden="true"></span><p class="ai-new-kicker">${esc(CHANGE[x.kind] ?? x.kind)} · ${esc(PROVIDER[x.provider] ?? x.provider)}</p>
       <h4>${esc(x.id ?? '')}</h4>${x.model ? `<p>${esc(Object.entries(x.model.plans ?? {}).map(([p, v]) => `${p}: ${v}`).join(' · '))}${x.model.temporary ? ` · ${esc(x.model.temporary)}` : ''}</p>${cite(x.model)}` : ''}${x.quotas ? x.quotas.map((q) => `<p>${esc(q.plan)}: ${esc(q.text)}</p>`).join('') : ''}</div>`).join('');
