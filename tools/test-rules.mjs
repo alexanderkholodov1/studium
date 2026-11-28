@@ -417,6 +417,27 @@ try {
     expect('the count cannot drop without a mark', await unwant(s, 0), 403);
     expect('otherDomain cannot want', await want(accounts.otherDomain, 2), 403);
   }
+  // Lessons from a correction (aprendizajes): proposed «pendiente» by a member, reviewed by an admin; the approved ones
+  // read by every member.
+  {
+    const lesson = (extra = {}) => ({ texto: 'Ve directo a lo que se enseña.', porque: 'El estudiante perdió tiempo.', de: 'Sus palabras', guia: 'g1', titulo: 'Examen', kind: 'estudio', by: s.uid, status: 'pendiente', ...extra });
+    const l1 = `${tag}-ap1`;
+    expect('student proposes a lesson', await commit(s.token, [put(`aprendizajes/${l1}`, lesson(), { stamp: 'created', create: true })]), 200);
+    expect('a lesson already approved by its author is refused', await commit(s.token, [put(`aprendizajes/${tag}-ap2`, lesson({ status: 'aprobado' }), { stamp: 'created', create: true })]), 403);
+    expect('a lesson in the name of another account is refused', await commit(s.token, [put(`aprendizajes/${tag}-ap3`, lesson({ by: c.uid }), { stamp: 'created', create: true })]), 403);
+    expect('a lesson with an unknown field is refused', await commit(s.token, [put(`aprendizajes/${tag}-ap4`, lesson({ extra: 'x' }), { stamp: 'created', create: true })]), 403);
+    expect('a member cannot read a lesson still pending', await status(c.token, 'GET', `/aprendizajes/${l1}`), 403);
+    expect('a member cannot list every lesson', await list(c.token, 'aprendizajes'), 403);
+    expect('its author cannot approve it', await commit(s.token, [put(`aprendizajes/${l1}`, { status: 'aprobado' }, { stamp: 'reviewed', mask: ['status'] })]), 403);
+    expect('admin reads the lesson', await status(accounts.admin.token, 'GET', `/aprendizajes/${l1}`), 200);
+    expect('admin edits and approves it', await commit(accounts.admin.token, [put(`aprendizajes/${l1}`, { texto: 'Ve directo a lo que se enseña: lo que se aprenderá, plegado.', status: 'aprobado' }, { stamp: 'reviewed', mask: ['texto', 'status'] })]), 200);
+    expect('admin cannot change who proposed it', await commit(accounts.admin.token, [put(`aprendizajes/${l1}`, { by: accounts.admin.uid }, { stamp: 'reviewed', mask: ['by'] })]), 403);
+    expect('members list the approved lessons', await list(c.token, 'aprendizajes', where('status', 'aprobado')), 200);
+    expect('a member reads an approved lesson', await status(c.token, 'GET', `/aprendizajes/${l1}`), 200);
+    expect('otherDomain cannot read the approved lessons', await list(accounts.otherDomain.token, 'aprendizajes', where('status', 'aprobado')), 403);
+    expect('a member cannot delete a lesson', await commit(s.token, [remove(`aprendizajes/${l1}`)]), 403);
+    expect('admin deletes a lesson', await commit(accounts.admin.token, [remove(`aprendizajes/${l1}`)]), 200);
+  }
   // Feedback: written by its sender with its day's count, read by the sender and the admins, at most 10 a day.
   {
     const day = Math.floor(Date.now() / 86400000);
@@ -653,6 +674,8 @@ try {
     expect('classmate lists the members', await status(c.token, 'GET', at('/miembros')), 200);
     expect('classmate cannot change the trabajo', await commit(c.token, [put(`trabajos/${tid}`, { title: 'Otro título' }, { mask: ['title'] })]), 403);
     expect('owner changes the trabajo', await commit(s.token, [put(`trabajos/${tid}`, { repo: { owner: 'alguien', name: 'repo' } }, { mask: ['repo'] })]), 200);
+    expect('owner keeps the Claude Code session of the guide', await commit(s.token, [put(`trabajos/${tid}`, { session: '0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b' }, { mask: ['session'] })]), 200);
+    expect('a session that is not an id is refused', await commit(s.token, [put(`trabajos/${tid}`, { session: '--resume; rm -rf' }, { mask: ['session'] })]), 403);
     expect('otherDomain cannot read the trabajo', await status(accounts.otherDomain.token, 'GET', at('')), 403);
     expect('classmate takes part B', await commit(c.token, [stamped(`trabajos/${tid}/partes/B`, { uid: c.uid }, ['at'], true)]), 200);
     expect('student cannot take part B too', await commit(s.token, [stamped(`trabajos/${tid}/partes/B`, { uid: s.uid }, ['at'])]), 403);

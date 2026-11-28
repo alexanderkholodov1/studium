@@ -18,13 +18,14 @@ import * as ai from './ai.js';
 import { KINDS as FB_KINDS } from './feedback.js';
 import { IDEAS } from './comunidad.js';
 import * as radioData from './radio.js';
+import * as lessons from './aprendizajes.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const n = (v) => (v == null ? '—' : Number(v).toLocaleString('es'));
 const PROJECT = firebaseConfig.projectId;
 const SECTIONS = {
-  resumen: 'Resumen', metricas: 'Métricas', feedback: 'Feedback', acceso: 'Acceso y comunidades', pagina: 'La página', cuentas: 'Cuentas', contenido: 'Contenido',
+  resumen: 'Resumen', metricas: 'Métricas', feedback: 'Feedback', aprendizajes: 'Aprendizajes', acceso: 'Acceso y comunidades', pagina: 'La página', cuentas: 'Cuentas', contenido: 'Contenido',
   uso: 'Uso de Firebase', eggs: 'Easter eggs', radio: 'Radio', correo: 'Correo', registro: 'Registro',
 };
 // Firestore's free daily quota (Spark plan) and storage.
@@ -651,7 +652,56 @@ function bindRadio(view) {
   addEventListener('hashchange', () => { if (!location.hash.startsWith('#/admin/radio')) stopTrial(); });
 }
 
-const RENDER = { resumen: summary, metricas: metricsSection, feedback: feedbackSection, acceso: accessSection, pagina: pageSection, cuentas: accountsSection, contenido: contentSection, uso: usageSection, eggs: eggsSection, radio: radioSection, correo: mailSection, registro: logSection };
+// What the guide writers learned from the students' corrections (aprendizajes.js): each one read, edited, worded again
+// by an AI, approved (it goes into the prompts of every writer of that kind of guide) or rejected.
+let apStatus = 'pendiente';
+let apList = [];
+const AP_KIND = { estudio: 'Guías de estudio', trabajo: 'Guías de trabajo' };
+async function lessonsSection() {
+  apList = await lessons.allLessons();
+  const count = (s) => apList.filter((x) => x.status === s).length;
+  const shown = apList.filter((x) => !apStatus || x.status === apStatus);
+  return `<div class="stats">${stat('Por revisar', n(count('pendiente')))}${stat('Aprobados', n(count('aprobado')))}${stat('Rechazados', n(count('rechazado')))}</div>
+    <section class="set glass"><h2>Aprendizajes <small>Lo que la IA aprendió de cada corrección. Solo los aprobados llegan a las instrucciones de quien escribe guías de ese tipo.</small></h2>
+      <div class="actions"><label class="field"><span>Mostrar</span><select name="ap-status">${[['pendiente', 'Por revisar'], ['aprobado', 'Aprobados'], ['rechazado', 'Rechazados'], ['', 'Todos']].map(([k, v]) => `<option value="${k}" ${k === apStatus ? 'selected' : ''}>${v}</option>`).join('')}</select></label></div>
+      ${ai.connected().length ? `<details class="prompt"><summary>Con qué IA se redactan</summary>${ai.pickerHTML('feedback')}</details>` : ''}
+      ${shown.length ? shown.map((x) => `<article class="fb-item ap-item" data-ap-id="${esc(x.id)}">
+        <p class="fine"><b>${esc(AP_KIND[x.kind] ?? x.kind)}</b> · ${esc(lessons.STATUS[x.status] ?? x.status)} · ${esc(x.created?.toDate?.().toLocaleString('es') ?? '')}${x.titulo ? ` · de «${esc(x.titulo)}»` : ''}</p>
+        <label class="field"><span>El criterio</span><textarea rows="3" maxlength="1200" data-ap-texto>${esc(x.texto)}</textarea></label>
+        <label class="field"><span>Por qué</span><textarea rows="2" maxlength="1500" data-ap-porque>${esc(x.porque ?? '')}</textarea></label>
+        ${x.de ? `<details class="prompt"><summary>Lo que dijo el estudiante</summary><pre>${esc(x.de)}</pre></details>` : ''}
+        <div class="actions"><button type="button" class="button small" data-ap-set="aprobado">${x.status === 'aprobado' ? 'Guardar' : 'Aprobar'}</button>
+          ${x.status === 'pendiente' ? '<button type="button" class="button ghost small" data-ap-set="pendiente">Guardar sin aprobar</button>' : ''}
+          ${ai.connected().length ? '<button type="button" class="button ghost small" data-ap-reword>Pedir a una IA que lo redacte</button>' : ''}
+          ${x.status === 'rechazado' ? '' : '<button type="button" class="button ghost small" data-ap-set="rechazado">Rechazar</button>'}
+          <button type="button" class="button ghost small" data-ap-delete>Borrar</button><span class="fine" data-ap-msg></span></div>
+      </article>`).join('') : '<p class="muted">Nada por aquí.</p>'}</section>`;
+}
+async function apAction(t, card) {
+  const id = card.dataset.apId;
+  const texto = $('[data-ap-texto]', card).value.trim();
+  const porque = $('[data-ap-porque]', card).value.trim();
+  if (t.dataset.apSet) {
+    if (!texto) { ctx.toast('Escribe el criterio.'); return; }
+    await lessons.reviewLesson(id, { texto, porque, status: t.dataset.apSet });
+    await audit('Aprendizaje', `${lessons.STATUS[t.dataset.apSet]}: ${texto.slice(0, 120)}`);
+    ctx.toast(t.dataset.apSet === 'aprobado' ? 'Aprobado: ya llega a quien escribe guías.' : t.dataset.apSet === 'rechazado' ? 'Rechazado.' : 'Guardado.');
+    renderAdmin('aprendizajes');
+  }
+  if (t.dataset.apReword !== undefined) {
+    const msg = $('[data-ap-msg]', card);
+    t.disabled = true; msg.textContent = 'Tu IA lo redacta…';
+    try {
+      const x = apList.find((y) => y.id === id);
+      const res = await ai.run({ system: lessons.REWORD, text: `Criterio: ${texto}\nPor qué: ${porque}\nLo que dijo el estudiante: ${String(x?.de ?? '').slice(0, 6000)}`, maxTokens: 1200, task: 'feedback', use: ai.picked('feedback', $('#view-admin')), label: 'Redactar un aprendizaje' });
+      $('[data-ap-texto]', card).value = String(res.text ?? '').trim().replace(/^["«]|["»]$/g, '').slice(0, 1200);
+      msg.textContent = `Redactado con ${res.model}. Revísalo y apruébalo, o cámbialo.`;
+    } catch (e) { msg.textContent = e.message; } finally { t.disabled = false; }
+  }
+  if (t.dataset.apDelete !== undefined && armed(t, '¿Borrar? Pulsa otra vez')) { await lessons.removeLesson(id); await audit('Aprendizaje borrado', texto.slice(0, 120)); card.remove(); }
+}
+
+const RENDER = { resumen: summary, metricas: metricsSection, feedback: feedbackSection, aprendizajes: lessonsSection, acceso: accessSection, pagina: pageSection, cuentas: accountsSection, contenido: contentSection, uso: usageSection, eggs: eggsSection, radio: radioSection, correo: mailSection, registro: logSection };
 
 export async function renderAdmin(which = section) {
   section = SECTIONS[which] ? which : 'resumen';
@@ -750,6 +800,8 @@ export function mountAdmin(context) {
       if (fb && t.dataset.fbSave !== undefined) await fbSave(fb);
       if (fb && t.dataset.fbDelete !== undefined && armed(t, '¿Borrar? Pulsa otra vez')) await fbDelete(fb);
       if (t.dataset.fbAnalyze !== undefined) await fbAnalyze(t);
+      const ap = t.closest('[data-ap-id]');
+      if (ap) await apAction(t, ap);
       if (t.dataset.admDiscard !== undefined) { draft = null; renderAdmin(); }
       if (t.dataset.cNew !== undefined) { draft.communities.push({ id: `comunidad-${draft.communities.length + 1}`, name: 'Nueva', full: '', domains: [], active: false }); renderAdmin(); }
       const card = t.closest('.community');
@@ -797,6 +849,7 @@ export function mountAdmin(context) {
       renderAdmin('contenido'); return;
     }
     if (t.name === 'fb-kind') { fbKind = t.value; renderAdmin('feedback'); return; }
+    if (t.name === 'ap-status') { apStatus = t.value; renderAdmin('aprendizajes'); return; }
     if (!draft) return;
     if (t.dataset.admConfirm !== undefined) draft.confirmEmail = t.checked;
     if (t.dataset.flag) draft.flags[t.dataset.flag] = t.checked;

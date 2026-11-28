@@ -2,14 +2,14 @@
 // solution guide that a group can follow line by line, and the checks Studium runs on what comes back. The guide is
 // data, never markup: Studium draws it, so nothing an AI writes runs on the page.
 
-import { criteria, FORMAT_RULES } from './guia-criterios.js';
+import { criteria, FORMAT_RULES, learnedText, GENERALIZE, FIRST_ONLY, REST_LIKE, LESSONS } from './guia-criterios.js';
 import { cleanEscena } from './escena.js';
 
 export const LETTERS = 'ABCDEFGH';
 
-const COMMON = `Eres el autor de una guía de solución dentro de Studium, una plataforma de estudio para estudiantes universitarios de cualquier carrera. Un grupo (o una persona) tiene un trabajo de curso: un proyecto, un laboratorio, un informe, un diseño, un ensayo, un programa, una investigación, lo que sea. La guía lo lleva desde el enunciado hasta lo que se entrega, escrita para que lo hagan y lo entiendan ellos, cada parte con su porqué, al punto de poder explicarlo o defenderlo si se lo piden; no para copiar y pegar.
+const COMMON = () => `Eres el autor de una guía de solución dentro de Studium, una plataforma de estudio para estudiantes universitarios de cualquier carrera. Un grupo (o una persona) tiene un trabajo de curso: un proyecto, un laboratorio, un informe, un diseño, un ensayo, un programa, una investigación, lo que sea. La guía lo lleva desde el enunciado hasta lo que se entrega, escrita para que lo hagan y lo entiendan ellos, cada parte con su porqué, al punto de poder explicarlo o defenderlo si se lo piden; no para copiar y pegar.
 
-${criteria('trabajo')}
+${criteria('trabajo')}${learnedText('trabajo')}
 
 Lo propio de un trabajo:
 - Escribe en el idioma del enunciado (por defecto, español).
@@ -54,7 +54,7 @@ export function prefsText(p = {}) {
 // The outline: requirements, glossary and milestones with their steps split among the parts.
 export function outlinePrompt({ parts, course, deadline, prefs }) {
   const letters = LETTERS.slice(0, parts).split('').join(', ');
-  return `${COMMON}
+  return `${COMMON()}
 
 Tarea: lee el enunciado y la rúbrica y devuelve el ESQUEMA de la guía (todavía sin el contenido de cada paso).
 - "de_que_trata": de qué se trata el trabajo por su CONTENIDO, de principio a fin, para alguien que no sabe nada del tema: qué se hace o se estudia, por qué y cómo encajan las partes, en unos pocos párrafos cortos. Nada de notas, entregables ni fechas aquí.
@@ -96,7 +96,7 @@ Formato exacto:
 // One milestone in full: for each step, the theory, the code in pieces with every line explained, what to expect,
 // and the questions that check understanding and prepare the defense.
 export function milestonePrompt({ milestone, outline, prefs }) {
-  return `${COMMON}${prefsText(prefs)}
+  return `${COMMON()}${prefsText(prefs)}
 
 Tarea: escribe COMPLETO el hito ${milestone.id} («${milestone.titulo}») de la guía, paso por paso. El esquema de toda la guía va abajo, para que este hito encaje con los demás (los mismos nombres, archivos, notación y decisiones).
 Para cada paso (cada campo se llena cuando sirve a ese paso; lo que no aplica va vacío):
@@ -135,7 +135,7 @@ export function wholePrompt({ parts, course, deadline, prefs }) {
   const chapter = milestonePrompt({ milestone: { id: 'H1', titulo: 'cada hito' }, outline: null, prefs: {} });
   const A = outline.slice(outline.indexOf('Tarea:') + 'Tarea:'.length).replace('lee el enunciado y la rúbrica y devuelve el ESQUEMA de la guía (todavía sin el contenido de cada paso).', '').trim();
   const B = chapter.slice(chapter.indexOf('Para cada paso:'), chapter.indexOf('\n\nEl esquema de la guía:'));
-  return `${COMMON.replace(/\n- Responde SOLO con un bloque [^\n]*$/, '')}
+  return `${COMMON().replace(/\n- Responde SOLO con un bloque [^\n]*$/, '')}
 
 Tarea: escribe la guía COMPLETA, de una vez, en archivos JSON dentro de la carpeta «salida» (la que te indica Studium):
 1. Lee el enunciado y todo lo que lo acompaña, completo.
@@ -154,31 +154,38 @@ ${B}`;
 // that and returns those parts in the same formats, everything else word for word. Adjusting costs far less than
 // writing again, and keeps what the group already read.
 export const ADJUST_KINDS = { graphics: 'rehacer las gráficas de toda la guía según LO QUE SE VE: cada una representa el objeto de estudio tal como es, con datos concretos del tema, y lo que cambia ocurre sobre esa representación; donde haya nombres de conceptos en cajas unidas por flechas que no sean una relación entre ideas o un flujo, reemplázalos por una escena', simpler: 'explicarlo más simple, para alguien que empieza', shorter: 'hacerlo más corto, sin perder nada importante', deeper: 'explicarlo con más detalle', fix: 'corregir un error', diagram: 'agregar un diagrama que lo muestre', example: 'agregar un ejemplo concreto' };
-export function adjustPrompt({ outline, chapters, changes, prefs, files }) {
+export function adjustPrompt({ outline, chapters, changes, prefs, files, phase = null, learn = false }) {
   const outlineFmt = outlinePrompt({ parts: 1, course: '', deadline: '', prefs: {} });
   const A = outlineFmt.slice(outlineFmt.indexOf('Formato exacto:')).trim();
   const chapterFmt = milestonePrompt({ milestone: { id: 'H1', titulo: 'cada hito' }, outline: null, prefs: {} });
   const B = chapterFmt.slice(chapterFmt.indexOf('Para cada paso:'), chapterFmt.indexOf('\n\nEl esquema de la guía:'));
   const fence = '```';
+  // «Pedir un cambio a tu IA» for the whole guide: each observation is generalized to every part (guia-criterios.js).
+  const whole = changes.some((c) => c.kind === 'todo');
   const list = changes.map((c, i) => [
     ` ${i + 1}. En ${c.label}${c.quote ? `, el fragmento: «${String(c.quote).slice(0, 1200)}»` : ''}:`,
     ...(c.kinds ?? []).map((k) => `    - ${ADJUST_KINDS[k] ?? k}`),
-    c.note ? `    - en palabras del grupo: ${String(c.note).slice(0, 1500)}` : '',
+    c.note ? `    - en palabras del grupo: ${String(c.note).slice(0, 8000)}` : '',
   ].filter(Boolean).join('\n')).join('\n');
   const out = files
     ? `Escribe cada parte que cambies como su propio archivo JSON en la carpeta «salida»: salida/<id del hito>.json para cada hito que cambies (formato B) y salida/esquema.json SOLO si cambias el esquema (formato A, completo). Sin ${fence} ni texto alrededor. No escribas archivos de las partes que no cambian.`
     : `Responde SOLO con un bloque ${fence}json: { "esquema": null, o el esquema completo (formato A) si cambia, "hitos": [cada hito que cambia, completo, en formato B] }.`;
-  return `${COMMON.replace(/\n- Responde SOLO con un bloque [^\n]*$/, '')}${prefsText(prefs)}
+  return `${COMMON().replace(/\n- Responde SOLO con un bloque [^\n]*$/, '')}${prefsText(prefs)}
 
-Tarea: AJUSTA una guía que ya está escrita. NO la reescribas desde cero: cambia SOLO lo que piden los cambios de abajo; todo lo demás queda igual, palabra por palabra.
-- Conserva los ids de hitos y pasos. Si un cambio necesita agregar o quitar un paso, devuelve también el esquema con ese paso (un id nuevo que siga la serie, por ejemplo H2.5) y el hito completo.
+Tarea: AJUSTA una guía que ya está escrita. ${whole ? 'Aplica los cambios de abajo en todas las partes donde correspondan; lo que no tocan queda igual.' : 'NO la reescribas desde cero: cambia SOLO lo que piden los cambios de abajo; todo lo demás queda igual, palabra por palabra.'}
+${whole ? `${GENERALIZE}
+` : ''}${phase?.first ? `- ${FIRST_ONLY(phase.first)}
+` : ''}${phase?.rest ? `- ${REST_LIKE(phase.model, phase.rest)}
+` : ''}- Conserva los ids de hitos y pasos. Si un cambio necesita agregar o quitar un paso, devuelve también el esquema con ese paso (un id nuevo que siga la serie, por ejemplo H2.5) y el hito completo.
 - Un cambio en «De qué se trata», las reglas, el reparto o el glosario es un cambio del esquema.
 - Si un cambio no se puede hacer sin romper otra parte, haz lo más cercano y dilo en "avisos" del esquema.
 
 Los cambios que pide el grupo:
 ${list}
 
-${out}
+${out}${learn ? `
+
+${LESSONS(files)}` : ''}
 
 FORMATO A, el esquema:
 ${A}
@@ -257,7 +264,7 @@ export function cleanMilestone(m, milestone) {
     })).filter((c) => c.codigo.trim()),
     librerias: list(p?.librerias, 20).map((l) => ({ nombre: str(l?.nombre, 60), para_que: str(l?.para_que, 400) })).filter((l) => l.nombre),
     esperado: str(p?.esperado, 1500),
-    // Worked examples (study guides, estudio-prompts.js): the problem and its solution, step by step.
+    // Worked examples (older study guides): the problem and its solution, step by step.
     ejemplos: list(p?.ejemplos, 8).map((x) => ({ enunciado: str(x?.enunciado, 3000), solucion: str(x?.solucion, 8000) })).filter((x) => x.enunciado && x.solucion),
     comprueba: list(p?.comprueba, 12).map((q) => ({ pregunta: str(q?.pregunta, 400), respuesta: str(q?.respuesta, 1500) })).filter((q) => q.pregunta),
     defensa: list(p?.defensa, 12).map((q) => ({ pregunta: str(q?.pregunta, 400), respuesta: str(q?.respuesta, 1500) })).filter((q) => q.pregunta),

@@ -61,3 +61,29 @@ export const FORMAT_RULES = `Formato (para que Studium pueda leerlo y dibujarlo)
 - Para una relación entre ideas o un flujo: Mermaid válido (cualquier tipo), sin comillas invertidas alrededor; en las etiquetas de nodo, el texto entre comillas dobles, por ejemplo A["Texto (con paréntesis)"] --> B{"¿Pregunta?"}, sin comillas dobles dentro; ids de nodo simples.
 - Fórmulas en LaTeX entre signos de dólar: $x^2$ dentro del texto, $$\\frac{a}{b}$$ para una fórmula sola. Las cantidades de dinero, con la moneda en letras o su código (USD 20, 20 dólares), para no confundirlas con fórmulas.
 - \`código\` dentro del texto entre comillas invertidas.`;
+
+// What Studium learned from the students' corrections (his words, 2026-11-28: every correction must teach the writers;
+// the lessons reach the admin panel, and only the ones an admin approves reach the prompts). aprendizajes.js loads the
+// approved ones; every prompt that writes or adjusts a guide adds them after the criteria.
+// A study guide and a trabajo's guide have different goals (his words, 2026-11-28): each kind learns only from the
+// corrections of its own kind.
+let LEARNED = [];
+export function setLearned(list) { LEARNED = (Array.isArray(list) ? list : []).map((x) => ({ texto: String(x?.texto ?? '').trim(), kind: x?.kind === 'trabajo' ? 'trabajo' : 'estudio' })).filter((x) => x.texto).slice(0, 120); }
+export const learnedText = (kind) => {
+  const mine = LEARNED.filter((x) => x.kind === kind);
+  return mine.length ? `\n\nLO APRENDIDO DE LAS CORRECCIONES DE LOS ESTUDIANTES (aprobado por Studium; son criterios como los de arriba y pesan igual):\n${mine.map((x) => `- ${x.texto}`).join('\n')}` : '';
+};
+
+// An adjustment asked for the whole guide: each observation is a symptom to look for everywhere, not only where it was
+// pointed at.
+export const GENERALIZE = `- Los cambios valen para TODA la guía: cada observación señala un problema que puede repetirse en otras partes. Búscalo y corrígelo en todas, no solo donde se señaló.
+- Si lo que se pide exige reescribir una parte, reescríbela. Quita lo que no acerca al fin de la guía. Rehaz las gráficas que no ayudan a entender, o quítalas si no hacen falta.`;
+// The first part rewritten alone, for the person to see before the rest (on by default; the person can turn it off).
+export const FIRST_ONLY = (id) => `En esta vuelta aplica los cambios SOLO al esquema (si cambia) y al ${id}: la persona va a ver cómo queda antes de que sigas con lo demás. Hazlo exactamente como lo harías en toda la guía.`;
+export const REST_LIKE = (model, rest) => `La persona ya vio cómo quedó ${model} con estos cambios y lo aprobó. Aplica los mismos cambios, con el mismo criterio, a: ${rest.join(', ')}. ${model} va abajo como modelo: no lo devuelvas.`;
+// Learning from the correction: general criteria, never a rule of one case (rules/guides-are-written-with-criteria).
+export const LESSONS = (files) => `Además, APRENDE de esta corrección para que no se repita en ninguna guía: ¿qué criterio general habría evitado lo que se corrige?
+- Escribe solo los que no estén ya en los criterios de arriba; o, si estaban y no se cumplieron, cómo cumplirlos de verdad.
+- Pocos, cada uno en una o dos frases, como criterio para juzgar (no como regla de un caso), válidos para cualquier materia de cualquier carrera y sin ejemplos de esta materia.
+- Cada uno con "porque": qué de lo observado lo muestra, en una frase.
+${files ? '- Van en salida/aprendizajes.json: [{ "texto": "…", "porque": "…" }].' : '- Van en la clave "aprendizajes" de tu respuesta: [{ "texto": "…", "porque": "…" }].'}`;

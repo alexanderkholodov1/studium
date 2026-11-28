@@ -258,6 +258,20 @@ service cloud.firestore {
         && (!('answered' in request.resource.data) || request.resource.data.answered == request.time);
       allow delete: if admin() || (member() && resource.data.uid == request.auth.uid);
     }
+    // What the guide writers learn from a correction (aprendizajes.js): proposed by the member who asked for the
+    // change, «pendiente»; read, edited, approved or rejected only by an admin; the approved ones read by every member
+    // (they go into the prompts of every writer).
+    match /aprendizajes/{id} {
+      allow create: if member() && request.resource.data.keys().hasOnly(['texto', 'porque', 'de', 'guia', 'titulo', 'kind', 'by', 'status', 'created'])
+        && request.resource.data.by == request.auth.uid && request.resource.data.status == 'pendiente' && request.resource.data.created == request.time
+        && text(request.resource.data.texto, 1200) && optional(request.resource.data, 'porque', 1500) && optional(request.resource.data, 'de', 8000)
+        && optional(request.resource.data, 'guia', 40) && optional(request.resource.data, 'titulo', 160) && request.resource.data.kind in ['estudio', 'trabajo'];
+      allow get, list: if admin() || (member() && resource.data.status == 'aprobado');
+      allow update: if admin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['texto', 'porque', 'status', 'reviewed'])
+        && text(request.resource.data.texto, 1200) && optional(request.resource.data, 'porque', 1500)
+        && request.resource.data.status in ['pendiente', 'aprobado', 'rechazado'] && request.resource.data.reviewed == request.time;
+      allow delete: if admin();
+    }
     match /feedbackDay/{uid} {
       allow get: if member() && request.auth.uid == uid;
       allow create, update: if member() && request.auth.uid == uid
@@ -472,8 +486,9 @@ service cloud.firestore {
     function inTrabajo(tid) { return exists(/databases/$(database)/documents/trabajos/$(tid)/miembros/$(request.auth.uid)); }
     function ownsTrabajo(tid) { return get(trabajoAt(tid)).data.owner == request.auth.uid; }
     function trabajo(d) {
-      return d.keys().hasOnly(['title', 'course', 'group', 'deadline', 'prefs', 'parts', 'owner', 'code', 'statement', 'outline', 'encoding', 'ai', 'repo', 'escritor', 'created', 'updated'])
+      return d.keys().hasOnly(['title', 'course', 'group', 'deadline', 'prefs', 'parts', 'owner', 'code', 'statement', 'outline', 'encoding', 'ai', 'repo', 'escritor', 'session', 'created', 'updated'])
         && (!('escritor' in d) || d.escritor is string)
+        && (!('session' in d) || (d.session is string && d.session.matches('[A-Za-z0-9_-]{8,80}')))
         && d.keys().hasAll(['title', 'parts', 'owner', 'code', 'statement', 'encoding', 'created', 'updated'])
         && text(d.title, 160) && optional(d, 'course', 120) && optional(d, 'group', 80) && optional(d, 'deadline', 40)
         && d.parts is int && d.parts >= 1 && d.parts <= 8
