@@ -141,7 +141,7 @@ export function adjustPrompt({ guide, changes, prefs, files, phase = null, learn
   const whole = changes.some((c) => c.kind === 'todo');
   const list = changes.map((c, i) => [
     ` ${i + 1}. En ${c.label}${c.quote ? `, el fragmento: «${String(c.quote).slice(0, 1200)}»` : ''}:`,
-    c.note ? `    en palabras del estudiante: ${String(c.note).slice(0, 8000)}` : '',
+    c.note ? `    en palabras del estudiante: ${String(c.note).slice(0, 30000)}` : '',
   ].filter(Boolean).join('\n')).join('\n');
   const out = files
     ? 'Escribe en la carpeta «salida»: salida/esquema.json (FORMATO A, completo) si el esquema cambia, y salida/<id del tema>.json (FORMATO B) por cada tema que escribas. No escribas archivos de lo que no cambia.'

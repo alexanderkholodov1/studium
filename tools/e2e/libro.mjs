@@ -156,7 +156,7 @@ try {
   await B.wait(`document.querySelector('.lb-app .lb-ask')`, 15000);
   await click('.lb-ask'); await W(300);
   const panel = await B.js(`const p = document.querySelector('.lb-askpanel'); return { shown: !p.hidden, max: p.querySelector('textarea').maxLength, first: p.querySelector('[name=first]').checked }`);
-  ok('«Pedir un cambio» takes a long text and, by default, rewrites one topic first', panel.shown && panel.max === 8000 && panel.first, JSON.stringify(panel));
+  ok('«Pedir un cambio» takes a long text and, by default, rewrites one topic first', panel.shown && panel.max === 30000 && panel.first, JSON.stringify(panel));
   await B.js(`const t = document.querySelector('.lb-askpanel textarea'); t.value = ${JSON.stringify('Es demasiado larga y no va directo a enseñar. '.repeat(60))}; document.querySelector('.lb-askpanel [type=submit]').click(); return 1;`);
   await B.wait(`document.querySelector('.lb-rest')`, 20000).catch(() => {});
   await W(800);

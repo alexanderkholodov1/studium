@@ -455,6 +455,23 @@ async function lendFolder(here) {
   keepLocal(FOLDERS, G.id, f.id);
   return f;
 }
+// What happens with the bridge, said whenever it matters and it is not working here (his words: never offer another AI
+// in silence; every «what if» of the bridge says what happened and what to do).
+function bridgeNote() {
+  const st = ai.bridgeLive()?.state ?? '';
+  if (!st || st === 'ok' || st === 'checking') return '';
+  if (st === 'unpaired' && !sessionOf() && !ai.bridgeOf()?.token) return '';
+  const cmd = `<code>${esc(ai.bridgeCommand())}</code> <button type="button" class="lb-link" data-es="copy" data-text="${esc(ai.bridgeCommand())}">copiar</button>`;
+  const say = {
+    unpaired: `El puente no está enlazado en esta dirección (${esc(location.host)}), así que aquí no aparece tu Claude Code. Abre en este navegador el enlace que muestra la ventana del puente, o pega su código en <a href="#/ajustes">Ajustes → Tu IA → El puente</a>.`,
+    closed: `El puente no responde en esta computadora: está cerrado. Ábrelo en la carpeta donde lo guardaste con ${cmd}.`,
+    origin: `El puente está abierto, pero para otra dirección. Ciérralo (Ctrl+C en su ventana) y ábrelo con ${cmd}.`,
+    old: `Está abierta una versión anterior del puente; esta página necesita la ${esc(ai.BRIDGE_VERSION)}: <a href="${esc(ai.BRIDGE_URL)}" download="studium-bridge.mjs">descárgala</a> y ábrela con ${cmd}.`,
+    code: 'El puente responde, pero con otro código de enlace: pega el código que muestra su ventana ahora en <a href="#/ajustes">Ajustes → Tu IA → El puente</a>.',
+    noclaude: 'El puente responde, pero Claude Code no está listo en esta computadora: abre una terminal, escribe <code>claude</code> e inicia sesión.',
+  }[st];
+  return say ? `<p class="lb-warn">${say} <button type="button" class="lb-link" data-es="bridge-check">Comprobar otra vez</button></p>` : '';
+}
 function runHTML() {
   if (!ai.ready()) return '<p class="lb-warn">Conecta una IA en <a href="#/ajustes">Ajustes</a> (la de Gemini es gratis) o abre el puente con tu Claude Code.</p>';
   // Where Claude Code works: the folder lent for this guide (a session is continued only from the folder it worked in).
@@ -464,7 +481,7 @@ function runHTML() {
   const where = !claude() ? '' : lent
     ? `<p class="lb-check">Trabaja en tu carpeta <b>«${esc(lent.name)}»</b> <button type="button" class="lb-link" data-es="folder">cambiar</button></p>`
     : `<p class="lb-check"><span>Trabaja en una carpeta temporal.${sessionOf() ? ' Para seguir la sesión que escribió la guía, presta la carpeta donde la escribió:' : ''}</span> ${hereName ? `<button type="button" class="lb-link" data-es="folder" data-here="1">Trabajar en «${esc(hereName)}»</button> · ` : ''}<button type="button" class="lb-link" data-es="folder">${hereName ? 'otra carpeta…' : 'Elegir una carpeta…'}</button></p>`;
-  return `<div class="lb-run">${ai.pickerHTML('solution')}${where}
+  return `<div class="lb-run">${bridgeNote()}${ai.pickerHTML('solution')}${where}
     ${claude() ? `<label class="lb-check"><input type="checkbox" data-es-watch ${ai.watchTerminal() ? 'checked' : ''}> Ver a Claude Code trabajar en su ventana</label>` : ''}
     ${claude() && sessionOf() ? `<label class="lb-check"><input type="checkbox" data-es-cont ${contOn() ? 'checked' : ''}> Seguir la sesión de Claude Code que escribió esta guía <small>recuerda todo lo que leyó e hizo</small></label>` : ''}</div>`;
 }
@@ -472,7 +489,7 @@ function askPanel() {
   return `<div class="lb-askpanel" hidden><form data-es-form>
       <h3>Pedir un cambio a tu IA</h3>
       <p class="lb-mut">Dile qué está mal o qué quieres distinto, con tus palabras y tan largo como haga falta. Tu IA lo aplica a <b>toda la guía</b>, no solo donde lo señalas, y aprende de tu corrección para las próximas guías.</p>
-      <textarea name="note" rows="8" maxlength="8000" placeholder="Por ejemplo: qué sobra, qué no se entiende, qué gráfica no sirve, cómo la quieres…"></textarea>
+      <textarea name="note" rows="8" maxlength="30000" placeholder="Por ejemplo: qué sobra, qué no se entiende, qué gráfica no sirve, cómo la quieres…"></textarea>
       <label class="lb-check"><input type="checkbox" name="first" ${firstOn() ? 'checked' : ''}> Primero rehaz un tema y muéstramelo; si me gusta, sigue con el resto</label>
       ${runHTML()}
       <p class="lb-btns"><button type="submit" class="lb-btn primary">Pedir el cambio</button><button type="button" class="lb-btn" data-es="ask-close">Cancelar</button></p>
@@ -723,8 +740,11 @@ function wire(r) {
       // By default the change goes to the Claude Code session that wrote the guide (his words, 2026-11-28), when the
       // bridge answers: the choice is set to Claude Code and its options are drawn again.
       if (sessionOf() && !claude() && ai.connected().includes('bridge:claude')) { ai.setChoice('solution', { provider: 'bridge:claude', model: '', effort: '' }); for (const box of r.querySelectorAll('.lb-run')) box.outerHTML = runHTML(); }
-      const p = $('.lb-askpanel', r); p.hidden = false; p.querySelector('textarea')?.focus(); return;
+      const p = $('.lb-askpanel', r); p.hidden = false; p.querySelector('textarea')?.focus();
+      ai.checkBridge().then(() => ai.bridgeFolders().catch(() => {})).then(() => { if (sessionOf() && !claude() && ai.connected().includes('bridge:claude')) ai.setChoice('solution', { provider: 'bridge:claude', model: '', effort: '' }); for (const box of r.querySelectorAll('.lb-askpanel .lb-run')) box.outerHTML = runHTML(); }).catch(() => {});
+      return;
     }
+    if (kind === 'bridge-check') { await busy(b, async () => { await ai.checkBridge(); await ai.bridgeFolders().catch(() => {}); for (const box of r.querySelectorAll('.lb-run')) box.outerHTML = runHTML(); }); return; }
     if (kind === 'folder') { await busy(b, async () => { const f = await lendFolder(!!b.dataset.here); ctx?.toast?.(`Tu IA trabajará en «${f.name}».`); for (const box of r.querySelectorAll('.lb-run')) box.outerHTML = runHTML(); }); return; }
     if (kind === 'ask-close') { $('.lb-askpanel', r).hidden = true; return; }
     if (kind === 'stop') { stopped = true; ctl?.abort(); return; }
