@@ -317,14 +317,44 @@ try {
   ok('…adapted: the page runs whole in its own sandboxed frame, as tall as it is', hv.h > 1000 && /allow-scripts/.test(hv.sandbox) && !/allow-same-origin/.test(hv.sandbox), JSON.stringify(hv));
   ok('…its h2 and h3 are Studium\'s index (the leading number dropped)', hv.side.length === 3 && hv.side[0] === 'Colas en HTML' && hv.side[2] === 'Simulacro' && hv.secs === 3, JSON.stringify(hv.side));
   await B.shot('11-html-adaptada');
-  // «Lo entendí» inside the page moves Studium's green bar.
-  ok('…each topic ends with «Lo entendí», and it fills Studium\'s bar', await B.js(`return /0\\/2/.test(document.querySelector('.lb-progress-n')?.textContent ?? '')`), await text('.lb-progress-n'));
+  // Inside the page's own frame (sandboxed, another document): a world of the test's own, to press its real buttons.
+  const inFrame = async (expr) => {
+    const { targetInfos } = await B.send('Target.getTargets');
+    const t = targetInfos.filter((x) => x.type === 'iframe' && /guia.html/.test(x.url)).pop();
+    if (!t) return null;
+    const { sessionId } = await B.send('Target.attachToTarget', { targetId: t.targetId, flatten: true });
+    const r = await B.send('Runtime.evaluate', { expression: `(() => { ${expr} })()`, returnByValue: true }, sessionId);
+    await B.send('Target.detachFromTarget', { sessionId }).catch(() => {});
+    return r.result?.value ?? null;
+  };
+  // «Lo entendí» inside the page moves Studium's green bar (pressed for real, in the page).
+  const pressed = await inFrame(`const b = document.querySelector('.st-got .st-btn'); b?.click(); return !!b;`);
+  await B.wait(`/1\\/2/.test(document.querySelector('.lb-progress-n')?.textContent ?? '')`, 8000).catch(() => {});
+  ok('…each topic ends with «Lo entendí» in the page, and pressing it fills Studium\'s bar', pressed && /1\/2/.test(await text('.lb-progress-n')), await text('.lb-progress-n'));
+  // The theme changes in place: the place and what a widget shows stay (the page is not loaded again).
+  await inFrame(`document.getElementById('wb').click(); document.getElementById('wb').click(); return 1;`);
+  await B.js(`document.querySelector('.lb-side').hidden = false; document.querySelector('.lb-side a[href="#lb-T2"]').click(); return 1;`); await W(1500);
+  const y0 = await B.js(`return document.querySelector('#view-trabajo').scrollTop`);
+  await B.js(`document.querySelector('.lb-more').open = true; document.querySelector('[data-es="theme"][data-v="dark"]').click(); return 1;`); await W(1500);
+  const after = { y: await B.js(`return document.querySelector('#view-trabajo').scrollTop`), w: await inFrame(`return document.getElementById('wo').textContent + '|' + document.documentElement.dataset.theme`) };
+  ok('…the theme changes in place: same place, the widget keeps what it showed', Math.abs(after.y - y0) < 60 && after.w === '2|dark', JSON.stringify({ y0, ...after }));
+  await B.shot('11b-html-oscuro');
+  await B.js(`document.querySelector('.lb-more').open = true; document.querySelector('[data-es="theme"][data-v="light"]').click(); return 1;`); await W(500);
+  // «Pedir un cambio» on a page: Claude Code gets it as a file, never inside the request (that would spend quota).
+  await bridge([{ 'guia.html': page.replace('FILA-HTML', 'PAGINA-CAMBIADA') }]);
+  await click('.lb-ask'); await W(300);
+  await B.js(`document.querySelector('.lb-askpanel textarea').value = 'Cambia la fila.'; document.querySelector('.lb-askpanel [type=submit]').click(); return 1;`);
+  await B.wait(`window.__runs.length === 1 && !document.querySelector('.lb-askpanel .lb-live')`, 20000).catch(() => {});
+  await W(2500);
+  const asked = await B.js(`const r = window.__runs[0] ?? {}; return { files: (r.files ?? []).map((x) => x.name), inPrompt: /FILA-HTML/.test((r.system ?? '') + (r.text ?? '')), sys: (r.system ?? '').slice(0, 120) }`);
+  ok('«Pedir un cambio» on a page sends it as a file to edit, never inside the request', asked.files.includes('guia.html') && !asked.inPrompt, JSON.stringify(asked));
+  ok('…and what the AI changed is a new version, shown in the page', /PAGINA-CAMBIADA/.test(await inFrame(`return document.body.innerText`) ?? ''), '');
   // Switching to «tal cual» is a version, and back.
   await B.js(`document.querySelector('.lb-more').open = true; document.querySelector('.lb-menu [data-es="modo"][data-v="tal-cual"]').click(); return 1;`);
   await B.wait(`document.querySelector('.lb-htmlbook[data-modo="tal-cual"] .lb-htmlframe')`, 15000).catch(() => {});
   const hid = await B.js(`return location.hash.split('/').pop()`);
   const hs = await fsNow(hid);
-  ok('«Tal cual» from ⋯ is saved as a version (the upload was the first)', hs.vs.length === 3 && hs.vs[0].tipo === 'subida' && hs.vs[2].tipo === 'adaptar' && JSON.stringify(hs.hs) === '["X1"]', JSON.stringify(hs.vs.map((v) => v.tipo)));
+  ok('«Tal cual» from ⋯ is saved as a version (upload, adapted, changed by the AI, as it came)', hs.vs.length === 4 && hs.vs[0].tipo === 'subida' && hs.vs[2].tipo === 'cambio' && hs.vs[3].tipo === 'adaptar' && JSON.stringify(hs.hs) === '["X1"]', JSON.stringify(hs.vs.map((v) => v.tipo)));
   await B.shot('12-html-tal-cual');
 
   // --- His report (2026-11-29): with the bridge closed, «Tu IA trabaja» counted for over a minute. Now nothing starts.

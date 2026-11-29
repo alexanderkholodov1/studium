@@ -92,7 +92,7 @@ function shape(g) {
   if (g.raw.formato === 'html') {
     // The page is the guide; its topics exist for the index, the bar and «Lo entendí» (the simulation and such are not counted).
     const topics = Object.fromEntries((g.raw.temas ?? []).filter((t) => !t.extra).map((t) => [t.id, { id: t.id, secciones: t.secciones.map((x) => ({ id: x.id, bloques: [] })) }]));
-    return { ...g, outline: g.raw, topics, legacy: false, html: g.chapters?.[HG.HTML_ID]?.html ?? '' };
+    return { ...g, outline: g.raw, topics, legacy: false, html: HG.join(g.chapters) };
   }
   if (g.raw.formato === 'libro') {
     let outline;
@@ -484,7 +484,7 @@ function htmlChoiceHTML() {
 }
 function htmlBookHTML() {
   if (!modoOf()) return htmlChoiceHTML();
-  return `${viewingHTML()}${noticeHTML()}${pendingHTML()}<div class="lb-htmlwrap" data-modo="${esc(modoOf())}"><iframe class="lb-htmlframe" title="${esc(G.outline.titulo || G.title)}" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms allow-modals allow-downloads allow-pointer-lock" src="${esc(GUIA)}" loading="eager"></iframe></div><div class="lb-htmlerr" hidden></div>`;
+  return `${viewingHTML()}${noticeHTML()}${pendingHTML()}<div class="lb-htmlwrap" data-modo="${esc(modoOf())}"><iframe class="lb-htmlframe" title="${esc(G.outline.titulo || G.title)}" sandbox="allow-scripts allow-popups allow-modals allow-downloads allow-pointer-lock" src="${esc(GUIA)}" loading="eager"></iframe></div><div class="lb-htmlerr" hidden></div>`;
 }
 // What the frame needs to look like Studium: the reader's own colors, letters and measure, and what you understood.
 function htmlSet() {
@@ -556,6 +556,19 @@ Cómo trabajar, gastando lo mínimo:
 - No cambies, muevas ni borres los archivos del estudiante.
 - Cuando termines, escribe salida/LISTO. Responde solo «Listo».`;
 
+// The theme, the letter and the width of a page change in place: the page is told, never loaded again (it would lose
+// your place and what its widgets were showing).
+function restyle() {
+  const f = isHTML() ? htmlFrame() : null;
+  const app = $('.lb-app', root());
+  if (!f || !app) { repaint(); return; }
+  if (themeNow()) app.dataset.theme = themeNow(); else delete app.dataset.theme;
+  app.dataset.width = widthNow();
+  app.style.setProperty('--lb-size', `${16 + sizeNow()}px`);
+  for (const c of app.querySelectorAll('[data-es="theme"]')) c.classList.toggle('on', c.dataset.v === themeNow());
+  for (const c of app.querySelectorAll('[data-es="width"]')) c.classList.toggle('on', c.dataset.v === widthNow());
+  f.contentWindow.postMessage({ studiumGuiaSet: htmlSet() }, '*');
+}
 function repaint() { const sc = scroller(); const y = sc?.scrollTop ?? window.scrollY; paint(); if (sc) sc.scrollTop = y; else window.scrollTo(0, y); }
 function unwritten() {
   if (G.readonly) return '<section class="lb-open"><h1>Esta guía todavía no está escrita</h1></section>';
@@ -987,7 +1000,7 @@ async function finishChange(r, note, first, box, from) {
     const html = r.outputs?.['guia.html'] ?? (HG.looksHTML(r.text) ? r.text : '');
     if (!html || !HG.looksHTML(html)) throw new Error('Tu IA no devolvió la página cambiada (salida/guia.html). No se cambió nada.');
     const map = HG.mapOf(html, G.outline.archivo);
-    await save({ outline: { ...map, modo: G.outline.modo, archivo: G.outline.archivo }, hitos: { ...G.stored.hitos, [HG.HTML_ID]: { html } } }, { tipo: 'cambio', etiqueta: 'Tu IA cambió la página de tu guía', nota: note }, { ai: madeBy(r), exact: true });
+    await save({ outline: { ...map, modo: G.outline.modo, archivo: G.outline.archivo }, hitos: { ...Object.fromEntries(Object.entries(G.stored.hitos).filter(([k]) => !HG.isPiece(k))), ...HG.split(html) } }, { tipo: 'cambio', etiqueta: 'Tu IA cambió la página de tu guía', nota: note }, { ai: madeBy(r), exact: true });
     keepLocal(PENDING, G.id, null);
     return { written: [HG.HTML_ID], learned: 0 };
   }
@@ -1146,7 +1159,7 @@ async function setVisibility(vis) {
     if (!G.outline || G.legacy) throw new Error(G.legacy ? 'Primero pide a tu IA que la pase al formato nuevo («Pedir un cambio»).' : 'Primero tu IA tiene que escribir la guía.');
     const name = String(auth.currentUser?.displayName || (auth.currentUser?.email ?? '').split('@')[0] || 'Yo').slice(0, 40);
     batch.set(pRef(), { title: String(G.title).slice(0, 160), course: String(G.course).slice(0, 120), kind: 'estudio', visibility: vis, owner: uid(), ownerName: name, outline: await pack({ ...G.outline, razonamiento: undefined }), template: isHTML() ? 'html' : 'libro', deadline: String(G.deadline).slice(0, 40), encoding: 'gzip', updated: serverTimestamp() });
-    for (const [id, t] of Object.entries(isHTML() ? { [HG.HTML_ID]: { html: G.html } } : G.topics)) batch.set(pRef('hitos', id), { data: await pack(t), encoding: 'gzip', updated: serverTimestamp() });
+    for (const [id, t] of Object.entries(isHTML() ? HG.split(G.html) : G.topics)) batch.set(pRef('hitos', id), { data: await pack(t), encoding: 'gzip', updated: serverTimestamp() });
   }
   await batch.commit();
   G.prefs = { ...G.prefs, visibility: vis };
@@ -1177,10 +1190,10 @@ function wire(r) {
     if (kind === 'go') { ev.preventDefault(); const id = b.getAttribute('href').slice(1); $('.lb-side', r).hidden = true; const y = isHTML() ? htmlPlace(id) : null; if (y != null) htmlGo(y); else document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
     if (kind === 'modo') { await busy(b, async () => { await setModo(b.dataset.v); repaint(); }); return; }
     if (kind === 'side') { const s = $('.lb-side', r); s.hidden = !s.hidden; return; }
-    if (kind === 'theme') { try { localStorage.setItem(THEME, b.dataset.v); } catch { /* this time */ } repaint(); return; }
-    if (kind === 'width') { try { localStorage.setItem(WIDTH, b.dataset.v); } catch { /* this time */ } repaint(); return; }
+    if (kind === 'theme') { try { localStorage.setItem(THEME, b.dataset.v); } catch { /* this time */ } restyle(); return; }
+    if (kind === 'width') { try { localStorage.setItem(WIDTH, b.dataset.v); } catch { /* this time */ } restyle(); return; }
     if (kind === 'got') { await setGot(b.dataset.t, b.dataset.v === '1'); const box = b.closest('.lb-got'); const t = G.outline.temas.find((x) => x.id === b.dataset.t); if (box && t) box.outerHTML = gotHTML(t, G.outline.temas.indexOf(t)); return; }
-    if (kind === 'size') { try { localStorage.setItem(SIZE, String(Math.max(-2, Math.min(4, sizeNow() + Number(b.dataset.v))))); } catch { /* this time */ } repaint(); return; }
+    if (kind === 'size') { try { localStorage.setItem(SIZE, String(Math.max(-2, Math.min(4, sizeNow() + Number(b.dataset.v))))); } catch { /* this time */ } restyle(); return; }
     if (kind === 'copy') { navigator.clipboard.writeText(b.dataset.text).then(() => ctx?.toast?.('Copiado.'), () => {}); return; }
     if (kind === 'pick' && q) {
       const i = Number(b.dataset.i); answers.set(q.dataset.q, i);

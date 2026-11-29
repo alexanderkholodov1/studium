@@ -28,3 +28,16 @@ export function mapOf(html, archivo = '') {
 }
 // Is this text an HTML page? (what the AI or the person brings)
 export const looksHTML = (s) => /<(html|body|main|h1|h2|section|div|p)\b/i.test(String(s ?? ''));
+// The page is kept in pieces (X1, X2…) of at most 800 000 characters, so no page is too big for a chapter (each one
+// is capped at 900 KB compressed; even text that does not compress, as images written into the page, fits).
+const PIECE = 800000;
+export function split(html) {
+  const s = String(html ?? '');
+  const out = {};
+  for (let i = 0, k = 1; i < s.length || k === 1; i += PIECE, k += 1) out[`X${k}`] = { html: s.slice(i, i + PIECE) };
+  return out;
+}
+export const isPiece = (id) => /^X\d{1,3}$/.test(id);
+export function join(hitos) {
+  return Object.keys(hitos ?? {}).filter(isPiece).sort((a, b) => Number(a.slice(1)) - Number(b.slice(1))).map((k) => hitos[k]?.html ?? '').join('');
+}

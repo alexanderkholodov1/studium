@@ -10,8 +10,11 @@
        (Studium's is used), «Lo entendí» at the end of each topic, links inside it moving Studium's reader.
      Messages: the reader sends { studiumGuia: html, set }, later { studiumGuiaSet: set }; this frame answers
      { studiumGuiaH }, { studiumGuiaMap: [{ y, titulo, secciones: [{ y, titulo }] }] }, { studiumGuiaGot: [i, on] },
-     { studiumGuiaGo: y }, { studiumGuiaErr }. -->
-<meta http-equiv="Content-Security-Policy" content="default-src * data: blob: 'unsafe-inline' 'unsafe-eval'; script-src * data: blob: 'unsafe-inline' 'unsafe-eval'; style-src * data: blob: 'unsafe-inline'; img-src * data: blob:; font-src * data: blob:; connect-src * data: blob:; media-src * data: blob:; worker-src * data: blob:; frame-src * data: blob:">
+     { studiumGuiaGo: y }, { studiumGuiaErr }.
+     A page can be shared with others, so it runs under the policy decided for guides that others open (frame.html,
+     decisions/2026-11-20-content-policy-and-guide-frame): its own scripts and the usual libraries, nothing sent away,
+     no form posted. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com; style-src 'unsafe-inline' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com https://fonts.googleapis.com; font-src data: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com https://fonts.gstatic.com; img-src data: blob: https:; media-src data: blob: https:; connect-src https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com; worker-src blob:; frame-src https://www.youtube-nocookie.com https://www.youtube.com https://player.vimeo.com; form-action 'none'; base-uri 'none'">
 <title>Guía</title>
 <script>
 addEventListener("message", (event) => {

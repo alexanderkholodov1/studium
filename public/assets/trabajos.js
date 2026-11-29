@@ -1537,9 +1537,11 @@ async function createHtmlGuide(file) {
   await batch.commit();
   await keepIds([...(await myIds()), ref.id]);
   try {
-    await V.commit(ref.id, null, { outline, hitos: { [HG.HTML_ID]: { html } } }, { tipo: 'subida', etiqueta: `Subiste tu guía «${file.name}»`.slice(0, 200) });
+    await V.commit(ref.id, null, { outline, hitos: HG.split(html) }, { tipo: 'subida', etiqueta: `Subiste tu guía «${file.name}»`.slice(0, 200) });
   } catch (e) {
-    throw new Error(/permission|denied/i.test(String(e?.code ?? e?.message)) ? 'La página es demasiado grande para guardarla (más de unos 900 KB comprimida). Si trae imágenes incrustadas, súbelas aparte.' : e.message);
+    // Nothing half made stays in your list: the guide created for it is removed, and what failed is said as it is.
+    await deleteTrabajo(ref.id).catch((x) => console.warn('limpiar', x));
+    throw new Error(`No se pudo guardar «${file.name}»: ${e?.message || e}. No quedó nada a medias en tu lista.`);
   }
   return ref.id;
 }
