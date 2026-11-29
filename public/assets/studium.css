@@ -4108,3 +4108,19 @@ canvas.prop { display: block; }
 .lb-min { width: 32px; height: 32px; font-size: 22px; }
 .lb-ask.busy { background: var(--lb-good); }
 .lb-ask.busy::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: #fff; animation: lb-blink 1.2s infinite; vertical-align: 1px; }
+
+/* Drawing without limits (2026-11-29): any CSS color, curves and polygons in a scene, what could not be drawn said
+   under it; a figure of the AI's own (figura.html) as tall as it needs; a block Studium cannot show, shown as it came. */
+:is(.tjg-app, .lb-app) .es-svg { max-height: none; }
+:is(.tjg-app, .lb-app) .es-el[style*="--es-free"] { --f: color-mix(in oklab, var(--es-free) 18%, var(--panel)); --s: var(--es-free); }
+:is(.tjg-app, .lb-app) .es-path path { stroke: currentColor; color: var(--s); }
+:is(.tjg-app, .lb-app) .es-path[style] path { color: inherit; }
+:is(.tjg-app, .lb-app) .es-poly polygon, :is(.tjg-app, .lb-app) .es-poly polyline { fill: none; stroke: var(--s); stroke-width: 2; }
+:is(.tjg-app, .lb-app) .es-poly .es-fill { fill: var(--f); }
+:is(.tjg-app, .lb-app) .es-poly[style] polygon, :is(.tjg-app, .lb-app) .es-poly[style] polyline { stroke: currentColor; }
+:is(.tjg-app, .lb-app) .es-note, .lb-fig-err { margin: 10px 0 0; padding: 8px 12px; border-radius: 10px; font-size: 13.5px; background: color-mix(in oklab, #e0a100 14%, transparent); border: 1px solid color-mix(in oklab, #e0a100 45%, transparent); }
+.lb-figura iframe { display: block; width: 100%; min-height: 120px; border: 0; border-radius: 12px; background: transparent; }
+.lb-figura .lb-fig-pie, .lb-imagen .lb-fig-pie { margin: 6px 0 0; font-size: 14px; color: var(--lb-mut, var(--muted)); }
+.lb-imagen img, .lb-imagen canvas { display: block; max-width: 100%; height: auto; margin: 0 auto; border-radius: 10px; }
+.lb-aviso { margin: 16px 0; padding: 12px 16px; border-radius: 14px; border: 1px dashed color-mix(in oklab, #e0a100 60%, transparent); background: color-mix(in oklab, #e0a100 8%, transparent); }
+.lb-aviso pre { max-height: 320px; overflow: auto; font-size: 12.5px; white-space: pre-wrap; }

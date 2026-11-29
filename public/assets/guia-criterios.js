@@ -51,12 +51,15 @@ ANTES DE ENTREGAR
 // The exact format the machine needs: not pedagogy, only what Studium can read and draw.
 export const FORMAT_RULES = `Formato (para que Studium pueda leerlo y dibujarlo):
 - Para representar el objeto de estudio, una "escena" (Studium la dibuja y anima sus pasos): {"titulo": "…", "ancho": 800, "alto": 400, "elementos": [ … ], "pasos": [ … ]}. Coordenadas en ese espacio (hasta 1000 × 700), desde arriba a la izquierda; deja aire entre elementos para que los textos quepan y nada se encime.
-  Elementos (cada uno con "id" de letras, números o guiones; "color" opcional: azul, rojo, verde, naranja, violeta, amarillo, gris, rosa, cian; "oculto": true para lo que aparece en un paso):
+  Elementos (cada uno con un "id"; "color" opcional: azul, rojo, verde, naranja, violeta, amarillo, gris, rosa, cian; "oculto": true para lo que aparece en un paso):
   · {"tipo":"caja","id","x","y","w","h","texto","sub","estilo":"contenedor"|"resaltado"|"tenue"}: un elemento con texto; "contenedor" agrupa otros dentro y pone su texto arriba.
   · {"tipo":"celdas","id","x","y","n","w","h","textos":[…],"etiquetas":[…],"vertical":false,"texto"}: una fila o columna de elementos iguales y contiguos, con "etiquetas" opcionales junto a cada uno; cada uno se nombra "<id>.<n>" desde 0.
   · {"tipo":"tabla","id","x","y","columnas":[…],"filas":[[…]],"anchoCol","altoFila","texto"}: cada celda es "<id>.<fila>.<columna>" (desde 0) y la cabecera "<id>.h.<columna>".
   · {"tipo":"flecha","de","a","texto"}: de un elemento, celda o celda de tabla a otro (sus ids), o de "x1","y1" a "x2","y2".
   · {"tipo":"texto","id","x","y","texto","tam","alinear":"inicio"|"medio"|"fin"}, {"tipo":"circulo","id","x","y","w","h","texto"}, {"tipo":"linea","x1","y1","x2","y2"}.
+  · {"tipo":"camino","id","d":"M10 10 C 80 0, 120 90, 200 40","relleno":false,"punta":true,"grosor":2}: cualquier forma o curva, con el "d" de un path de SVG.
+  · {"tipo":"poligono","id","puntos":[[x,y],…],"cerrado":true,"relleno":true,"texto"}.
+  "color" también acepta cualquier color de CSS (#1e88e5, rgb(…), hsl(…)). No hay límite de elementos, pasos, tamaño ni largo de los textos; lo que Studium no pueda dibujar se avisa debajo de la escena.
   Pasos, en orden; cada uno conserva lo que hicieron los anteriores: {"texto": "qué cambia y por qué", "comando": "", "mostrar":[ids], "ocultar":[ids], "resaltar":[ids], "cambiar":[{"id","texto","color"}], "mover":[{"id","x","y"}]}.
 - Para una relación entre ideas o un flujo: Mermaid válido (cualquier tipo), sin comillas invertidas alrededor; en las etiquetas de nodo, el texto entre comillas dobles, por ejemplo A["Texto (con paréntesis)"] --> B{"¿Pregunta?"}, sin comillas dobles dentro; ids de nodo simples.
 - Fórmulas en LaTeX entre signos de dólar: $x^2$ dentro del texto, $$\\frac{a}{b}$$ para una fórmula sola. Las cantidades de dinero, con la moneda en letras o su código (USD 20, 20 dólares), para no confundirlas con fórmulas.

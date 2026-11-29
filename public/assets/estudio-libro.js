@@ -21,6 +21,7 @@ const LIBRO = `Lo propio de una guía de estudio (se lee como un buen libro, no 
 - Lo práctico del material (ejercicios, deberes, laboratorios) entra como ejemplo resuelto dentro del tema que ilustra, en la medida en que acerca a la evaluación. Las herramientas o el entorno de la práctica se explican solo lo que hace falta para entender el tema; si quien evalúa no los pregunta, no son un tema.
 - El espacio de cada tema lo decide cuánto pesa en la evaluación y cuánto cuesta entenderlo: lo que más se evalúa, más; lo que no se evalúa, poco o nada.
 - Preguntas solo como las de la evaluación, en tipo y nivel, puestas justo después de lo que permite responderlas, para responder ahí mismo y ver la explicación. Nada de consignas para "explicar con tus palabras" ni ejercicios que no se parecen a lo que se evalúa.
+- Nada limita las gráficas: con "figura" dibujas lo que quieras, como quieras. Nunca reduzcas una gráfica a cajas con nombres unidas por flechas porque sea lo fácil: dibuja la cosa con su forma real.
 - Las gráficas hacen ver lo que el texto solo no logra. Si algo es un proceso, la gráfica muestra el proceso (qué se mueve, en qué orden, qué cambia, con qué datos concretos); si nada se mueve, no se anima. Una gráfica que solo repite nombres de conceptos no va.
 - Se disfruta: casos concretos, la pregunta que el lector se haría, el detalle sorprendente de cómo funciona algo. Tono de buen libro, no de manual ni de lista de requisitos.
 - Se lee a simple vista: párrafos cortos, unas pocas palabras en **negrita** que llevan el ojo, listas cuando hay varias cosas.
@@ -83,8 +84,10 @@ Ids: temas "T1", "T2"…; secciones "T1.1", "T1.2"…
 const TOPIC = `FORMATO B, un tema (JSON): { "id": "T1", "secciones": [{ "id": "T1.1", "bloques": [ … ] }] }
 Cada sección es una secuencia de bloques, en el orden en que se lee; usa los que la sección necesita:
 - {"tipo": "texto", "md": "…"}: la explicación, en párrafos cortos con su negrita; listas con "- ".
-- {"tipo": "escena", "escena": { … }}: una gráfica dibujada por Studium (ver el formato de "escena").
-- {"tipo": "diagrama", "mermaid": "…"}: solo para una relación entre ideas o un flujo.
+- {"tipo": "figura", "titulo": "…", "html": "…", "pie": "…", "alto": 420}: una gráfica dibujada por ti, SIN NINGÚN LÍMITE. "html" es una página web completa o un fragmento: SVG a mano (curvas, polígonos, degradados, íconos, la forma real de las cosas), canvas, WebGL, CSS, animaciones, controles para que el estudiante mueva o pruebe cosas, y cualquier librería cargada desde cualquier dirección (D3, Chart.js, Plotly, three.js, function-plot, p5.js, Cytoscape, vis-network, MathJax, Mermaid con HTML, lo que sea). Studium la muestra tal cual, en su propio marco, del ancho de la guía y tan alta como la necesites. Es la forma preferida para casi toda gráfica: dibuja la cosa como es (una red con sus routers, enlaces, costos y paquetes; un circuito; una molécula; una curva con sus ejes; un mapa; un plano), con datos concretos del material.
+- {"tipo": "imagen", "archivo": "nombre del archivo del material", "pagina": 3, "titulo": "…", "pie": "…"}: una imagen o una página (de un PDF) del material del estudiante, tal como es; o con "src" una dirección web o data:image. Úsala cuando la figura original es la que hay que saber leer.
+- {"tipo": "escena", "escena": { … }}: una gráfica con pasos que Studium dibuja y anima (ver el formato de "escena"); útil para algo que cambia paso a paso.
+- {"tipo": "diagrama", "mermaid": "…"}: para una relación entre ideas o un flujo.
 - {"tipo": "tabla", "titulo": "…", "columnas": ["…"], "filas": [["…"]]}: cuando comparar en columnas aclara.
 - {"tipo": "ejemplo", "titulo": "…", "fuente": "F2, si sale del material", "enunciado": "el problema o el caso", "pasos": ["cada paso de la resolución, con su porqué"], "respuesta": "la respuesta final"}: un ejemplo resuelto juntos, paso a paso.
 - {"tipo": "pregunta", "forma": "opciones" | "completar" | "desarrollo", "pregunta": "…", "opciones": ["…"], "correcta": 0, "respuestas": ["…"], "explicacion": "por qué esa es la respuesta y en qué se equivoca quien elige otra"}: como las de la evaluación. En "opciones", "correcta" es el índice desde 0. En "completar", cada espacio de "pregunta" se escribe ___ y "respuestas" trae, en orden, lo que va en cada uno. En "desarrollo", "respuestas" trae la respuesta modelo completa.
@@ -172,8 +175,12 @@ ${JSON.stringify(guide)}`;
 export const TUTOR = 'Eres un tutor paciente dentro de Studium. Un estudiante universitario que se prepara para una evaluación no entiende una parte de su guía de estudio. Explícasela breve y concreta, con otra intuición o un caso distinto al de la guía, en su idioma, sin suponer nada que no se haya explicado. Texto simple; fórmulas en LaTeX entre $; `código` entre comillas invertidas.';
 
 /* ---------- reading what the AI wrote: never trusted, always cleaned ---------- */
-const S = (v, n = 4000) => (typeof v === 'string' ? v.trim().slice(0, n) : typeof v === 'number' ? String(v) : '');
-const A = (v, n = 60) => (Array.isArray(v) ? v.slice(0, n) : []);
+// No limits on what the AI writes (his words, 2026-11-29: «NO DEBE TENER LIMITACIONES ALGUNAS», «nada debe borrarse en
+// silencio»): no text is cut and no list is shortened. The second argument of S and A, once a cap, is ignored.
+const S = (v) => (typeof v === 'string' ? v.trim() : typeof v === 'number' ? String(v) : '');
+const A = (v) => (Array.isArray(v) ? v : []);
+// A block Studium cannot show as it came is kept, shown as it is, with why: never dropped.
+const shown = (b, motivo) => ({ tipo: 'aviso', motivo, original: (() => { try { return JSON.stringify(b, null, 2); } catch { return String(b); } })() });
 const ID = (v, rx) => (typeof v === 'string' && rx.test(v.trim()) ? v.trim() : '');
 
 export function parseJSON(text) {
@@ -188,40 +195,51 @@ export function parseJSON(text) {
 function cleanQuestion(q) {
   const forma = ['opciones', 'completar', 'desarrollo'].includes(q?.forma) ? q.forma : (A(q?.opciones).length ? 'opciones' : 'desarrollo');
   const out = { tipo: 'pregunta', forma, pregunta: S(q?.pregunta, 3000), explicacion: S(q?.explicacion, 4000) };
-  if (!out.pregunta) return null;
+  if (!out.pregunta) return shown(q, 'una pregunta sin texto');
   if (forma === 'opciones') {
     out.opciones = A(q?.opciones, 8).map((o) => S(o, 600)).filter(Boolean);
     out.correcta = Number.isInteger(q?.correcta) && q.correcta >= 0 && q.correcta < out.opciones.length ? q.correcta : 0;
-    if (out.opciones.length < 2) return null;
+    if (out.opciones.length < 2) return shown(q, 'una pregunta de opciones con menos de dos opciones');
   } else {
     out.respuestas = A(q?.respuestas, 12).map((o) => S(o, forma === 'desarrollo' ? 6000 : 300)).filter(Boolean);
     if (forma === 'completar' && (!out.respuestas.length || !out.pregunta.includes('___'))) out.forma = 'desarrollo';
   }
-  if (q?.puntos != null) out.puntos = Math.max(0, Math.min(100, Number(q.puntos) || 0));
+  if (q?.puntos != null) out.puntos = Math.max(0, Number(q.puntos) || 0);
   if (q?.tema) out.tema = ID(q.tema, /^T\d{1,3}$/);
   return out;
 }
 function cleanBlock(b) {
   switch (b?.tipo) {
-    case 'texto': { const md = S(b.md ?? b.texto, 12000); return md ? { tipo: 'texto', md } : null; }
-    case 'escena': { const e = cleanEscena(b.escena ?? b); return e ? { tipo: 'escena', escena: e } : null; }
-    case 'diagrama': { const m = S(b.mermaid ?? b.diagrama, 6000); return m ? { tipo: 'diagrama', mermaid: m } : null; }
+    case 'texto': { const md = S(b.md ?? b.texto); return md ? { tipo: 'texto', md } : shown(b, 'un texto vacío'); }
+    case 'escena': { const e = cleanEscena(b.escena ?? b); return e ? { tipo: 'escena', escena: e } : shown(b, 'una escena sin nada que dibujar'); }
+    case 'diagrama': { const m = S(b.mermaid ?? b.diagrama); return m ? { tipo: 'diagrama', mermaid: m } : shown(b, 'un diagrama vacío'); }
+    // Anything at all, drawn by the AI as a web page of its own: SVG, canvas, WebGL, scripts, any library (figura.html).
+    case 'figura': case 'html': case 'svg': {
+      const html = S(b.html ?? b.svg ?? b.codigo);
+      return html ? { tipo: 'figura', titulo: S(b.titulo), html, pie: S(b.pie), alto: Number(b.alto) > 0 ? Number(b.alto) : 0 } : shown(b, 'una figura vacía');
+    }
+    // A picture or a page of the student's own material, shown as it is.
+    case 'imagen': {
+      const archivo = S(b.archivo ?? b.fuente_archivo);
+      return archivo || S(b.src) ? { tipo: 'imagen', archivo, src: S(b.src), pagina: Number(b.pagina) > 0 ? Math.round(Number(b.pagina)) : 0, titulo: S(b.titulo), pie: S(b.pie) } : shown(b, 'una imagen sin archivo');
+    }
     case 'tabla': {
-      const columnas = A(b.columnas, 10).map((c) => S(c, 200));
-      const filas = A(b.filas, 40).map((r) => A(r, 10).map((c) => S(c, 600)));
-      return columnas.length && filas.length ? { tipo: 'tabla', titulo: S(b.titulo, 200), columnas, filas } : null;
+      const columnas = A(b.columnas).map((c) => S(c));
+      const filas = A(b.filas).map((r) => A(r).map((c) => S(c)));
+      return columnas.length && filas.length ? { tipo: 'tabla', titulo: S(b.titulo), columnas, filas } : shown(b, 'una tabla sin columnas o sin filas');
     }
     case 'ejemplo': {
-      const x = { tipo: 'ejemplo', titulo: S(b.titulo, 200), fuente: S(b.fuente, 200), enunciado: S(b.enunciado, 6000), pasos: A(b.pasos, 20).map((p) => S(p, 4000)).filter(Boolean), respuesta: S(b.respuesta ?? b.solucion, 4000) };
-      return x.enunciado && (x.pasos.length || x.respuesta) ? x : null;
+      const x = { tipo: 'ejemplo', titulo: S(b.titulo), fuente: S(b.fuente), enunciado: S(b.enunciado), pasos: A(b.pasos).map((p) => S(p)).filter(Boolean), respuesta: S(b.respuesta ?? b.solucion) };
+      return x.enunciado && (x.pasos.length || x.respuesta) ? x : shown(b, 'un ejemplo sin enunciado o sin resolución');
     }
     case 'pregunta': return cleanQuestion(b);
-    case 'ojo': { const t = S(b.texto, 1200); return t ? { tipo: 'ojo', texto: t } : null; }
+    case 'ojo': { const t = S(b.texto); return t ? { tipo: 'ojo', texto: t } : shown(b, 'un «ojo» vacío'); }
     case 'codigo': {
-      const codigo = S(b.codigo, 20000);
-      return codigo ? { tipo: 'codigo', archivo: S(b.archivo, 200), lenguaje: S(b.lenguaje, 40), proposito: S(b.proposito, 400), codigo, lineas: A(b.lineas, 400).map((l) => ({ n: Number(l?.n) || 0, explicacion: S(l?.explicacion, 600) })).filter((l) => l.n > 0 && l.explicacion) } : null;
+      const codigo = S(b.codigo);
+      return codigo ? { tipo: 'codigo', archivo: S(b.archivo), lenguaje: S(b.lenguaje), proposito: S(b.proposito), codigo, lineas: A(b.lineas).map((l) => ({ n: Number(l?.n) || 0, explicacion: S(l?.explicacion) })).filter((l) => l.n > 0 && l.explicacion) } : shown(b, 'un bloque de código vacío');
     }
-    default: return null;
+    case 'aviso': return b;
+    default: return shown(b, `un bloque de tipo «${S(b?.tipo) || 'sin tipo'}», que Studium no conoce`);
   }
 }
 export function cleanOutline(raw) {
@@ -235,10 +253,10 @@ export function cleanOutline(raw) {
   return {
     formato: 'libro', titulo: S(o?.titulo, 200), curso: S(o?.curso, 200), hilo: S(o?.hilo, 3000), evaluacion: S(o?.evaluacion, 1200), temas,
     ojo: A(o?.ojo, 12).map((x) => S(x, 400)).filter(Boolean),
-    glosario: A(o?.glosario, 150).map((g) => ({ termino: S(g?.termino, 120), siglas: S(g?.siglas, 200), en: S(g?.en, 120), definicion: S(g?.definicion, 800) })).filter((g) => g.termino && g.definicion),
+    glosario: A(o?.glosario, 150).map((g) => ({ termino: S(g?.termino, 120), siglas: S(g?.siglas, 200), en: S(g?.en, 120), definicion: S(g?.definicion, 800) || '(tu IA no escribió la definición)' })).filter((g) => g.termino),
     fuentes: A(o?.fuentes, 60).map((f, i) => ({ id: S(f?.id, 10) || `F${i + 1}`, titulo: S(f?.titulo, 200), tipo: S(f?.tipo, 80), archivo: S(f?.archivo, 300) })).filter((f) => f.titulo),
     saber_hacer: A(o?.saber_hacer ?? o?.requisitos, 40).map((x) => S(typeof x === 'string' ? x : x?.texto, 400)).filter(Boolean),
-    simulacro: { formato: S(o?.simulacro?.formato, 400), preguntas: A(o?.simulacro?.preguntas, 40).map(cleanQuestion).filter(Boolean) },
+    simulacro: (() => { const all = A(o?.simulacro?.preguntas).map(cleanQuestion); return { formato: S(o?.simulacro?.formato), preguntas: all.filter((q) => q.tipo === 'pregunta'), avisos: all.filter((q) => q.tipo === 'aviso') }; })(),
     cobertura: A(o?.cobertura, 200).map((c) => ({ fuente: S(c?.fuente, 20), trae: S(c?.trae, 400), donde: A(c?.donde, 12).map((x) => ID(x, /^T\d{1,3}(\.\d{1,3})?$/)).filter(Boolean) })).filter((c) => c.trae),
     razonamiento: S(o?.razonamiento, 8000),
     preguntas: A(o?.preguntas, 8).map((q) => ({ pregunta: S(q?.pregunta, 600), por_que: S(q?.por_que, 400) })).filter((q) => q.pregunta),
@@ -249,7 +267,7 @@ export function cleanTopic(raw, def) {
   const known = new Map(def.secciones.map((s) => [s.id, s]));
   const secciones = A(t?.secciones, 40).map((s, k) => ({
     id: ID(s?.id, /^T\d{1,3}\.\d{1,3}$/) || def.secciones[k]?.id || `${def.id}.${k + 1}`,
-    bloques: A(s?.bloques, 80).map(cleanBlock).filter(Boolean),
+    bloques: A(s?.bloques).map(cleanBlock),
   })).filter((s) => s.bloques.length);
   // A section the outline does not list keeps its place (the AI added it): it is read under its own id.
   for (const s of secciones) if (!known.has(s.id)) def.secciones.push({ id: s.id, titulo: S(t?.secciones?.find((x) => x?.id === s.id)?.titulo, 200) || 'Sección' });

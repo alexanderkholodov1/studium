@@ -14,6 +14,7 @@ import * as L from './estudio-libro.js';
 import { escenaHTML, escenaShow, cleanEscena } from './escena.js';
 import { loadLearned, lessonsOf, proposeLessons } from './aprendizajes.js';
 import { filesOf } from './trabajos.js';
+import { pdfPageCanvas } from './files.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -232,6 +233,11 @@ function blockHTML(b, key) {
     case 'texto': return `<div class="lb-text">${md(b.md)}</div>`;
     case 'escena': { const e = cleanEscena(b.escena); if (!e) return ''; scenes.set(key, e); return escenaHTML(key, e).replaceAll('data-tj="es-go"', 'data-es="scene"'); }
     case 'diagrama': return `<figure class="lb-fig"><pre class="mermaid">${esc(b.mermaid)}</pre></figure>`;
+    // Anything the AI draws as a page of its own, with no limits, in figura.html (sandboxed: never the account).
+    case 'figura': figs.set(key, b.html); return `<figure class="lb-fig lb-figura">${b.titulo ? `<figcaption>${inline(b.titulo)}</figcaption>` : ''}<iframe data-figura="${esc(key)}" title="${esc(b.titulo || 'Figura')}" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads allow-forms allow-pointer-lock" allow="fullscreen; autoplay; clipboard-write" style="height:${b.alto || 360}px"></iframe><p class="lb-fig-err" hidden></p>${b.pie ? `<p class="lb-fig-pie">${inline(b.pie)}</p>` : ''}</figure>`;
+    case 'imagen': return `<figure class="lb-fig lb-imagen" data-imagen="${esc(key)}">${b.titulo ? `<figcaption>${inline(b.titulo)}</figcaption>` : ''}<p class="lb-mut" data-img-slot>Abriendo ${esc(b.archivo || 'la imagen')}${b.pagina ? `, página ${b.pagina}` : ''}…</p>${b.pie ? `<p class="lb-fig-pie">${inline(b.pie)}</p>` : ''}</figure>`;
+    // What Studium could not show as it came: shown as it is, with why (never dropped in silence).
+    case 'aviso': return `<div class="lb-aviso"><p><b>Studium no supo mostrar esta parte</b> (${esc(b.motivo)}). Lo que escribió tu IA, tal como vino:</p><pre>${esc(b.original)}</pre></div>`;
     case 'tabla': return `<figure class="lb-fig">${b.titulo ? `<figcaption>${inline(b.titulo)}</figcaption>` : ''}<div class="lb-tablewrap"><table class="lb-table"><thead><tr>${b.columnas.map((c) => `<th>${inline(c)}</th>`).join('')}</tr></thead><tbody>${b.filas.map((r) => `<tr>${r.map((c) => `<td>${inline(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div></figure>`;
     case 'ejemplo': {
       const n = walked.get(key) ?? 0;
@@ -251,7 +257,7 @@ function blockHTML(b, key) {
       return `<figure class="lb-code"><figcaption><span>${term ? 'En la terminal' : b.archivo ? esc(b.archivo) : 'Código'}</span><span class="lb-mut">${esc(b.lenguaje)}</span><button type="button" class="lb-link" data-es="copy" data-text="${esc(b.codigo)}">copiar</button></figcaption>${b.proposito ? `<p class="lb-mut">${inline(b.proposito)}</p>` : ''}
         <div class="lb-tablewrap"><table><tbody>${lines.map((l, i) => `<tr><td class="ln">${i + 1}</td><td class="cd">${esc(l) || ' '}</td><td class="lx">${ex.has(i + 1) ? inline(ex.get(i + 1)) : ''}</td></tr>`).join('')}</tbody></table></div></figure>`;
     }
-    default: return '';
+    default: return `<div class="lb-aviso"><p><b>Studium no supo mostrar esta parte</b> (un bloque «${esc(b?.tipo)}»). Lo que escribió tu IA:</p><pre>${esc(JSON.stringify(b, null, 2))}</pre></div>`;
   }
 }
 const sourceName = (id) => G.outline.fuentes.find((f) => f.id === id)?.titulo ?? id;
@@ -314,6 +320,7 @@ function finalHTML() {
   return `<section class="lb-final" id="lb-final">
       <p class="lb-kicker">Para cerrar</p><h2>Simulacro</h2>
       ${qs.length ? `<p class="lb-mut">${sim.formato ? `${inline(sim.formato)} ` : ''}Respóndelo sin mirar la guía; al final, corrígelo.</p>${simHTML(qs)}` : '<p class="lb-mut">Esta guía no trae simulacro.</p>'}
+      ${(sim.avisos ?? []).map((b) => blockHTML(b, '')).join('')}
       ${G.outline.glosario.length ? `<h2>Tarjetas</h2><p class="lb-mut">Di en voz alta qué es y voltéala. <small>Espacio voltea · 1 lo sabía · 2 otra vez</small></p><div class="lb-cards" data-cards>${cardsHTML()}</div>
         <details class="lb-fold"><summary>Todos los términos</summary><dl class="lb-gloss">${G.outline.glosario.map((g) => `<dt>${esc(g.termino)}${g.siglas ? ` <small>${esc(g.siglas)}</small>` : ''}${g.en ? ` <small lang="en">${esc(g.en)}</small>` : ''}</dt><dd>${inline(g.definicion)}</dd>`).join('')}</dl></details>` : ''}
     </section>`;
@@ -384,6 +391,7 @@ function paint() {
   if (!G) return;
   const r = root();
   scenes.clear();
+  figs.clear();
   if (!G.outline) { r.innerHTML = `<div class="lb-app" ${themeNow() ? `data-theme="${themeNow()}"` : ''}>${unwritten()}</div>`; return; }
   prepareTerms();
   r.innerHTML = `<div class="lb-app" ${themeNow() ? `data-theme="${themeNow()}"` : ''} data-width="${widthNow()}" style="--lb-size:${16 + sizeNow()}px">${topbar()}<main class="lb-book no-i18n">${opening()}${G.outline.temas.map(topicHTML).join('')}${finalHTML()}</main>
@@ -391,6 +399,8 @@ function paint() {
   paintProgress();
   for (const fig of r.querySelectorAll('figure.escena')) { const e = scenes.get(fig.dataset.escena); try { if (e) escenaShow(fig, e, sceneAt.get(fig.dataset.escena) ?? -1); } catch (err) { console.warn('escena', err); } }
   drawDiagrams();
+  drawFigures();
+  drawImages();
   drawMath();
   watchReading();
 }
@@ -402,7 +412,51 @@ function unwritten() {
       <div class="lb-card">${runHTML()}<p><button type="button" class="lb-btn primary" data-es="write">Escribir la guía</button></p><div data-live></div></div></section>`;
 }
 
-/* ---------- figures: Mermaid and formulas ---------- */
+/* ---------- figures: the AI's own, the material's pictures, Mermaid and formulas ---------- */
+// The figures the AI draws as pages of their own (block «figura»): each in figura.html, sandboxed, as tall as it needs;
+// an error inside is shown under it. From the mount's root, not from this file (a release moves the assets).
+const FIGURA = import.meta.url.replace(/\/assets\/.*$/, '/figura.html');
+const figs = new Map();
+let figWired = false;
+function drawFigures() {
+  if (!figWired) {
+    figWired = true;
+    addEventListener('message', (ev) => {
+      const frame = [...(root()?.querySelectorAll('iframe[data-figura]') ?? [])].find((f) => f.contentWindow === ev.source);
+      if (!frame) return;
+      const d = ev.data ?? {};
+      if (d.studiumFrame === 'ready') frame.contentWindow.postMessage({ studiumFigura: figs.get(frame.dataset.figura) ?? '', theme: themeNow() || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') }, '*');
+      if (typeof d.studiumFiguraH === 'number' && d.studiumFiguraH > 0) frame.style.height = `${d.studiumFiguraH}px`;
+      if (d.studiumFiguraErr) { const p = frame.parentElement.querySelector('.lb-fig-err'); if (p) { p.hidden = false; p.textContent = `Esta figura tuvo un error al dibujarse: ${d.studiumFiguraErr}`; } }
+    });
+  }
+  for (const f of root().querySelectorAll('iframe[data-figura]:not([src])')) f.src = `${FIGURA}?k=${encodeURIComponent(f.dataset.figura)}`;
+}
+// A picture or a page of the student's own material (block «imagen»): from the files kept on this device with the
+// guide, or a web address; when it is not here, the page says so.
+async function drawImages() {
+  const slots = [...root().querySelectorAll('[data-imagen]')];
+  if (!slots.length) return;
+  const files = await filesOf(G.id).catch(() => []);
+  const low = (x) => String(x ?? '').toLowerCase().split(/[\\/]/).pop();
+  for (const fig of slots) {
+    const b = blockAt(fig.dataset.imagen);
+    const slot = fig.querySelector('[data-img-slot]');
+    if (!b || !slot) continue;
+    try {
+      if (/^(https?:|data:image\/)/i.test(b.src)) { slot.outerHTML = `<img src="${esc(b.src)}" alt="${esc(b.titulo || b.archivo)}">`; continue; }
+      const want = low(b.archivo);
+      const f = files.find((x) => low(x.name) === want) ?? files.find((x) => low(x.name).replace(/\.[^.]+$/, '') === want.replace(/\.[^.]+$/, '')) ?? files.find((x) => low(x.name).includes(want.replace(/\.[^.]+$/, '')));
+      if (!f || typeof f.data !== 'string') { slot.outerHTML = `<p class="lb-fig-err">La imagen «${esc(b.archivo)}»${b.pagina ? ` (página ${b.pagina})` : ''} es de tu material, pero ese archivo no está guardado en este navegador${G.readonly ? '' : ' (tu IA lo leyó de tu carpeta)'}: aquí no se puede mostrar.</p>`; continue; }
+      if (/pdf/i.test(f.type) || /\.pdf$/i.test(f.name)) {
+        const bytes = Uint8Array.from(atob(f.data), (c) => c.charCodeAt(0));
+        const canvas = await pdfPageCanvas(bytes, b.pagina || 1);
+        canvas.setAttribute('role', 'img'); canvas.setAttribute('aria-label', b.titulo || `${f.name}, página ${b.pagina || 1}`);
+        slot.replaceWith(canvas);
+      } else slot.outerHTML = `<img src="data:${esc(f.type || 'image/png')};base64,${f.data}" alt="${esc(b.titulo || f.name)}">`;
+    } catch (e) { slot.outerHTML = `<p class="lb-fig-err">No se pudo mostrar «${esc(b.archivo)}»: ${esc(e?.message ?? e)}.</p>`; }
+  }
+}
 let mermaidLib = null;
 async function drawDiagrams() {
   const nodes = [...root().querySelectorAll('pre.mermaid:not([data-processed])')];
@@ -412,9 +466,10 @@ async function drawDiagrams() {
     mermaidLib ??= import('https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.esm.min.mjs').then((m) => { m.default.initialize({ startOnLoad: false, securityLevel: 'strict', theme: 'neutral' }); return m.default; });
     const mermaid = await mermaidLib;
     const ok = [];
-    for (const n of nodes) { if ((await mermaid.parse(n.textContent, { suppressErrors: true })) !== false) ok.push(n); else n.closest('figure')?.remove(); }
+    const failed = (n, why) => { const f = n.closest('figure'); if (f) f.outerHTML = `<div class="lb-aviso"><p><b>Este diagrama no se pudo dibujar</b> (${esc(why)}). Lo que escribió tu IA:</p><pre>${esc(n.textContent)}</pre></div>`; };
+    for (const n of nodes) { try { await mermaid.parse(n.textContent); ok.push(n); } catch (e) { failed(n, String(e?.message ?? e).split('\n')[0] || 'Mermaid no lo entiende'); } }
     if (ok.length) await mermaid.run({ nodes: ok, suppressErrors: true });
-  } catch { for (const n of nodes) n.closest('figure')?.remove(); }
+  } catch (e) { for (const n of nodes) { const f = n.closest('figure'); if (f && !f.querySelector('svg')) f.insertAdjacentHTML('beforeend', `<p class="lb-fig-err">No se pudo cargar el dibujador de diagramas (${esc(e?.message ?? e)}): se muestra su texto.</p>`); } }
 }
 let katexLib = null;
 async function drawMath() {
@@ -647,6 +702,8 @@ async function adopt(r, { onlyTopics = null } = {}) {
     else { esquema = j?.esquema ?? null; temas = Array.isArray(j?.temas) && j.temas[0]?.secciones?.[0]?.bloques ? j.temas : []; lessons = lessonsOf(j?.aprendizajes ?? []); }
   }
   const written = [];
+  // What came back and is not used is said, never ignored in silence.
+  const unused = Object.keys(files).filter((n) => !/^(esquema\.json|T\d{1,3}\.json|aprendizajes\.json|RESPUESTA\.md|LISTO)$/.test(n));
   if (esquema) {
     const outline = L.cleanOutline(esquema);
     await setDoc(tRef(G.id), { outline: await pack(outline), ai: madeBy(r), updated: serverTimestamp() }, { merge: true });
@@ -657,14 +714,16 @@ async function adopt(r, { onlyTopics = null } = {}) {
   if (!G.outline || G.outline.formato !== 'libro') throw new Error('Tu IA no devolvió el esquema de la guía (esquema.json), y sin él no se puede armar.');
   for (const raw of temas) {
     const def = G.outline.temas.find((t) => t.id === raw?.id);
-    if (!def || (onlyTopics && !onlyTopics.includes(def.id))) continue;
+    if (!def) { unused.push(`${raw?.id ?? 'un tema sin id'}.json (no está en el esquema)`); continue; }
+    if (onlyTopics && !onlyTopics.includes(def.id)) continue; // written again with «Seguir con el resto», as asked
     const topic = L.cleanTopic(raw, def);
-    if (!topic.secciones.length) continue;
+    if (!topic.secciones.length) { unused.push(`${def.id}.json (no trae ninguna sección)`); continue; }
     await setDoc(tRef(G.id, 'hitos', def.id), { data: await pack(topic), encoding: 'gzip', by: uid(), ai: madeBy(r), updated: serverTimestamp() });
     G.topics[def.id] = topic;
     written.push(def.id);
   }
   if (written.includes('esquema')) await setDoc(tRef(G.id), { outline: await pack(G.outline), updated: serverTimestamp() }, { merge: true });
+  if (unused.length) ctx?.toast?.(`Tu IA también dejó algo que Studium no usó: ${unused.join(', ')}.`);
   return { written, lessons };
 }
 // The chapters of the older format (H1…), removed once the whole guide is in the new one.

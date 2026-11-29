@@ -303,6 +303,18 @@ let pdfjsReady = null;
 let pdfLibReady = null;
 const pdfjs = () => (pdfjsReady ??= import(PDFJS).then((m) => { m.GlobalWorkerOptions.workerSrc = PDFJS_WORKER; return m; }));
 const pdfLib = () => (pdfLibReady ??= import(PDFLIB));
+// One page of a PDF (its bytes) drawn on a canvas, for a study guide that shows a page of the material as it is.
+export async function pdfPageCanvas(bytes, page = 1, width = 1400) {
+  const lib = await pdfjs();
+  const doc = await lib.getDocument({ data: bytes, isEvalSupported: false, useSystemFonts: true }).promise;
+  if (page > doc.numPages) throw new Error(`el PDF tiene ${doc.numPages} páginas y se pidió la ${page}`);
+  const pg = await doc.getPage(page);
+  const v0 = pg.getViewport({ scale: 1 });
+  const viewport = pg.getViewport({ scale: width / v0.width });
+  const canvas = Object.assign(document.createElement('canvas'), { width: Math.round(viewport.width), height: Math.round(viewport.height) });
+  await pg.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+  return canvas;
+}
 
 // The outline's chapters, as page ranges: the top level, or the second when the top is only the book's title.
 async function outlineOf(doc) {

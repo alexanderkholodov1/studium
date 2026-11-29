@@ -236,6 +236,35 @@ try {
   const coll = await B.js(`return { hilo: document.querySelector('.lb-hilo')?.innerText ?? '', t2: document.getElementById('lb-T2')?.innerText ?? '', runs: window.__runs.length, pend: localStorage.getItem('studium-lb-pending') }`);
   ok('…and what the AI wrote is applied without asking it again', /NUEVO HILO/.test(coll.hilo) && /T2 REESCRITO/.test(coll.t2) && coll.runs === 0 && !/r-cerrada/.test(coll.pend ?? ''), JSON.stringify({ ...coll, t2: coll.t2.slice(0, 40) }));
 
+  // --- His words (2026-11-29): «NO DEBE TENER LIMITACIONES ALGUNAS», «nada debe borrarse en silencio».
+  const free = { id: 'T1', secciones: [{ id: 'T1.1', bloques: [
+    { tipo: 'figura', titulo: 'Una red dibujada a mano', html: '<svg viewBox="0 0 400 200" width="400" height="200"><path d="M20 180 C 120 0, 280 0, 380 180" stroke="#1e88e5" fill="none" stroke-width="4"/></svg><div id="alto" style="height:0"></div><script>document.getElementById("alto").style.height = "523px";</script>' },
+    { tipo: 'escena', escena: { titulo: 'Curva', elementos: [{ tipo: 'camino', id: 'c', d: 'M10 10 Q 100 120 200 10', punta: true, color: '#e53935' }, { tipo: 'nube', id: 'n1' }], pasos: [{ texto: 'Resalta lo que no existe', resaltar: ['fantasma'] }] } },
+    { tipo: 'holograma', datos: 'HOLOGRAMA-123' },
+    { tipo: 'diagrama', mermaid: 'esto no es mermaid ===> ???' },
+    { tipo: 'imagen', archivo: 'diapositivas.pdf', pagina: 4, pie: 'La topología de la clase' },
+    { tipo: 'texto', md: 'LARGO '.repeat(5000) },
+  ] }] };
+  const fid = await make({ ...outline, temas: [outline.temas[0]] }, { T1: free });
+  await B.js(`location.hash = '#/estudio/${fid}'; return 1;`);
+  await B.wait(`document.querySelector('.lb-app iframe[data-figura]')`, 20000).catch(() => {});
+  await B.wait(`parseInt(document.querySelector('iframe[data-figura]')?.style.height) > 600`, 15000).catch(() => {});
+  await W(2500);
+  const nolim = await B.js(`const t = document.getElementById('lb-T1'); return {
+    frameH: parseInt(document.querySelector('iframe[data-figura]')?.style.height) || 0,
+    sandbox: document.querySelector('iframe[data-figura]')?.getAttribute('sandbox') ?? '',
+    curve: !!t.querySelector('.es-path path[d^="M10 10 Q"]'),
+    sceneNote: t.querySelector('.es-note')?.innerText ?? '',
+    avisos: [...t.querySelectorAll('.lb-aviso')].map((x) => x.innerText.slice(0, 600)),
+    img: t.querySelector('.lb-imagen')?.innerText ?? '',
+    long: (t.innerText.match(/LARGO/g) ?? []).length }`);
+  ok('a figure of the AI\'s own runs its code with no limits, sandboxed, as tall as it needs', nolim.frameH > 600 && /allow-scripts/.test(nolim.sandbox) && !/allow-same-origin/.test(nolim.sandbox), JSON.stringify({ h: nolim.frameH, sandbox: nolim.sandbox }));
+  ok('a scene draws curves; what it cannot draw is said under it', nolim.curve && /nube/.test(nolim.sceneNote) && /fantasma/.test(nolim.sceneNote), nolim.sceneNote);
+  ok('an unknown block and a broken diagram are shown as they came, never dropped', nolim.avisos.some((x) => /holograma/.test(x) && /HOLOGRAMA-123/.test(x)) && nolim.avisos.some((x) => /diagrama no se pudo dibujar/.test(x) && /esto no es mermaid/.test(x)), JSON.stringify(nolim.avisos));
+  ok('a picture of the material that is not on this device is said', /diapositivas\.pdf/.test(nolim.img) && /no está guardado en este navegador/.test(nolim.img), nolim.img);
+  ok('no text is cut', nolim.long === 5000, String(nolim.long));
+  await B.shot('09b-sin-limites');
+
   // --- A guide written from nothing.
   const nid = await make(null, {});
   await bridge([{ 'esquema.json': JSON.stringify(outline), 'T1.json': JSON.stringify(T1), 'T2.json': JSON.stringify(T2) }]);
