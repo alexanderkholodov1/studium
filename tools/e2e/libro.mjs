@@ -45,7 +45,8 @@ const T1 = { id: 'T1', secciones: [
 ] };
 const T2 = { id: 'T2', secciones: [{ id: 'T2.1', bloques: [{ tipo: 'texto', md: 'Una **pila de platos**: el último que pones es el primero que sacas.' }] }] };
 // An older guide, by steps, with the fields he called useless.
-const oldOutline = { titulo: 'Guía vieja', resumen: 'Una guía de antes.', de_que_trata: 'Una guía escrita por pasos.', reglas: { calificacion: ['Examen escrito'] }, avisos: ['Un aviso'], razonamiento: 'x', requisitos: [{ id: 'R1', texto: 'Saber colas' }], glosario: [], fuentes: [], hitos: [{ id: 'H1', titulo: 'Colas', entregable: 'explicar colas', listo_cuando: 'las explicas', pasos: [{ id: 'H1.1', titulo: 'Qué es una cola' }] }], avisos2: [] };
+const oldOutline = { titulo: 'Guía vieja', resumen: 'Una guía de antes.', de_que_trata: 'Una guía escrita por pasos.', reglas: { calificacion: ['Examen escrito'] }, avisos: ['Un aviso'], razonamiento: 'x', requisitos: [{ id: 'R1', texto: 'Saber colas' }], glosario: [], fuentes: [], hitos: [{ id: 'H1', titulo: 'Colas', entregable: 'explicar colas', listo_cuando: 'las explicas', pasos: [{ id: 'H1.1', titulo: 'Qué es una cola' }] }, { id: 'H2', titulo: 'Pilas viejas', pasos: [{ id: 'H2.1', titulo: 'Qué es una pila' }] }], avisos2: [] };
+const oldH2 = { id: 'H2', pasos: [{ id: 'H2.1', teoria: 'CAPITULO-DOS-VIEJO: una pila apila platos.', defensa: [], ejemplos: [], codigo: [] }] };
 const oldH1 = { id: 'H1', pasos: [{ id: 'H1.1', objetivo: 'OBJETIVO-INUTIL', clave: 'clave', teoria: 'Una cola atiende en orden de llegada.', tu_turno: ['TU-TURNO-INUTIL'], comprueba: [{ pregunta: 'COMPRUEBA-INUTIL', respuesta: 'x' }], esperado: 'AL-CORRERLO-INUTIL', defensa: [{ pregunta: '¿Qué es una cola?', respuesta: 'Una fila.' }], ejemplos: [], codigo: [], librerias: [] }] };
 
 try {
@@ -200,8 +201,8 @@ try {
   ok('…after a reload, the wait and the earlier text are still there', /pila de platos/.test(reload.t2) && reload.rest, JSON.stringify({ ...reload, t2: reload.t2.slice(0, 80) }));
   // The history: every version, what was asked, and a look at an older one without changing anything.
   await B.js(`document.querySelector('.lb-more').open = true; document.querySelector('.lb-menu [data-es="hist-open"]').click(); return 1;`); await W(400);
-  const hist = await B.js(`const p = document.querySelector('.lb-histpanel'); return { shown: !p.hidden, items: [...p.querySelectorAll('.lb-vers > li')].map((x) => x.querySelector('.lb-v-h').innerText), asked: p.querySelector('details summary')?.innerText ?? '' }`);
-  ok('«Historial de versiones» lists every version, newest first, with what was asked', hist.shown && hist.items.length === 2 && /la actual/.test(hist.items[0]) && /Como estaba/.test(hist.items[1]) && /Lo que pediste/.test(hist.asked), JSON.stringify(hist));
+  const hist = await B.js(`const p = document.querySelector('.lb-histpanel'); return { shown: !p.hidden, items: [...p.querySelectorAll('.lb-vers > li')].map((x) => x.innerText), now: p.querySelector('.lb-vers > li')?.classList.contains('now'), asked: p.querySelector('.lb-vers > li')?.title ?? '' }`);
+  ok('«Historial de versiones» lists every version, newest first, with what was asked', hist.shown && hist.items.length === 2 && hist.now && /la actual/.test(hist.items[0]) && /Como estaba/.test(hist.items[1]) && /Lo que pediste: Es demasiado larga/.test(hist.asked), JSON.stringify(hist));
   await B.shot('06c-historial');
   await click('.lb-vers > li:last-child [data-es="hist-see"]');
   await B.wait(`document.querySelector('.lb-viewing')`, 15000).catch(() => {});
@@ -237,7 +238,7 @@ try {
   await B.shot('07-resto');
 
   // --- An older guide (by steps): read without the useless fields, then converted by «Pedir un cambio».
-  const oid = await make(oldOutline, { H1: oldH1 });
+  const oid = await make(oldOutline, { H1: oldH1, H2: oldH2 });
   await B.js(`location.hash = '#/estudio/${oid}'; return 1;`);
   await B.wait(`document.querySelector('.lb-app .lb-open h1')`, 20000); await W(800);
   const oldT = await text();
@@ -250,12 +251,81 @@ try {
   await B.wait(`document.querySelector('.lb-rest')`, 20000).catch(() => {});
   const conv1 = await B.js(`return { sys: window.__runs[0]?.system ?? '' }`);
   ok('converting an older guide: the AI gets it with the instruction to convert it', /no está en el formato "libro"/.test(conv1.sys) && /OBJETIVO-INUTIL/.test(conv1.sys), `${conv1.sys.length}`);
+  // His case (Examen 3): an older guide of several chapters, the first topic rewritten: chapter 2 stays in sight, marked.
+  const old2 = await B.js(`return document.querySelector('#lb-T2.lb-old')?.innerText ?? ''`);
+  ok('an older guide being converted: chapter 2 is shown as it was, marked', /CAPITULO-DOS-VIEJO/.test(old2) && /sigue como estaba/.test(old2), old2.slice(0, 160));
+  const run0b = await B.js(`return window.__runs[0]`);
+  await B.js(`location.hash = '#/estudiar'; return 1;`); await W(500);
+  await B.js(`setTimeout(() => location.reload(), 50); return 1;`); await W(2500);
+  await B.wait(`document.querySelector('#nav')?.dataset.mode === 'member'`, 20000); await W(600);
+  await B.js(`location.hash = '#/estudio/${oid}'; return 1;`);
+  await B.wait(`document.querySelector('.lb-app #lb-T2')`, 20000); await W(600);
+  await bridge([{ 'T2.json': JSON.stringify(T2b) }]);
+  await B.js(`window.__runs = [${JSON.stringify(run0b)}]; return 1;`);
+  ok('…and after a reload too', /CAPITULO-DOS-VIEJO/.test(await text('#lb-T2.lb-old')));
   await click('.lb-rest [data-es="rest"]'); await W(300);
   await click('.lb-askpanel [type=submit]');
   await B.wait(`!document.querySelector('.lb-rest')`, 20000).catch(() => {});
   await W(800);
   const left = await B.js(`const F = await import('https://www.gstatic.com/firebasejs/12.8.0/firebase-firestore-lite.js'); const { db } = await import('/studium/assets/data.js'); return (await F.getDocs(F.collection(db, 'trabajos', '${oid}', 'hitos'))).docs.map((d) => d.id).sort()`);
-  ok('…and once converted whole, the old chapters are removed', JSON.stringify(left) === '["T1","T2"]', JSON.stringify(left));
+  ok('…and once converted whole, the old chapters leave the tree', JSON.stringify(left) === '["T1","T2"]', JSON.stringify(left));
+  const leftNote = await text('.lb-left');
+  ok('…which is said on the page, with the history at hand (never in silence)', /capítulos del formato anterior/.test(leftNote) && /historial/.test(leftNote), leftNote);
+
+  // --- Branches (his words: «visitar las ramas bifurcadas con este árbol visual») and bringing a topic you liked.
+  await B.js(`document.querySelector('.lb-more').open = true; document.querySelector('.lb-menu [data-es="hist-open"]').click(); return 1;`); await W(400);
+  await click('.lb-vers > li:last-child [data-es="hist-back"]');
+  await B.wait(`/CAPITULO-DOS-VIEJO|Una cola atiende/.test(document.querySelector('.lb-book')?.innerText ?? '')`, 15000).catch(() => {});
+  await bridge([{ 'esquema.json': JSON.stringify(libroB), 'T1.json': JSON.stringify({ id: 'T1', secciones: [{ id: 'T1.1', bloques: [{ tipo: 'texto', md: 'RAMA NUEVA T1.' }] }] }), 'T2.json': JSON.stringify({ id: 'T2', secciones: [{ id: 'T2.1', bloques: [{ tipo: 'texto', md: 'RAMA NUEVA T2.' }] }] }) }]);
+  await B.js(`localStorage.setItem('studium-lb-first', 'off'); return 1;`);
+  await click('.lb-ask'); await W(300);
+  await B.js(`document.querySelector('.lb-askpanel textarea').value = 'Otra idea.'; document.querySelector('.lb-askpanel [type=submit]').click(); return 1;`);
+  await B.wait(`/RAMA NUEVA T2/.test(document.getElementById('lb-T2')?.innerText ?? '')`, 20000).catch(() => {});
+  await B.js(`document.querySelector('.lb-more').open = true; document.querySelector('.lb-menu [data-es="hist-open"]').click(); return 1;`); await W(400);
+  const tree = await B.js(`const xs = [...document.querySelectorAll('.lb-tree circle')].map((c) => c.getAttribute('cx')); return { lanes: new Set(xs).size, dots: xs.length, rows: document.querySelectorAll('.lb-vers > li').length }`);
+  ok('going back and changing again opens a new branch, drawn beside the other', tree.lanes >= 2 && tree.dots === tree.rows, JSON.stringify(tree));
+  await B.shot('07b-arbol');
+  // Look at the other branch (where T2 was «T2 REESCRITO») and bring that topic into the latest version.
+  const other = await B.js(`const li = [...document.querySelectorAll('.lb-vers > li')].find((x) => /siguió con el resto/i.test(x.innerText)); li?.querySelector('[data-es="hist-see"]').click(); return !!li;`);
+  await B.wait(`document.querySelector('.lb-viewing') && document.querySelector('#lb-T2 [data-es="bring"]')`, 15000).catch(() => {});
+  await click('#lb-T2 [data-es="bring"]');
+  await B.wait(`!document.querySelector('.lb-viewing') && /T2 REESCRITO/.test(document.getElementById('lb-T2')?.innerText ?? '')`, 15000).catch(() => {});
+  const merged = await B.js(`return { t1: document.getElementById('lb-T1')?.innerText ?? '', t2: document.getElementById('lb-T2')?.innerText ?? '' }`);
+  ok('«Traer este tema» brings a topic from another branch, and leaves the rest as it was', other && /T2 REESCRITO/.test(merged.t2) && /RAMA NUEVA T1/.test(merged.t1), JSON.stringify({ t1: merged.t1.slice(0, 80), t2: merged.t2.slice(0, 80) }));
+  await B.js(`document.querySelector('.lb-more').open = true; document.querySelector('.lb-menu [data-es="hist-open"]').click(); return 1;`); await W(400);
+  ok('…drawn as a dashed line from the version it came from', await B.js(`return !!document.querySelector('.lb-tree path[stroke-dasharray]')`));
+  await B.shot('07c-fusion');
+  await B.js(`document.querySelector('[data-es="hist-close"]').click(); return 1;`);
+
+  // --- A guide brought as one HTML page (his words: «Bring-your-own-HTML»), with a widget run by its own script.
+  const page = `<!doctype html><html><head><title>Mi guía</title><style>:root{--bg:#f6f4ee;--ink:#1b222c}body{background:var(--bg);color:var(--ink)}#side{position:sticky;top:0}</style></head><body>
+    <div class="wrap"><nav id="side"><a href="#t1">ÍNDICE-PROPIO</a></nav><main><h1>Guía HTML de prueba</h1><p>Intro.</p>
+    <h2 id="t1"><span class="n">1</span>Colas en HTML</h2><h3 id="s11">1.1 Fila</h3><p>FILA-HTML</p><div id="w"><button id="wb">contar</button><output id="wo">0</output></div>
+    <h3 id="s12">1.2 Más</h3><p>${'Texto largo. '.repeat(300)}</p><h2 id="t2">Pilas en HTML</h2><h3>2.1 Platos</h3><p>PLATOS-HTML</p><h2 id="sim">✎ Simulacro</h2><p>Pregunta.</p></main></div>
+    <script>document.getElementById('wb').onclick = () => { const o = document.getElementById('wo'); o.textContent = String(+o.textContent + 1); };<\/script></body></html>`;
+  await B.js(`location.hash = '#/estudiar'; return 1;`);
+  await B.wait(`document.querySelector('[data-tj-html]')`, 15000);
+  await B.js(`const i = document.querySelector('[data-tj-html]'); const dt = new DataTransfer(); dt.items.add(new File([${JSON.stringify(page)}], 'mi-guia.html', { type: 'text/html' })); i.files = dt.files; i.dispatchEvent(new Event('change', { bubbles: true })); return 1;`);
+  await B.wait(`document.querySelector('.lb-choose [data-es="modo"]')`, 20000).catch(() => {});
+  const choose = await text('.lb-choose');
+  ok('«Subir mi guía en HTML» opens it and asks how to see it: adapted to Studium or as it came', /Adaptada a Studium/.test(choose) && /Tal cual/.test(choose) && /no gasta cuota/.test(choose), choose.slice(0, 200));
+  await B.shot('10-html-elegir');
+  await click('.lb-choose [data-es="modo"][data-v="studium"]');
+  await B.wait(`parseInt(document.querySelector('.lb-htmlframe')?.style.height) > 1000`, 20000).catch(() => {});
+  await W(1500);
+  const hv = await B.js(`const f = document.querySelector('.lb-htmlframe'); return { h: parseInt(f?.style.height) || 0, sandbox: f?.getAttribute('sandbox') ?? '', side: [...document.querySelectorAll('.lb-side > ol > li > a')].map((a) => a.lastChild.textContent.trim()), secs: document.querySelectorAll('.lb-side ol ol a').length }`);
+  ok('…adapted: the page runs whole in its own sandboxed frame, as tall as it is', hv.h > 1000 && /allow-scripts/.test(hv.sandbox) && !/allow-same-origin/.test(hv.sandbox), JSON.stringify(hv));
+  ok('…its h2 and h3 are Studium\'s index (the leading number dropped)', hv.side.length === 3 && hv.side[0] === 'Colas en HTML' && hv.side[2] === 'Simulacro' && hv.secs === 3, JSON.stringify(hv.side));
+  await B.shot('11-html-adaptada');
+  // «Lo entendí» inside the page moves Studium's green bar.
+  ok('…each topic ends with «Lo entendí», and it fills Studium\'s bar', await B.js(`return /0\\/2/.test(document.querySelector('.lb-progress-n')?.textContent ?? '')`), await text('.lb-progress-n'));
+  // Switching to «tal cual» is a version, and back.
+  await B.js(`document.querySelector('.lb-more').open = true; document.querySelector('.lb-menu [data-es="modo"][data-v="tal-cual"]').click(); return 1;`);
+  await B.wait(`document.querySelector('.lb-htmlbook[data-modo="tal-cual"] .lb-htmlframe')`, 15000).catch(() => {});
+  const hid = await B.js(`return location.hash.split('/').pop()`);
+  const hs = await fsNow(hid);
+  ok('«Tal cual» from ⋯ is saved as a version (the upload was the first)', hs.vs.length === 3 && hs.vs[0].tipo === 'subida' && hs.vs[2].tipo === 'adaptar' && JSON.stringify(hs.hs) === '["X1"]', JSON.stringify(hs.vs.map((v) => v.tipo)));
+  await B.shot('12-html-tal-cual');
 
   // --- His report (2026-11-29): with the bridge closed, «Tu IA trabaja» counted for over a minute. Now nothing starts.
   const cid = await make(outline, { T1, T2 });

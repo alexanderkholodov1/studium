@@ -1,0 +1,115 @@
+<!doctype html>
+<meta charset="utf-8">
+<!-- A study guide brought as one HTML page (his words, 2026-11-29: «Bring-your-own-HTML: yo podría subir eso tal cual y
+     funcionaría sin problema»). The page runs whole, with its own scripts and widgets, in its own document, sandboxed
+     without Studium's origin (it never reaches the account or the keys), as tall as it is: Studium's reader around it
+     scrolls, draws the top bar, the index, the green bar and the history.
+     Two ways, chosen by the person:
+       «tal cual»: the page exactly as it came;
+       «studium»: Studium's look poured over it (fonts, colors, light and dark, letter size, width), its own index hidden
+       (Studium's is used), «Lo entendí» at the end of each topic, links inside it moving Studium's reader.
+     Messages: the reader sends { studiumGuia: html, set }, later { studiumGuiaSet: set }; this frame answers
+     { studiumGuiaH }, { studiumGuiaMap: [{ y, titulo, secciones: [{ y, titulo }] }] }, { studiumGuiaGot: [i, on] },
+     { studiumGuiaGo: y }, { studiumGuiaErr }. -->
+<meta http-equiv="Content-Security-Policy" content="default-src * data: blob: 'unsafe-inline' 'unsafe-eval'; script-src * data: blob: 'unsafe-inline' 'unsafe-eval'; style-src * data: blob: 'unsafe-inline'; img-src * data: blob:; font-src * data: blob:; connect-src * data: blob:; media-src * data: blob:; worker-src * data: blob:; frame-src * data: blob:">
+<title>Guía</title>
+<script>
+addEventListener("message", (event) => {
+  if (event.source !== parent || typeof event.data?.studiumGuia !== "string") return;
+  const { studiumGuia, set } = event.data;
+  const helper = `<script>(() => {
+  const tell = (m) => parent.postMessage(m, "*");
+  let set = ${JSON.stringify(set ?? {})};
+  const memory = () => { const m = new Map(); return { get length() { return m.size; }, key: (i) => [...m.keys()][i] ?? null, getItem: (k) => (m.has(String(k)) ? m.get(String(k)) : null), setItem: (k, v) => { m.set(String(k), String(v)); }, removeItem: (k) => { m.delete(String(k)); }, clear: () => m.clear() }; };
+  for (const name of ["localStorage", "sessionStorage"]) { try { window[name].length; } catch { try { Object.defineProperty(window, name, { value: memory(), configurable: true }); } catch {} } }
+  addEventListener("error", (e) => tell({ studiumGuiaErr: String(e.message || (e.target && e.target.src ? "No cargó " + e.target.src : "error")) }), true);
+  const top = (el) => { let y = 0; for (let n = el; n; n = n.offsetParent) y += n.offsetTop; return y; };
+  // The topics are the h2 of the page (of its main, when it has one) and the sections its h3, in order: the same rule
+  // Studium uses when the page is brought (guia-html.js).
+  const heads = () => { const root = document.querySelector("main") || document.body; return [...root.querySelectorAll("h2, h3")]; };
+  const clean = (h) => { const c = h.cloneNode(true); const f = c.firstElementChild; if (f && /^[\\s\\d.✎§#·:-]*$/.test(f.textContent) && c.textContent.trim().startsWith(f.textContent.trim())) f.remove(); return c.textContent.replace(/\\s+/g, " ").trim().replace(/^[✎§#·:•–—\\s-]+/, ""); };
+  const topics = () => { const out = []; for (const h of heads()) { if (h.tagName === "H2") out.push({ h, titulo: clean(h), secciones: [] }); else if (out.length) out[out.length - 1].secciones.push({ h, titulo: clean(h) }); } return out; };
+  const extra = (t) => /simulacro|glosario|tarjetas|repaso final/i.test(t);
+  const map = () => tell({ studiumGuiaMap: topics().map((t) => ({ y: top(t.h), titulo: t.titulo, secciones: t.secciones.map((s) => ({ y: top(s.h), titulo: s.titulo })) })) });
+  const size = () => { tell({ studiumGuiaH: Math.ceil(Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0)) }); map(); };
+  // «Lo entendí» at the end of each topic (Studium's look only), before the next topic begins.
+  const gots = () => {
+    for (const b of document.querySelectorAll(".st-got")) b.remove();
+    if (set.modo !== "studium") return;
+    const list = topics();
+    list.forEach((t, i) => {
+      if (extra(t.titulo)) return;
+      const on = !!(set.got || {})[i];
+      const box = document.createElement("div");
+      box.className = "st-got" + (on ? " on" : "");
+      box.innerHTML = on ? "<span>✓ Entendiste el tema " + (i + 1) + ".</span><button type=\\"button\\" class=\\"st-link\\">deshacer</button>" : "<span>¿Entendiste «" + t.titulo.replace(/[<&]/g, "") + "»?</span><button type=\\"button\\" class=\\"st-btn\\">Lo entendí</button>";
+      box.querySelector("button").onclick = () => { set.got = { ...(set.got || {}), [i]: !on }; tell({ studiumGuiaGot: [i, !on] }); gots(); };
+      const next = list[i + 1] ? list[i + 1].h : null;
+      if (next) next.parentNode.insertBefore(box, next); else (t.h.parentNode).appendChild(box);
+    });
+  };
+  // In the dark theme, a box whose light background is written in the page keeps dark letters (Studium's light letters
+  // on it could not be read).
+  const lights = () => {
+    for (const el of document.querySelectorAll("[data-st-light]")) el.removeAttribute("data-st-light");
+    if (set.modo !== "studium" || !set.dark || !document.body) return;
+    for (const el of document.body.querySelectorAll("*")) {
+      const m = /rgba?\\(([\\d.]+),\\s*([\\d.]+),\\s*([\\d.]+)(?:,\\s*([\\d.]+))?/.exec(getComputedStyle(el).backgroundColor);
+      if (!m || (m[4] !== undefined && +m[4] < 0.5)) continue;
+      if ((0.2126 * m[1] + 0.7152 * m[2] + 0.0722 * m[3]) / 255 > 0.72) el.setAttribute("data-st-light", "");
+    }
+  };
+  let lt = 0;
+  const apply = () => {
+    const r = document.documentElement;
+    r.dataset.studium = set.modo === "studium" ? "1" : "";
+    r.dataset.theme = set.dark ? "dark" : "light";
+    for (const [k, v] of Object.entries(set.vars || {})) r.style.setProperty(k, v);
+    gots(); size(); lights();
+  };
+  new MutationObserver(() => { clearTimeout(lt); lt = setTimeout(lights, 250); }).observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ["class", "style"], childList: true });
+  addEventListener("message", (e) => { if (e.source === parent && e.data && e.data.studiumGuiaSet) { set = { ...set, ...e.data.studiumGuiaSet }; apply(); } });
+  // A link inside the page to a place of the page moves Studium's reader (the page itself never scrolls: it is as tall as it is).
+  addEventListener("click", (e) => { const a = e.target.closest && e.target.closest("a[href^='#']"); if (!a) return; const el = document.getElementById(decodeURIComponent(a.getAttribute("href").slice(1))); if (!el) return; e.preventDefault(); tell({ studiumGuiaGo: top(el) }); }, true);
+  Element.prototype.scrollIntoView = function () { tell({ studiumGuiaGo: top(this) }); };
+  addEventListener("DOMContentLoaded", apply);
+  addEventListener("load", () => { apply(); setTimeout(size, 400); });
+  new ResizeObserver(() => size()).observe(document.documentElement);
+})();<\/script>`;
+  // Studium's look, only with data-studium="1": the page's own colors become Studium's, its own index goes (Studium's
+  // is used), its text takes Studium's letters and measure. Figures keep a light card in the dark theme: what a page
+  // draws often has its colors written in, and a drawing must stay readable.
+  const look = `<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:ital,wght@0,400..800;1,400..800&family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,400..800&display=swap"><style>
+html[data-studium="1"] { --bg: var(--st-bg); --paper: var(--st-paper); --ink: var(--st-ink); --mute: var(--st-mut); --line: var(--st-line); --soft: var(--st-soft); --blue: var(--st-accent); color-scheme: light; }
+html[data-studium="1"][data-theme="dark"] { color-scheme: dark; }
+html[data-studium="1"] body { margin: 0; background: var(--st-bg) !important; color: var(--st-ink) !important; font: 400 var(--st-size, 17px)/1.65 "Atkinson Hyperlegible Next", "Atkinson Hyperlegible", system-ui, sans-serif !important; }
+html[data-studium="1"] #side, html[data-studium="1"] #idx, html[data-studium="1"] body > nav, html[data-studium="1"] .wrap > nav, html[data-studium="1"] .toc { display: none !important; }
+html[data-studium="1"] .wrap { display: block !important; max-width: none !important; padding: 0 !important; }
+html[data-studium="1"] main { max-width: var(--st-width, 760px) !important; margin: 0 auto !important; padding: 28px 22px 120px !important; }
+html[data-studium="1"] h1 { font: 800 clamp(34px, 4.4vw, 48px)/1.05 "Bricolage Grotesque", system-ui, sans-serif !important; letter-spacing: -.025em; margin: 8px 0 14px !important; }
+html[data-studium="1"] h2 { font: 800 clamp(28px, 3.6vw, 38px)/1.1 "Bricolage Grotesque", system-ui, sans-serif !important; letter-spacing: -.02em; margin: 64px 0 10px !important; padding-top: 34px; border-top: 1px solid var(--st-line); }
+html[data-studium="1"] h3 { font: 750 22px/1.25 "Bricolage Grotesque", system-ui, sans-serif !important; margin: 40px 0 8px !important; }
+html[data-studium="1"] h2 .n, html[data-studium="1"] h3 .n { color: var(--st-accent) !important; margin-right: .35em; }
+html[data-studium="1"] :is(p, li, td, th, summary, dd, dt, .lead, .ftitle, label, figcaption) { color: inherit !important; }
+html[data-studium="1"] a { color: var(--st-accent); }
+html[data-studium="1"] code { background: color-mix(in oklab, var(--st-ink) 8%, transparent) !important; color: inherit !important; }
+html[data-studium="1"] pre code, html[data-studium="1"] .cb code { background: transparent !important; }
+html[data-studium="1"] table { border-collapse: collapse; background: var(--st-paper); border-radius: 12px; overflow: hidden; }
+html[data-studium="1"] :is(th, td) { border-color: var(--st-line) !important; }
+html[data-studium="1"] th { background: color-mix(in oklab, var(--st-accent) 9%, var(--st-paper)) !important; }
+html[data-studium="1"] details { background: var(--st-paper) !important; border: 1px solid var(--st-line) !important; border-radius: 14px !important; }
+html[data-studium="1"] .ojo, html[data-studium="1"] p.ojo { background: color-mix(in oklab, #d99a1f 12%, var(--st-paper)) !important; border-left: 4px solid #d99a1f !important; border-radius: 0 12px 12px 0; padding: 10px 14px !important; }
+html[data-studium="1"][data-theme="dark"] :is(.fig, figure, .widget .fig, svg:not([width="0"])) { color-scheme: light; }
+html[data-studium="1"][data-theme="dark"] :is(.fig, .scene .fig) { background: #fffdf8 !important; color: #171b26 !important; }
+html[data-studium="1"][data-theme="dark"] [data-st-light] { color: #171b26 !important; color-scheme: light; }
+html[data-studium="1"][data-theme="dark"] [data-st-light] :is(p, li, td, th, summary, dd, dt, label, figcaption) { color: inherit !important; }
+html[data-studium="1"] .st-got { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin: 34px 0 0; padding: 14px 18px; border: 2px dashed color-mix(in oklab, var(--st-good) 55%, transparent); border-radius: 18px; font-weight: 650; }
+html[data-studium="1"] .st-got.on { border-style: solid; background: color-mix(in oklab, var(--st-good) 10%, transparent); }
+html[data-studium="1"] .st-btn { padding: 8px 16px; border: 0; border-radius: 12px; background: var(--st-good); color: #fff; font: 700 15px "Atkinson Hyperlegible Next", system-ui, sans-serif; cursor: pointer; box-shadow: inset 0 -3px 0 rgba(0,0,0,.15); }
+html[data-studium="1"] .st-link { border: 0; background: none; color: var(--st-accent); text-decoration: underline; cursor: pointer; font: inherit; }
+</style>`;
+  const body = String(studiumGuia).replace(/^﻿?\s*<!doctype[^>]*>/i, "");
+  document.open(); document.write(`<!doctype html><meta charset="utf-8">${helper}${body}${look}`); document.close();
+});
+parent.postMessage({ studiumFrame: "guia" }, "*");
+</script>

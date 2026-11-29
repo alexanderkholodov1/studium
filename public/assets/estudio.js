@@ -16,6 +16,7 @@ import { loadLearned, lessonsOf, proposeLessons } from './aprendizajes.js';
 import { filesOf } from './trabajos.js';
 import { pdfPageCanvas } from './files.js';
 import * as V from './versiones.js';
+import * as HG from './guia-html.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -36,7 +37,12 @@ async function loadGuide(id) {
   const statement = d.statement ? await unpack(d.statement) : '';
   const [stored, versions, mine] = await Promise.all([V.stored(id), V.history(id).catch((e) => { console.warn('historial', e); return []; }), getDoc(tRef(id, 'avance', uid())).catch(() => null)]);
   const head = versions[0] ?? null;
-  const g = { id, owner: d.owner, title: d.title, course: d.course ?? '', deadline: d.deadline ?? '', prefs: d.prefs ?? {}, statement, session: d.session ?? '', ai: d.ai ?? null, read: mine?.exists() ? mine.data().steps ?? {} : {}, readonly: d.owner !== uid(), stored, versions, head, rest: head?.pendiente ? { ...head.pendiente } : null };
+  // What Firestore holds is compared with the latest version: something else (an older Studium, a tool) may have written
+  // the guide outside the history. Then the latest version is not trusted (its wait is ignored), and the next save first
+  // records the guide as it is.
+  const now = await V.hashTree(stored);
+  const drift = !!head && (head.esquema !== now.esquema || JSON.stringify(Object.entries(head.hitos ?? {}).sort()) !== JSON.stringify(Object.entries(now.hitos).sort()));
+  const g = { id, owner: d.owner, title: d.title, course: d.course ?? '', deadline: d.deadline ?? '', prefs: d.prefs ?? {}, statement, session: d.session ?? '', ai: d.ai ?? null, read: mine?.exists() ? mine.data().steps ?? {} : {}, readonly: d.owner !== uid(), stored, versions, head, now, drift, rest: head?.pendiente && !drift ? { ...head.pendiente } : null };
   return { ...g, ...(await compose(g)) };
 }
 // What the page shows from the working tree (g.stored) and what waits (g.rest). While a change waits for «Seguir con el
@@ -46,7 +52,7 @@ async function loadGuide(id) {
 async function compose(g) {
   const base = shape({ ...g, raw: g.stored.outline, chapters: g.stored.hitos });
   const p = g.rest;
-  if (!p || !base.outline || g.shared) return pick(base);
+  if (!p || !base.outline || g.shared || base.outline.formato === 'html') return pick(base);
   let prev = null;
   try {
     const old = p.anterior ? await V.object(g.id, p.anterior) : g.stored.outline;
@@ -69,7 +75,7 @@ async function compose(g) {
   }
   return { outline: { ...base.outline, temas }, topics, legacy: false, raw: base.raw, chapters: base.chapters };
 }
-const pick = (s) => ({ outline: s.outline, topics: s.topics, legacy: s.legacy, raw: s.raw, chapters: s.chapters });
+const pick = (s) => ({ outline: s.outline, topics: s.topics, legacy: s.legacy, raw: s.raw, chapters: s.chapters, html: s.html ?? '' });
 async function loadShared(id) {
   const snap = await getDoc(doc(db, 'publicas', id));
   if (!snap.exists()) return null;
@@ -83,6 +89,11 @@ async function loadShared(id) {
 // The book as the reader draws it: a guide in the «libro» format as it is; an older one converted.
 function shape(g) {
   if (!g.raw) return { ...g, outline: null, topics: {}, legacy: false };
+  if (g.raw.formato === 'html') {
+    // The page is the guide; its topics exist for the index, the bar and «Lo entendí» (the simulation and such are not counted).
+    const topics = Object.fromEntries((g.raw.temas ?? []).filter((t) => !t.extra).map((t) => [t.id, { id: t.id, secciones: t.secciones.map((x) => ({ id: x.id, bloques: [] })) }]));
+    return { ...g, outline: g.raw, topics, legacy: false, html: g.chapters?.[HG.HTML_ID]?.html ?? '' };
+  }
   if (g.raw.formato === 'libro') {
     let outline;
     try { outline = L.cleanOutline(g.raw); } catch { outline = null; }
@@ -166,6 +177,7 @@ const progress = understood;
 // How far you are: the last section whose top passed the upper third of the screen, among all the content.
 let position = 0;
 function where() {
+  if (isHTML()) return htmlWhere();
   const all = sections();
   if (!all.length) return 0;
   const line = innerHeight * 0.35;
@@ -322,7 +334,7 @@ function opening() {
         }).join('')}</ul>` : ''}${G.statement ? `<details class="lb-inner"><summary>Ver el texto que leyó tu IA</summary><pre class="lb-src-text">${esc(G.statement.slice(0, 200000))}</pre></details>` : ''}</details>` : ''}
         ${o.razonamiento ? `<details><summary>Cómo leyó tu IA el material</summary>${md(o.razonamiento)}</details>` : ''}
       </div>
-      ${pendingHTML()}${restPointerHTML()}
+      ${noticeHTML()}${pendingHTML()}${restPointerHTML()}
     </section>`;
 }
 function topicHTML(t, i) {
@@ -334,8 +346,9 @@ function topicHTML(t, i) {
       ${G.readonly || G.rest ? '' : `<p><button type="button" class="lb-btn primary" data-es="write-topic" data-t="${esc(t.id)}">Escribirlo con tu IA</button></p>`}</div></section>`;
   }
   const titles = new Map(t.secciones.map((s) => [s.id, s.titulo]));
+  const bring = canBring() ? `<p class="lb-bring"><button type="button" class="lb-btn" data-es="bring" data-t="${esc(t.id)}">Traer este tema a la versión actual</button></p>` : '';
   const before = t.anterior && !G.viewing ? `<p class="lb-before">${t.fuera ? '<b>El esquema nuevo de tu IA ya no trae este tema.</b> Sigue aquí, como estaba, hasta que termines el cambio; después queda en el historial.' : '<b>Este tema sigue como estaba antes de tu cambio.</b> Tu IA lo reescribe cuando digas «Seguir con el resto».'} <button type="button" class="lb-link" data-es="hist-open">Historial</button></p>` : '';
-  return `<section class="lb-topic ${t.anterior ? 'lb-old' : ''}" id="lb-${esc(t.id)}">${head}${before}
+  return `<section class="lb-topic ${t.anterior ? 'lb-old' : ''}" id="lb-${esc(t.id)}">${head}${before}${bring}
       ${data.secciones.map((s, k) => `<article class="lb-sec" id="lb-${esc(s.id)}"><h3><span class="lb-n">${i + 1}.${k + 1}</span>${esc(titles.get(s.id) ?? '')}</h3>
         ${s.bloques.map((b, j) => blockHTML(b, `${s.id}:${j}`)).join('')}
         </article>`).join('')}
@@ -422,6 +435,7 @@ function topbar() {
         <div class="lb-row"><span>Letra</span><button type="button" class="lb-chip" data-es="size" data-v="-1">A−</button><button type="button" class="lb-chip" data-es="size" data-v="1">A+</button></div>
         <div class="lb-row"><span>Ancho del texto</span>${[['amplio', 'Amplio'], ['columna', 'Columna']].map(([v, n]) => `<button type="button" class="lb-chip ${widthNow() === v ? 'on' : ''}" data-es="width" data-v="${v}">${n}</button>`).join('')}</div>
         ${G.readonly ? '' : `<div class="lb-row"><span>Quién la ve</span>${[['private', 'Solo tú'], ['link', 'Con el enlace'], ['public', 'Todo Studium']].map(([v, n]) => `<button type="button" class="lb-chip ${(G.prefs.visibility ?? 'private') === v ? 'on' : ''}" data-es="vis" data-v="${v}">${n}</button>`).join('')}</div>
+        ${isHTML() ? `<div class="lb-row"><span>Cómo se ve</span>${[['studium', 'Adaptada a Studium'], ['tal-cual', 'Tal cual']].map(([v, n]) => `<button type="button" class="lb-chip ${modoOf() === v ? 'on' : ''}" data-es="modo" data-v="${v}">${n}</button>`).join('')}</div>` : ''}
         <button type="button" class="lb-mi" data-es="ask-open">Pedir un cambio a tu IA</button>
         ${canUndo() ? '<button type="button" class="lb-mi" data-es="undo">Deshacer el último cambio</button>' : ''}`}
         ${G.shared ? '' : '<button type="button" class="lb-mi" data-es="hist-open">Historial de versiones</button>'}
@@ -431,7 +445,7 @@ function topbar() {
     <aside class="lb-side no-i18n" hidden><p class="lb-side-h">Temas <button type="button" class="lb-icon" data-es="side" aria-label="Cerrar">×</button></p>
       <ol>${G.outline.temas.map((t, i) => `<li><a href="#lb-${esc(t.id)}" data-es="go" data-lb-tema="${esc(t.id)}" class="${isGot(t.id) ? 'read' : ''}"><span class="lb-n">${i + 1}</span>${esc(t.titulo)}</a>
         ${G.topics[t.id] ? `<ol>${t.secciones.filter((s) => G.topics[t.id].secciones.some((x) => x.id === s.id)).map((s) => `<li><a href="#lb-${esc(s.id)}" data-es="go">${esc(s.titulo)}</a></li>`).join('')}</ol>` : ''}</li>`).join('')}
-        <li><a href="#lb-final" data-es="go"><span class="lb-n">✓</span>Simulacro y tarjetas</a></li></ol></aside>`;
+        ${isHTML() ? '' : '<li><a href="#lb-final" data-es="go"><span class="lb-n">✓</span>Simulacro y tarjetas</a></li>'}</ol></aside>`;
 }
 
 function paint() {
@@ -441,9 +455,11 @@ function paint() {
   figs.clear();
   if (!G.outline) { r.innerHTML = `<div class="lb-app" ${themeNow() ? `data-theme="${themeNow()}"` : ''}>${unwritten()}</div>`; return; }
   prepareTerms();
-  r.innerHTML = `<div class="lb-app" ${themeNow() ? `data-theme="${themeNow()}"` : ''} data-width="${widthNow()}" style="--lb-size:${16 + sizeNow()}px">${topbar()}<main class="lb-book no-i18n">${viewingHTML()}${opening()}${G.outline.temas.map(topicHTML).join('')}${finalHTML()}</main>
+  r.innerHTML = `<div class="lb-app" ${themeNow() ? `data-theme="${themeNow()}"` : ''} data-width="${widthNow()}" style="--lb-size:${16 + sizeNow()}px">${topbar()}${isHTML() ? `<main class="lb-book lb-htmlbook no-i18n" data-modo="${esc(modoOf())}">${htmlBookHTML()}</main>` : `<main class="lb-book no-i18n">${viewingHTML()}${opening()}${G.outline.temas.map(topicHTML).join('')}${finalHTML()}</main>`}
     ${G.readonly ? '' : '<button type="button" class="lb-ask" data-es="ask-open">Pedir un cambio a tu IA</button>'}${G.readonly ? '' : askPanel()}${G.shared ? '' : historyHTML()}</div>`;
+  position = where(); // never the place of the guide open before
   paintProgress();
+  if (isHTML()) { watchReading(); return; }
   for (const fig of r.querySelectorAll('figure.escena')) { const e = scenes.get(fig.dataset.escena); try { if (e) escenaShow(fig, e, sceneAt.get(fig.dataset.escena) ?? -1); } catch (err) { console.warn('escena', err); } }
   drawDiagrams();
   drawFigures();
@@ -451,6 +467,95 @@ function paint() {
   drawMath();
   watchReading();
 }
+/* ---------- a guide brought as one HTML page (guia-html.js, guia.html) ---------- */
+// The page runs whole in its own frame; Studium's reader is around it: the top bar, the index, the green bar, «Lo
+// entendí», the history and «Pedir un cambio». The person chooses how it looks: adapted to Studium or as it came.
+const GUIA = import.meta.url.replace(/\/assets\/.*$/, '/guia.html');
+const isHTML = () => G?.outline?.formato === 'html';
+const modoOf = () => G.outline.modo || (G.readonly ? 'studium' : '');
+function htmlChoiceHTML() {
+  return `<section class="lb-open lb-choose"><p class="lb-kicker">Tu guía, tal como la trajiste</p><h1>${esc(G.outline.titulo || G.title)}</h1>
+      <p>Studium la abre completa, con todo lo que hace (sus gráficas, sus animaciones, sus preguntas). ¿Cómo quieres verla? Puedes cambiarlo cuando quieras en ⋯.</p>
+      <div class="lb-modes">
+        <button type="button" class="lb-mode" data-es="modo" data-v="studium"><b>Adaptada a Studium</b><span>Con la letra, los colores y el tema claro u oscuro de Studium; su índice pasa al ☰ de arriba, la barra verde sigue tu lectura y cada tema termina con «Lo entendí».</span><em>Recomendada</em></button>
+        <button type="button" class="lb-mode" data-es="modo" data-v="tal-cual"><b>Tal cual</b><span>Exactamente como está el archivo, con su propio diseño e índice. Studium solo pone la barra de arriba, el historial y «Pedir un cambio».</span></button>
+      </div>
+      <p class="lb-mut">Ninguna de las dos le pide nada a una IA: no gasta cuota.</p></section>`;
+}
+function htmlBookHTML() {
+  if (!modoOf()) return htmlChoiceHTML();
+  return `${viewingHTML()}${noticeHTML()}${pendingHTML()}<div class="lb-htmlwrap" data-modo="${esc(modoOf())}"><iframe class="lb-htmlframe" title="${esc(G.outline.titulo || G.title)}" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms allow-modals allow-downloads allow-pointer-lock" src="${esc(GUIA)}" loading="eager"></iframe></div><div class="lb-htmlerr" hidden></div>`;
+}
+// What the frame needs to look like Studium: the reader's own colors, letters and measure, and what you understood.
+function htmlSet() {
+  const app = $('.lb-app', root());
+  const cs = app ? getComputedStyle(app) : null;
+  const v = (k) => cs?.getPropertyValue(k).trim() ?? '';
+  const ink = v('--lb-ink');
+  const got = {};
+  G.outline.temas.forEach((t, i) => { if (isGot(t.id)) got[i] = true; });
+  return {
+    modo: modoOf(), got, dark: (app?.dataset.theme || '') === 'dark' || (!app?.dataset.theme && document.documentElement.dataset.theme === 'dark') || (!!ink && parseInt(ink.replace('#', '').slice(0, 2), 16) > 160),
+    vars: { '--st-bg': v('--lb-bg'), '--st-paper': v('--lb-paper'), '--st-ink': ink, '--st-mut': v('--lb-mut'), '--st-line': v('--lb-line'), '--st-accent': v('--lb-accent'), '--st-good': v('--lb-good') || '#22b573', '--st-soft': `color-mix(in oklab, ${ink || '#000'} 6%, transparent)`, '--st-size': `${17 + sizeNow()}px`, '--st-width': widthNow() === 'columna' ? '760px' : 'min(1240px, 92vw)' },
+  };
+}
+let htmlErrors = [];
+function htmlFrame() { return $('.lb-htmlframe', root()); }
+function htmlGo(y) {
+  const f = htmlFrame(); const sc = scroller();
+  if (!f || !sc) return;
+  sc.scrollTo({ top: f.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop + y - 74, behavior: 'smooth' });
+}
+// «#lb-T2» or «#lb-T2.3» of Studium's index, as a place of the page.
+function htmlPlace(id) {
+  const m = /^lb-T(\d+)(?:\.(\d+))?$/.exec(id);
+  const t = m && G.htmlMap?.[Number(m[1]) - 1];
+  if (!t) return null;
+  return m[2] ? t.secciones[Number(m[2]) - 1]?.y ?? t.y : t.y;
+}
+function htmlWhere() {
+  const f = htmlFrame();
+  if (!f) return 0;
+  const r = f.getBoundingClientRect();
+  const line = innerHeight * 0.35;
+  const ys = (G.htmlMap ?? []).filter((t, i) => !G.outline.temas[i]?.extra).flatMap((t) => (t.secciones.length ? t.secciones.map((s) => s.y) : [t.y]));
+  if (!ys.length) return Math.max(0, Math.min(1, (line - r.top) / Math.max(1, r.height)));
+  return ys.filter((y) => r.top + y < line).length / ys.length;
+}
+addEventListener('message', (e) => {
+  const f = htmlFrame();
+  if (!f || e.source !== f.contentWindow || !e.data || typeof e.data !== 'object') return;
+  const d = e.data;
+  if (d.studiumFrame === 'guia') { htmlErrors = []; f.contentWindow.postMessage({ studiumGuia: G.html ?? '', set: htmlSet() }, '*'); return; }
+  if (typeof d.studiumGuiaH === 'number') { f.style.height = `${Math.max(200, d.studiumGuiaH)}px`; return; }
+  if (Array.isArray(d.studiumGuiaMap)) { G.htmlMap = d.studiumGuiaMap; position = where(); paintProgress(); return; }
+  if (Array.isArray(d.studiumGuiaGot)) { const t = G.outline.temas[d.studiumGuiaGot[0]]; if (t && !G.readonly) setGot(t.id, !!d.studiumGuiaGot[1]); return; }
+  if (typeof d.studiumGuiaGo === 'number') { htmlGo(d.studiumGuiaGo); return; }
+  if (d.studiumGuiaErr) {
+    // What the page itself reports as broken is shown, never hidden (his rule).
+    htmlErrors.push(String(d.studiumGuiaErr).slice(0, 300));
+    const box = $('.lb-htmlerr', root());
+    if (box) { box.hidden = false; box.innerHTML = `<details><summary>La página avisó ${htmlErrors.length === 1 ? 'un error' : `${htmlErrors.length} errores`} al abrirse</summary><ul>${htmlErrors.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></details>`; }
+  }
+});
+// Changing how it looks is a version of its own (cheap: only the outline changes), so it is undone like any other.
+async function setModo(modo) {
+  if (!['studium', 'tal-cual'].includes(modo) || G.readonly) return;
+  if (G.outline.modo === modo) return;
+  await save({ outline: { ...G.stored.outline, modo }, hitos: G.stored.hitos }, { tipo: 'adaptar', etiqueta: modo === 'studium' ? 'La guía se ve adaptada a Studium' : 'La guía se ve tal cual la trajiste' }, { exact: true });
+}
+// «Pedir un cambio» on a page: Claude Code gets the page as a file and edits only what changes (sending the whole page
+// in the request, to any AI, would spend a lot of quota for nothing).
+const htmlPrompt = (note) => `Eres el editor de una guía de estudio que es UNA página HTML completa: está en guia.html, en la carpeta de lo que Studium te mandó.
+El estudiante pide este cambio, con sus palabras (aplícalo en toda la guía donde corresponda, no solo donde lo señala):
+${String(note).slice(0, 30000)}
+
+Cómo trabajar, gastando lo mínimo:
+- Copia guia.html a salida/guia.html y EDITA esa copia solo donde cambia (no la reescribas entera ni la leas entera si no hace falta: busca las partes).
+- Mantén todo lo que funciona: sus estilos, sus scripts, sus gráficas interactivas, sus ids. Los temas son sus <h2> (dentro de <main>) y las secciones sus <h3>: Studium arma su índice con ellos.
+- No cambies, muevas ni borres los archivos del estudiante.
+- Cuando termines, escribe salida/LISTO. Responde solo «Listo».`;
+
 function repaint() { const sc = scroller(); const y = sc?.scrollTop ?? window.scrollY; paint(); if (sc) sc.scrollTop = y; else window.scrollTo(0, y); }
 function unwritten() {
   if (G.readonly) return '<section class="lb-open"><h1>Esta guía todavía no está escrita</h1></section>';
@@ -604,7 +709,7 @@ function askPanel(mode = 'change') {
     ? `<p class="lb-mut">Tu IA reescribe ${left === 1 ? 'el otro tema' : `los otros ${left} temas`} como ${i >= 0 ? `el tema ${i + 1}, «${esc(G.outline.temas[i].titulo)}»` : 'el tema que leíste'}, con estos cambios. Si al leerlo viste algo más, añádelo.</p>`
     : '<p class="lb-mut">Dile qué está mal o qué quieres distinto, con tus palabras y tan largo como haga falta. Tu IA lo aplica a <b>toda la guía</b>, no solo donde lo señalas, y aprende de tu corrección para las próximas guías.</p>'}
       <textarea name="note" rows="8" maxlength="30000" placeholder="Por ejemplo: qué sobra, qué no se entiende, qué gráfica no sirve, cómo la quieres…">${rest ? esc(rest.nota) : ''}</textarea>
-      ${rest ? '' : `<label class="lb-check"><input type="checkbox" name="first" ${firstOn() ? 'checked' : ''}> Primero rehaz un tema y muéstramelo; si me gusta, sigue con el resto</label>`}
+      ${rest ? '' : isHTML() ? '<p class="lb-mut">Tu guía es una página HTML: Claude Code, por el puente, la recibe como archivo y edita solo lo que cambia, sin que se mande entera (gasta mucho menos). El resultado es una versión nueva; la anterior queda en el historial.</p>' : `<label class="lb-check"><input type="checkbox" name="first" ${firstOn() ? 'checked' : ''}> Primero rehaz un tema y muéstramelo; si me gusta, sigue con el resto</label>`}
       ${runHTML()}
       <p class="lb-btns"><button type="submit" class="lb-btn primary">${rest ? 'Seguir con el resto' : 'Pedir el cambio'}</button><button type="button" class="lb-btn" data-es="ask-close">Cancelar</button></p>
       <div data-live></div></form></div>`;
@@ -694,7 +799,7 @@ function liveFeed(box) {
   };
 }
 let ctl = null;
-async function run(system, text, label, box, pend = null) {
+async function run(system, text, label, box, pend = null, extra = []) {
   await loadLearned();
   // The bridge is asked first: with it closed or not paired here, no clock starts (his report, 2026-11-29: «Tu IA
   // trabaja» counted over a minute with the bridge not connected).
@@ -718,7 +823,7 @@ async function run(system, text, label, box, pend = null) {
   const cont = claude() && contOn() ? sessionOf() : '';
   try {
     // The files the person brought as they are (PDFs, pictures), kept on this device when the guide was created.
-    const files = await filesOf(G.id).catch(() => []);
+    const files = [...extra, ...(await filesOf(G.id).catch(() => []))];
     const r = await ai.run({ system, text, files, task: 'solution', label, folder, cont, runId, signal: ctl.signal, maxTokens: ai.longest(ai.choice('solution')), onEvent: feed.onEvent, onProgress: feed.onProgress });
     if (r.session) await keepSession(r.session);
     if (cont) ctx?.toast?.(r.continued ? 'Siguió la misma sesión de Claude Code que escribió la guía.' : (r.note || 'Claude Code empezó una sesión nueva.'));
@@ -740,12 +845,14 @@ const prefsFor = () => ({ ...G.prefs, exam: G.title, when: G.deadline ? dateOf(G
 // The first change saved in a guide with no history yet keeps first how it was, read again from Firestore (never from
 // what the page shows, which converts older guides and may leave things out).
 async function ensureBase() {
-  if (G.head) return;
-  const now = await V.stored(G.id);
-  G.stored = now;
-  if (!now.outline && !Object.keys(now.hitos).length) return;
-  const v = await V.commit(G.id, null, now, { tipo: 'base', etiqueta: 'Como estaba la guía antes de guardar su historial' });
-  G.versions = [v, ...G.versions]; G.head = v;
+  if (G.head && !G.drift) return;
+  const tree = await V.stored(G.id);
+  const now = await V.hashTree(tree);
+  G.stored = tree; G.now = now;
+  if (!tree.outline && !Object.keys(tree.hitos).length) return;
+  // Only the pieces and the version are written: the guide already is this tree.
+  const v = await V.commit(G.id, G.head, tree, { tipo: 'base', etiqueta: G.head ? 'La guía cambió fuera del historial (otra versión de Studium o una herramienta): así estaba' : 'Como estaba la guía antes de guardar su historial' }, { now });
+  G.versions = [v, ...G.versions]; G.head = v; G.drift = false;
 }
 // The chapters that belong to the outline. Those of an older format, or of a topic the outline dropped, leave the
 // working tree once nothing waits for them; they stay in the history.
@@ -754,17 +861,24 @@ function prune(next) {
   const ids = new Set(next.outline.temas.map((t) => t.id));
   return { outline: next.outline, hitos: Object.fromEntries(Object.entries(next.hitos).filter(([k]) => ids.has(k))) };
 }
-async function save(next, meta, { ai: by = null, pendiente = null, exact = false } = {}) {
+async function save(next, meta, { ai: by = null, pendiente = null, exact = false, padre = null, fusion = '' } = {}) {
   await ensureBase();
   const tree = pendiente || exact ? next : prune(next);
-  const v = await V.commit(G.id, G.head, tree, meta, { ai: by, pendiente });
-  G.versions = [v, ...G.versions]; G.head = v; G.stored = tree; G.rest = v.pendiente ? { ...v.pendiente } : null;
+  // What leaves the guide is said, never in silence (his rule): it stays in the history.
+  const gone = Object.keys(next.hitos).filter((k) => !(k in tree.hitos));
+  const named = (G.outline?.temas ?? []).filter((t) => t.fuera || gone.includes(t.id)).map((t) => `«${t.titulo}»`);
+  const older = gone.filter((k) => !/^Td{1,3}$/.test(k)).length;
+  const left = gone.length ? `Salieron de la guía ${[named.length ? `${named.length === 1 ? 'el tema' : 'los temas'} ${named.join(', ')}, que el esquema nuevo ya no trae` : '', older ? `${named.length ? 'y ' : ''}${older === 1 ? 'el capítulo' : `los ${older} capítulos`} del formato anterior, ya reescritos en el nuevo` : ''].filter(Boolean).join(' ')}. No se borraron: están en el historial.` : '';
+  const v = await V.commit(G.id, G.head, tree, left && named.length ? { ...meta, etiqueta: `${meta.etiqueta}; salieron ${named.length} ${named.length === 1 ? 'tema' : 'temas'}` } : meta, { ai: by, pendiente, now: G.now, padre, fusion });
+  G.versions = [v, ...G.versions]; G.head = v; G.stored = tree; G.now = { esquema: v.esquema, hitos: v.hitos }; G.rest = v.pendiente ? { ...v.pendiente } : null;
   Object.assign(G, await compose(G));
+  G.notice = left;
+  if (left) ctx?.toast?.(left);
   return v;
 }
 // The topics of the outline with no chapter at all in the tree.
 const missingIn = (next) => (next.outline?.formato === 'libro' ? next.outline.temas.map((t) => t.id).filter((id) => !next.hitos[id]) : []);
-const canUndo = () => !G.readonly && !G.viewing && !!G.head?.padre && G.versions.some((v) => v.id === G.head.padre);
+const canUndo = () => !G.readonly && !G.viewing && G.head?.n > 1 && G.head?.tipo !== 'base';
 
 // What came back (the files of the bridge, or one JSON), as the next working tree. Nothing is saved here.
 function adopt(r, { onlyTopics = null } = {}) {
@@ -823,7 +937,7 @@ async function writeTopic(id, box) {
   const topic = L.cleanTopic(j, t);
   if (!topic.secciones.length) throw new Error(`Tu IA no escribió el tema ${id}.`);
   const left = (G.rest?.todo ?? []).filter((x) => x !== id);
-  await save({ outline, hitos: { ...G.stored.hitos, [id]: topic } }, { tipo: 'tema', etiqueta: `Tu IA escribió ${topicName(outline, id)}`, nota: G.rest?.nota ?? '' }, { ai: madeBy(r), pendiente: G.rest && left.length ? { ...G.rest, todo: left } : null });
+  await save({ outline, hitos: { ...G.stored.hitos, [id]: topic } }, { tipo: 'tema', etiqueta: `Tu IA escribió ${topicName(outline, id)}` }, { ai: madeBy(r), pendiente: G.rest && left.length ? { ...G.rest, todo: left } : null });
 }
 
 // The guide as the AI reads it to change it: the new format as it is; an older one with its content, to convert.
@@ -840,6 +954,7 @@ function pendingHTML() {
 async function collect(box) {
   const p = local(PENDING)[G.id];
   if (!p) return;
+  await ensureBase();
   const got = await ai.bridgeResult(p.runId);
   if (!got || (!got.text && !Object.keys(got.outputs ?? {}).length)) { box.innerHTML = '<p class="lb-warn">Todavía no hay nada guardado de ese pedido: tu IA quizá sigue trabajando (mira su ventana). Vuelve a buscar en un rato.</p>'; return null; }
   const r = { ...got, way: 'bridge:claude', provider: 'anthropic' };
@@ -852,6 +967,11 @@ async function collect(box) {
 }
 async function askChange(note, first, box) {
   await ensureBase();
+  if (isHTML()) {
+    if (!claude() || ai.bridgeOld()) throw new Error('Para cambiar una guía en HTML hace falta tu Claude Code por el puente: edita solo las partes que cambian. Con otra IA habría que mandarle la página entera en cada pedido, y eso gasta mucha cuota.');
+    const r = await run(htmlPrompt(note), material(), `Cambios en «${G.title}»`, box, { kind: 'change', note, first: false }, [{ name: 'guia.html', type: 'text/html', text: G.html }]);
+    return finishChange(r, note, false, box, {});
+  }
   // What the guide was before this change: the topics not rewritten yet are shown from it. A change asked while another
   // one still waits keeps the earlier starting point (the topics still waiting are the original ones).
   const from = { anterior: G.rest?.anterior ?? G.head?.esquema ?? '', legado: G.rest?.legado ?? G.legacy };
@@ -863,6 +983,14 @@ async function askChange(note, first, box) {
   return finishChange(r, note, first, box, from);
 }
 async function finishChange(r, note, first, box, from) {
+  if (isHTML()) {
+    const html = r.outputs?.['guia.html'] ?? (HG.looksHTML(r.text) ? r.text : '');
+    if (!html || !HG.looksHTML(html)) throw new Error('Tu IA no devolvió la página cambiada (salida/guia.html). No se cambió nada.');
+    const map = HG.mapOf(html, G.outline.archivo);
+    await save({ outline: { ...map, modo: G.outline.modo, archivo: G.outline.archivo }, hitos: { ...G.stored.hitos, [HG.HTML_ID]: { html } } }, { tipo: 'cambio', etiqueta: 'Tu IA cambió la página de tu guía', nota: note }, { ai: madeBy(r), exact: true });
+    keepLocal(PENDING, G.id, null);
+    return { written: [HG.HTML_ID], learned: 0 };
+  }
   const firstId = first ? (from.legado ? 'T1' : G.stored.outline?.temas?.[0]?.id) : null;
   const { next, written, lessons } = adopt(r, { onlyTopics: first ? [firstId, 'T1'].filter(Boolean) : null });
   if (!written.length) throw new Error('Tu IA no devolvió ninguna parte cambiada. Prueba a decirlo con otras palabras.');
@@ -886,7 +1014,7 @@ async function finishChange(r, note, first, box, from) {
 }
 async function askRest(box) {
   const rest = (G.rest?.todo ?? []).filter((id) => G.stored.outline?.temas?.some((t) => t.id === id));
-  if (!rest.length) { await save(G.stored, { tipo: 'resto', etiqueta: 'El cambio quedó terminado', nota: G.rest?.nota ?? '' }); return []; }
+  if (!rest.length) { await save(G.stored, { tipo: 'resto', etiqueta: 'El cambio quedó terminado' }); return []; }
   const model = G.rest.modelo;
   const outline = G.stored.outline;
   // A guide being converted from the older format: the AI gets the older chapters too, to keep their content.
@@ -901,40 +1029,79 @@ async function finishRest(r, rest, box) {
   const { next, written } = adopt(r, { onlyTopics: rest });
   const left = rest.filter((id) => !written.includes(id) && next.outline.temas.some((t) => t.id === id));
   const was = G.rest ?? { nota: '', modelo: '', anterior: '', legado: false };
-  await save(next, { tipo: 'resto', etiqueta: `Tu IA siguió con el resto: ${written.filter((x) => x !== 'esquema').length} ${written.filter((x) => x !== 'esquema').length === 1 ? 'tema' : 'temas'}`, nota: was.nota }, { ai: madeBy(r), pendiente: left.length ? { ...was, todo: left } : null });
+  await save(next, { tipo: 'resto', etiqueta: `Tu IA siguió con el resto: ${written.filter((x) => x !== 'esquema').length} ${written.filter((x) => x !== 'esquema').length === 1 ? 'tema' : 'temas'}` }, { ai: madeBy(r), pendiente: left.length ? { ...was, todo: left } : null });
   for (const id of left) { if (stopped) break; await writeTopic(id, box); written.push(id); }
   keepLocal(PENDING, G.id, null);
   return written;
 }
 // Going back to a version is a new version with its content (nothing is erased: the one you leave stays in the history).
+// Going back to a version: the guide becomes that version again, as a new version that grows from it, so what you ask
+// next is a new branch of the tree; the versions you leave stay as their own branch, to see or to bring topics from.
 async function restore(v, etiqueta) {
   const t = await V.tree(G.id, v);
-  await save(t, { tipo: 'volver', etiqueta: etiqueta ?? `Volviste a la versión ${v.n}: ${v.etiqueta}` }, { pendiente: v.pendiente ?? null, exact: true });
+  await save(t, { tipo: 'volver', etiqueta: etiqueta ?? `Volviste a la versión ${v.n}` }, { pendiente: v.pendiente ?? null, exact: true, padre: v.id });
 }
+const previous = () => G.versions.find((x) => x.n === (G.head?.n ?? 0) - 1) ?? null;
 async function undoChange() {
-  const v = G.versions.find((x) => x.id === G.head?.padre);
-  if (v) await restore(v, `Deshiciste «${G.head.etiqueta}»`);
+  const v = previous();
+  if (v) await restore(v, `Deshiciste «${G.head.etiqueta.slice(0, 120)}»`);
 }
 
 /* ---------- the history ---------- */
 const when = (d) => (d ? d.toLocaleString('es', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'ahora');
 const aiName = (a) => (a ? [{ anthropic: 'Claude', openai: 'ChatGPT', gemini: 'Gemini' }[a.provider] ?? 'otra IA', a.model].filter(Boolean).join(' · ') : '');
+// The history as a tree (his words, 2026-11-29: «visitar las ramas bifurcadas con nuevos cambios con este árbol
+// visual»): one row per version, newest on top; a line joins each version to the one it grew from. Going back to an
+// older version and changing it opens a new branch beside the old one; a topic brought from another branch draws a
+// dashed line from there.
+const ROW = 62;
+const LANE = 22;
+function lanesOf(list) {
+  const lanes = [];
+  const pos = new Map();
+  for (const v of list) {
+    let l = lanes.indexOf(v.id);
+    if (l < 0) { l = lanes.indexOf(null); if (l < 0) l = lanes.length; }
+    for (let k = 0; k < lanes.length; k += 1) if (k !== l && lanes[k] === v.id) lanes[k] = null;
+    pos.set(v.id, l);
+    lanes[l] = v.padre || null;
+  }
+  return { pos, width: Math.max(1, ...[...pos.values()].map((x) => x + 1)) };
+}
+function treeSVG(list) {
+  const { pos, width } = lanesOf(list);
+  const row = new Map(list.map((v, i) => [v.id, i]));
+  const X = (id) => 14 + pos.get(id) * LANE;
+  const Y = (id) => row.get(id) * ROW + 24;
+  const color = (l) => ['var(--lb-good)', 'var(--lb-accent)', '#d99a1f', '#b05be0', '#e0566b', '#2bb3b3'][l % 6];
+  let paths = '';
+  for (const v of list) {
+    for (const [p, dash] of [[v.padre, false], [v.fusion, true]]) {
+      if (!p || !row.has(p)) continue;
+      const x1 = X(v.id); const y1 = Y(v.id); const x2 = X(p); const y2 = Y(p);
+      const d = x1 === x2 ? `M${x1} ${y1}V${y2}` : `M${x1} ${y1}V${y2 - ROW / 2}C${x1} ${y2 - ROW / 4} ${x2} ${y2 - ROW / 4} ${x2} ${y2}`;
+      paths += `<path d="${d}" fill="none" stroke="${color(pos.get(v.id))}" stroke-width="2.5" ${dash ? 'stroke-dasharray="5 4" opacity=".8"' : ''}/>`;
+    }
+  }
+  const dots = list.map((v) => `<circle cx="${X(v.id)}" cy="${Y(v.id)}" r="${v.id === G.head?.id ? 7.5 : 6}" fill="${v.id === G.head?.id ? color(pos.get(v.id)) : 'var(--lb-paper)'}" stroke="${color(pos.get(v.id))}" stroke-width="2.5"/>`).join('');
+  return `<svg class="lb-tree" width="${width * LANE + 10}" height="${list.length * ROW}" aria-hidden="true">${paths}${dots}</svg>`;
+}
 function historyHTML() {
   const list = G.versions ?? [];
+  const mine = !(G.viewing ? G.live?.readonly : G.readonly);
   return `<div class="lb-histpanel" hidden><div class="lb-hist">
       <h3>Historial de la guía <button type="button" class="lb-icon lb-min" data-es="hist-close" aria-label="Cerrar" title="Cerrar (Esc)">×</button></h3>
-      <p class="lb-mut">Cada cambio queda guardado como una versión. Puedes ver cualquiera y volver a ella: volver no borra nada, crea una versión nueva con ese contenido.</p>
-      ${list.length ? `<ol class="lb-vers">${list.map((v) => `<li class="${v.id === G.head?.id ? 'now' : ''} ${G.viewing?.id === v.id ? 'seen' : ''}">
-        <p class="lb-v-h"><span class="lb-v-n">${v.n}</span><b>${esc(v.etiqueta || 'Cambio')}</b>${v.id === G.head?.id ? ' <span class="lb-tag ok">la actual</span>' : ''}</p>
-        <p class="lb-mut">${esc(when(v.at))}${v.ai ? ` · ${esc(aiName(v.ai))}` : ''}${v.pendiente?.todo?.length ? ` · ${v.pendiente.todo.length} ${v.pendiente.todo.length === 1 ? 'tema esperaba' : 'temas esperaban'} «Seguir con el resto»` : ''}</p>
-        ${v.nota ? `<details><summary>Lo que pediste</summary><blockquote>${esc(v.nota)}</blockquote></details>` : ''}
-        <p class="lb-btns"><button type="button" class="lb-btn" data-es="hist-see" data-v="${esc(v.id)}">Ver</button>${v.id !== G.head?.id && !(G.viewing ? G.live?.readonly : G.readonly) ? `<button type="button" class="lb-btn" data-es="hist-back" data-v="${esc(v.id)}">Volver a esta versión</button>` : ''}</p></li>`).join('')}</ol>`
+      <p class="lb-mut">Cada cambio es una versión. Toca una para verla tal como era. Si vuelves a una anterior y pides cambios, nace una rama nueva y la otra queda a su lado; desde cualquier versión puedes traer a la actual los temas que te gusten.</p>
+      ${list.length ? `<div class="lb-treebox" style="--row:${ROW}px">${treeSVG(list)}<ol class="lb-vers">${list.map((v) => `<li class="${v.id === G.head?.id ? 'now' : ''} ${G.viewing?.id === v.id ? 'seen' : ''}" title="${esc(v.nota ? `Lo que pediste: ${v.nota.slice(0, 600)}` : v.etiqueta)}">
+        <button type="button" class="lb-v-main" data-es="hist-see" data-v="${esc(v.id)}"><span class="lb-v-h"><span class="lb-v-n">${v.n}</span>${esc(v.etiqueta || 'Cambio')}</span>
+        <span class="lb-mut lb-v-m">${v.id === G.head?.id ? '<b class="lb-v-now">la actual</b> · ' : ''}${esc(when(v.at))}${v.ai ? ` · ${esc(aiName(v.ai))}` : ''}${v.fusion ? ` · trajo de la ${Number(v.fusion)}` : ''}${v.pendiente?.todo?.length ? ` · ${v.pendiente.todo.length} por reescribir` : ''}</span></button>
+        ${v.id !== G.head?.id && mine ? `<button type="button" class="lb-link lb-v-back" data-es="hist-back" data-v="${esc(v.id)}">Volver aquí</button>` : ''}</li>`).join('')}</ol></div>`
     : '<p>Esta guía todavía no tiene versiones guardadas: la primera se guarda con el próximo cambio, junto con cómo estaba antes.</p>'}
       <div data-live></div></div></div>`;
 }
 // Looking at an older version: the guide is drawn as it was, read only, with a band that says so.
 async function viewVersion(v) {
-  if (!G.viewing) G.live = { outline: G.outline, topics: G.topics, legacy: G.legacy, raw: G.raw, chapters: G.chapters, readonly: G.readonly, rest: G.rest };
+  if (!G.viewing) G.live = { outline: G.outline, topics: G.topics, legacy: G.legacy, raw: G.raw, chapters: G.chapters, html: G.html, readonly: G.readonly, rest: G.rest };
   const t = await V.tree(G.id, v);
   Object.assign(G, await compose({ ...G, stored: t, rest: v.pendiente ? { ...v.pendiente } : null }), { viewing: v, readonly: true, rest: null });
 }
@@ -942,10 +1109,29 @@ function leaveVersion() {
   if (!G.viewing) return;
   Object.assign(G, G.live, { viewing: null, live: null });
 }
+// Bringing a topic from the version being looked at into the latest one (a merge of what you liked).
+const canBring = () => !!G.viewing && !G.live?.readonly && G.viewing.id !== G.head?.id && G.stored?.outline?.formato === 'libro';
+async function bringTopic(id) {
+  const v = G.viewing;
+  const def = G.outline.temas.find((t) => t.id === id);
+  const topic = G.topics[id];
+  if (!v || !def || !topic) return;
+  const { anterior: _a, fuera: _f, ...d } = def;
+  leaveVersion();
+  const outline = G.stored.outline;
+  const temas = outline.temas.some((t) => t.id === id) ? outline.temas.map((t) => (t.id === id ? d : t)) : [...outline.temas, d];
+  const left = (G.rest?.todo ?? []).filter((x) => x !== id);
+  await save({ outline: { ...outline, temas }, hitos: { ...G.stored.hitos, [id]: topic } }, { tipo: 'fusion', etiqueta: `Trajiste «${d.titulo}» de la versión ${v.n}` }, { fusion: v.id, pendiente: G.rest && left.length ? { ...G.rest, todo: left } : null });
+  return d.titulo;
+}
+function noticeHTML() {
+  return G.notice && !G.viewing ? `<p class="lb-rest-note lb-left">${esc(G.notice)} <button type="button" class="lb-link" data-es="hist-open">Ver el historial</button></p>` : '';
+}
 function viewingHTML() {
   const v = G.viewing;
   if (!v) return '';
-  return `<div class="lb-viewing" role="status"><p><b>Estás viendo la versión ${v.n}</b> (${esc(when(v.at))}): ${esc(v.etiqueta)}. Así era la guía entonces; la actual no cambia mientras la miras.</p>
+  return `<div class="lb-viewing" role="status"><p><b>Estás viendo la versión ${v.n}</b> (${esc(when(v.at))}): ${esc(v.etiqueta)}. Así era la guía entonces; la actual no cambia mientras la miras.${canBring() ? ' Si te gusta un tema de aquí, «Traer este tema» lo lleva a la versión actual sin tocar lo demás.' : ''}</p>
+    ${v.nota ? `<details><summary>Lo que pediste en esa versión</summary><blockquote>${esc(v.nota)}</blockquote></details>` : ''}
     <p class="lb-btns">${v.id !== G.head?.id && !G.live?.readonly ? '<button type="button" class="lb-btn primary" data-es="hist-back" data-v="' + esc(v.id) + '">Volver a esta versión</button>' : ''}<button type="button" class="lb-btn" data-es="hist-leave">Volver a la actual</button><button type="button" class="lb-btn" data-es="hist-open">Historial</button></p><div data-live></div></div>`;
 }
 
@@ -959,8 +1145,8 @@ async function setVisibility(vis) {
   } else {
     if (!G.outline || G.legacy) throw new Error(G.legacy ? 'Primero pide a tu IA que la pase al formato nuevo («Pedir un cambio»).' : 'Primero tu IA tiene que escribir la guía.');
     const name = String(auth.currentUser?.displayName || (auth.currentUser?.email ?? '').split('@')[0] || 'Yo').slice(0, 40);
-    batch.set(pRef(), { title: String(G.title).slice(0, 160), course: String(G.course).slice(0, 120), kind: 'estudio', visibility: vis, owner: uid(), ownerName: name, outline: await pack({ ...G.outline, razonamiento: undefined }), template: 'libro', deadline: String(G.deadline).slice(0, 40), encoding: 'gzip', updated: serverTimestamp() });
-    for (const [id, t] of Object.entries(G.topics)) batch.set(pRef('hitos', id), { data: await pack(t), encoding: 'gzip', updated: serverTimestamp() });
+    batch.set(pRef(), { title: String(G.title).slice(0, 160), course: String(G.course).slice(0, 120), kind: 'estudio', visibility: vis, owner: uid(), ownerName: name, outline: await pack({ ...G.outline, razonamiento: undefined }), template: isHTML() ? 'html' : 'libro', deadline: String(G.deadline).slice(0, 40), encoding: 'gzip', updated: serverTimestamp() });
+    for (const [id, t] of Object.entries(isHTML() ? { [HG.HTML_ID]: { html: G.html } } : G.topics)) batch.set(pRef('hitos', id), { data: await pack(t), encoding: 'gzip', updated: serverTimestamp() });
   }
   await batch.commit();
   G.prefs = { ...G.prefs, visibility: vis };
@@ -988,7 +1174,8 @@ function wire(r) {
     if (!b) return;
     const kind = b.dataset.es;
     const q = b.closest('[data-q]');
-    if (kind === 'go') { ev.preventDefault(); const id = b.getAttribute('href').slice(1); $('.lb-side', r).hidden = true; document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+    if (kind === 'go') { ev.preventDefault(); const id = b.getAttribute('href').slice(1); $('.lb-side', r).hidden = true; const y = isHTML() ? htmlPlace(id) : null; if (y != null) htmlGo(y); else document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+    if (kind === 'modo') { await busy(b, async () => { await setModo(b.dataset.v); repaint(); }); return; }
     if (kind === 'side') { const s = $('.lb-side', r); s.hidden = !s.hidden; return; }
     if (kind === 'theme') { try { localStorage.setItem(THEME, b.dataset.v); } catch { /* this time */ } repaint(); return; }
     if (kind === 'width') { try { localStorage.setItem(WIDTH, b.dataset.v); } catch { /* this time */ } repaint(); return; }
@@ -1038,12 +1225,16 @@ function wire(r) {
       await busy(b, async () => { const v = G.versions.find((x) => x.id === b.dataset.v); if (!v) return; if (v.id === G.head?.id) leaveVersion(); else await viewVersion(v); repaint(); (scroller() ?? window).scrollTo?.({ top: 0 }); });
       return;
     }
+    if (kind === 'bring') {
+      await busy(b, async () => { const name = await bringTopic(b.dataset.t); repaint(); document.getElementById(`lb-${b.dataset.t}`)?.scrollIntoView({ block: 'start' }); if (name) ctx?.toast?.(`«${name}» está ahora en la versión actual. Lo demás no cambió.`); });
+      return;
+    }
     if (kind === 'hist-leave') { leaveVersion(); repaint(); return; }
     if (kind === 'hist-back') {
       await busy(b, async () => {
         const v = G.versions.find((x) => x.id === b.dataset.v); if (!v) return;
         leaveVersion(); await restore(v); repaint(); (scroller() ?? window).scrollTo?.({ top: 0 });
-        ctx?.toast?.(`Volviste a la versión ${v.n}. La que tenías sigue en el historial.`);
+        ctx?.toast?.(`Volviste a la versión ${v.n}. Lo que pidas ahora es una rama nueva; la que tenías sigue en el historial.`);
       });
       return;
     }
@@ -1091,7 +1282,7 @@ function wire(r) {
       return;
     }
     // A converted older guide may become several topics: the first one alone is offered even if it had one.
-    const first = form.querySelector('[name=first]').checked && (G.legacy || (G.outline?.temas.length ?? 0) > 1);
+    const first = !!form.querySelector('[name=first]')?.checked && (G.legacy || (G.outline?.temas.length ?? 0) > 1);
     stopped = false;
     await busy(form.querySelector('[type=submit]'), async () => {
       const { written: w, learned } = await askChange(note, first, form.querySelector('[data-live]'));

@@ -19,7 +19,7 @@ import { db, auth, gzip, gunzip } from './data.js';
 const uid = () => auth.currentUser?.uid ?? '';
 const ref = (tid, ...rest) => doc(db, 'trabajos', tid, ...rest);
 export const vidOf = (n) => String(n).padStart(6, '0');
-const KINDS = ['base', 'escribir', 'cambio', 'tema', 'resto', 'volver'];
+const KINDS = ['base', 'escribir', 'cambio', 'tema', 'resto', 'volver', 'fusion', 'subida', 'adaptar'];
 
 // The same object always gives the same text, so the same hash: keys in a fixed order.
 function canon(v) {
@@ -82,9 +82,17 @@ async function put(tid, value, known) {
   return sha;
 }
 
-// One commit. `head` is the version the page has as the latest (null when the guide has none yet); `tree` the whole new
-// working tree; `meta` what the person sees in the history. Returns the new version.
-export async function commit(tid, head, next, meta, { ai = null, pendiente = null } = {}) {
+// The hashes of a tree: what a version records, and what is compared to know what changed.
+export async function hashTree(t) {
+  const hitos = {};
+  for (const [id, h] of Object.entries(t?.hitos ?? {})) hitos[id] = await hashOf(textOf(h));
+  return { esquema: t?.outline ? await hashOf(textOf(t.outline)) : '', hitos };
+}
+// One commit. `head` is the latest version (null when the guide has none yet), which numbers the new one; `now` the
+// hashes of what Firestore holds now (only what differs from it is written); `next` the whole new working tree; `meta`
+// what the person sees in the history. `padre` is the version this one grows from: the latest one, or an older one when
+// the person went back to it (a new branch of the tree); `fusion` the version a topic was brought from. Returns the version.
+export async function commit(tid, head, next, meta, { ai = null, pendiente = null, now = null, padre = null, fusion = '' } = {}) {
   const known = new Set();
   for (const sha of [head?.esquema, ...Object.values(head?.hitos ?? {})]) if (sha) known.add(sha);
   const esquema = next.outline ? await put(tid, next.outline, known) : '';
@@ -97,20 +105,20 @@ export async function commit(tid, head, next, meta, { ai = null, pendiente = nul
   } : null;
   const n = (head?.n ?? 0) + 1;
   const v = {
-    n, padre: head?.id ?? '', esquema, hitos, etiqueta: String(meta.etiqueta ?? '').slice(0, 200), nota: String(meta.nota ?? '').slice(0, 30000),
+    n, padre: padre ?? head?.id ?? '', ...(fusion ? { fusion } : {}), esquema, hitos, etiqueta: String(meta.etiqueta ?? '').slice(0, 200), nota: String(meta.nota ?? '').slice(0, 30000),
     tipo: KINDS.includes(meta.tipo) ? meta.tipo : 'cambio', by: uid(), ...(ai ? { ai } : {}), ...(p ? { pendiente: p } : {}),
   };
   const b = writeBatch(db);
   b.set(ref(tid, 'versiones', vidOf(n)), { ...v, at: serverTimestamp() });
-  const was = head?.hitos ?? null;
+  const was = now?.hitos ?? head?.hitos ?? null;
   // The chapters: written when new or changed; removed from the tree when they left it (they stay in the history).
   for (const [id, sha] of Object.entries(hitos)) {
     if (was && was[id] === sha) continue;
     b.set(ref(tid, 'hitos', id), { data: Bytes.fromUint8Array(await gzip(textOf(next.hitos[id]))), encoding: 'gzip', by: uid(), ...(ai ? { ai } : {}), updated: serverTimestamp() });
   }
-  const gone = was ? Object.keys(was).filter((id) => !(id in hitos)) : (meta.present ?? []).filter((id) => !(id in hitos));
+  const gone = was ? Object.keys(was).filter((id) => !(id in hitos)) : [];
   for (const id of gone) b.delete(ref(tid, 'hitos', id));
-  if (!head || head.esquema !== esquema) b.set(ref(tid), { ...(next.outline ? { outline: Bytes.fromUint8Array(await gzip(textOf(next.outline))) } : { outline: deleteField() }), updated: serverTimestamp() }, { merge: true });
+  if ((now ? now.esquema : head?.esquema) !== esquema) b.set(ref(tid), { ...(next.outline ? { outline: Bytes.fromUint8Array(await gzip(textOf(next.outline))) } : { outline: deleteField() }), updated: serverTimestamp() }, { merge: true });
   try { await b.commit(); } catch (e) {
     if (/permission|PERMISSION_DENIED/i.test(String(e?.code ?? e?.message))) {
       const latest = (await history(tid).catch(() => []))[0];

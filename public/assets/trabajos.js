@@ -21,6 +21,8 @@ import { LETTERS, outlinePrompt as tjOutline, milestonePrompt as tjMilestone, wh
 // asked, and the last one shows the exact instructions that engine sends.
 import * as EL from './estudio-libro.js';
 import { writeWhenOpened } from './estudio.js';
+import * as V from './versiones.js';
+import * as HG from './guia-html.js';
 import { loadLearned, lessonsOf, proposeLessons } from './aprendizajes.js';
 import { escenaHTML, escenaShow, cleanEscena } from './escena.js';
 import { prefs } from './prefs.js';
@@ -1518,6 +1520,29 @@ function repoOf(p) {
 }
 // The statement as the database keeps it (at most 600 KB compressed, firestore.rules): a statement too long is cut,
 // and says so, instead of failing with «Missing or insufficient permissions».
+// A study guide brought as one HTML page (his words, 2026-11-29: «yo podría subir eso tal cual y funcionaría»): the
+// page is kept whole as the guide (guia-html.js), with its first version in the history; nothing is asked of an AI.
+async function createHtmlGuide(file) {
+  const html = await file.text();
+  if (!HG.looksHTML(html)) throw new Error(`«${file.name}» no parece una página HTML.`);
+  const outline = HG.mapOf(html, file.name);
+  const ref = doc(collection(db, 'trabajos'));
+  const code = newCode();
+  const batch = writeBatch(db);
+  batch.set(ref, {
+    title: outline.titulo, course: '', group: '', deadline: '', prefs: { ...STUDY_DEFAULT, template: 'html' }, parts: 1, owner: uid(), code,
+    statement: await fitStatement(`(La guía de estudio la trajo el estudiante como una página HTML: «${file.name}».)`), encoding: 'gzip', created: serverTimestamp(), updated: serverTimestamp(),
+  });
+  batch.set(doc(db, 'trabajos', ref.id, 'miembros', uid()), { name: await myName(), code, joined: serverTimestamp() });
+  await batch.commit();
+  await keepIds([...(await myIds()), ref.id]);
+  try {
+    await V.commit(ref.id, null, { outline, hitos: { [HG.HTML_ID]: { html } } }, { tipo: 'subida', etiqueta: `Subiste tu guía «${file.name}»`.slice(0, 200) });
+  } catch (e) {
+    throw new Error(/permission|denied/i.test(String(e?.code ?? e?.message)) ? 'La página es demasiado grande para guardarla (más de unos 900 KB comprimida). Si trae imágenes incrustadas, súbelas aparte.' : e.message);
+  }
+  return ref.id;
+}
 async function fitStatement(text) {
   let t = String(text);
   let packed = await pack(t);
@@ -2595,6 +2620,11 @@ function wire(root) {
   root.addEventListener('change', async (ev) => {
     const el = ev.target;
     const kind = el.dataset?.tj;
+    if (el.matches?.('[data-tj-html]') && el.files?.[0]) {
+      const file = el.files[0]; el.value = '';
+      try { ctx.toast(`Subiendo «${file.name}»…`); const id = await createHtmlGuide(file); location.hash = `#/estudio/${id}`; } catch (e) { ctx.toast(e?.message || ctx.explain(e)); }
+      return;
+    }
     if (kind === 'u' || kind === 'd') {
       try { await toggle(kind, el.dataset.key, el.checked); repaint(); } catch (e) { el.checked = !el.checked; ctx.toast(ctx.explain(e)); }
     } else if (kind === 'mine') { onlyMine = el.checked; repaint(); }
@@ -3085,7 +3115,7 @@ async function renderStudyList() {
         <div class="tj-card-extra" data-extra></div></div>`;
   };
   const pastFrom = items.findIndex((x) => rank(x) === 2);
-  root.innerHTML = `<div class="page-head"><h1>Estudiar</h1><button type="button" class="button primary" data-tj="study-new">Empezar una guía nueva</button></div>
+  root.innerHTML = `<div class="page-head"><h1>Estudiar</h1><span class="es-heads"><label class="button" title="Una guía tuya en una sola página HTML: se abre completa en Studium, sin gastar IA"><input type="file" accept=".html,.htm,text/html" data-tj-html hidden>Subir mi guía en HTML</label><button type="button" class="button primary" data-tj="study-new">Empezar una guía nueva</button></span></div>
     <p class="lede-small tj-lede">Prepara una evaluación con una guía de estudio: tu IA lee tu material y la escribe tema por tema, con ejemplos y preguntas como las del examen.</p>
     <h2 class="tj-sub">Tus guías</h2>
     ${items.length ? `<div class="es-list">${items.map((x, i) => `${i === pastFrom && i > 0 ? '<h3 class="es-past-head">Evaluaciones que ya pasaron</h3>' : ''}${card(x)}`).join('')}</div>`

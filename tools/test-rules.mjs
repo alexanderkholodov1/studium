@@ -701,7 +701,12 @@ try {
       expect('a version of an unknown kind is refused', await commit(s.token, [ver(2, { tipo: 'borrar' })]), 403);
       expect('a classmate cannot add a version', await commit(c.token, [stamped(`trabajos/${tid}/versiones/000002`, { n: 2, padre: '000001', esquema: h1, hitos: {}, etiqueta: 'x', nota: '', tipo: 'cambio', by: c.uid }, ['at'], true)]), 403);
       expect('owner saves version 2 with what waits for «Seguir con el resto»', await commit(s.token, [ver(2, { pendiente: { nota: 'Más corta.', modelo: 'T1', todo: ['T2', 'T3'], anterior: h1, legado: true } })]), 200);
-      expect('a wait with an unknown field is refused', await commit(s.token, [ver(3, { pendiente: { nota: '', modelo: 'T1', todo: [], borrar: true } })]), 403);
+      expect('owner saves a version that brings a topic from another branch', await commit(s.token, [ver(3, { tipo: 'fusion', fusion: '000001' })]), 200);
+      expect('a merge naming something that is not a version is refused', await commit(s.token, [ver(4, { tipo: 'fusion', fusion: 'otra' })]), 403);
+      // A real guide: one version with twenty chapters changed, in one write.
+      const many = Array.from({ length: 20 }, (_, i) => put(`trabajos/${tid}/hitos/T${i + 1}`, { data: gz(`{"id":"T${i + 1}"}`), encoding: 'gzip', by: s.uid }));
+      expect('a version with twenty chapters changed goes in one write', await commit(s.token, [ver(4, { hitos: Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`T${i + 1}`, h1])) }), ...many]), 200);
+      expect('a wait with an unknown field is refused', await commit(s.token, [ver(5, { pendiente: { nota: '', modelo: 'T1', todo: [], borrar: true } })]), 403);
       expect('a member of the guide reads its history', await status(c.token, 'GET', at('/versiones/000002')), 200);
       expect('…and its pieces', await status(c.token, 'GET', at(`/objetos/${h1}`)), 200);
       expect('otherDomain cannot read the history', await status(accounts.otherDomain.token, 'GET', at('/versiones/000001')), 403);

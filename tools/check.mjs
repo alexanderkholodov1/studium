@@ -29,9 +29,10 @@ for (const file of files) {
   // The mallas and the minors are the university's public data, read by tools/malla.mjs and tools/minors.mjs;
   // nothing else ships beside the app.
   const malla = /^data\/mallas\/[0-9A-Z]+\.json$|^data\/mallas\/index\.json$|^data\/minors\/index\.json$|^data\/models\.json$|^data\/changelog\.json$/.test(name);
-  // frame.html is the empty frame a guide is drawn in (viewer.js), never a guide; figura.html, the empty frame of one
+  // frame.html is the empty frame a guide is drawn in (viewer.js), never a guide; guia.html, the empty frame of a study
+  // guide brought as one HTML page (estudio.js); figura.html, the empty frame of one
   // figure of a study guide (estudio.js).
-  if (name !== 'index.html' && name !== 'frame.html' && name !== 'figura.html' && !name.startsWith('assets/') && !malla) errors.push(`${file}: only index.html, assets/ and data/mallas/ ship; guides go to the database`);
+  if (name !== 'index.html' && name !== 'frame.html' && name !== 'figura.html' && name !== 'guia.html' && !name.startsWith('assets/') && !malla) errors.push(`${file}: only index.html, assets/ and data/mallas/ ship; guides go to the database`);
   if (name.startsWith('assets/') && name.endsWith('.html')) errors.push(`${file}: no HTML pages in assets/; guides go to the database`);
 }
 

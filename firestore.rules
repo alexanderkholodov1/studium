@@ -502,13 +502,14 @@ service cloud.firestore {
     }
     function hashOrNone(s) { return s is string && (s == '' || s.matches('[0-9a-f]{64}')); }
     function guideVersion(d) {
-      return d.keys().hasOnly(['n', 'padre', 'esquema', 'hitos', 'etiqueta', 'nota', 'tipo', 'by', 'ai', 'pendiente', 'at'])
+      return d.keys().hasOnly(['n', 'padre', 'fusion', 'esquema', 'hitos', 'etiqueta', 'nota', 'tipo', 'by', 'ai', 'pendiente', 'at'])
         && d.keys().hasAll(['n', 'padre', 'esquema', 'hitos', 'etiqueta', 'nota', 'tipo', 'by', 'at'])
         && d.n is int && d.n >= 1 && d.n <= 999999
         && d.padre is string && (d.padre == '' || d.padre.matches('[0-9]{6}'))
+        && (!('fusion' in d) || (d.fusion is string && d.fusion.matches('[0-9]{6}')))
         && hashOrNone(d.esquema) && d.hitos is map && d.hitos.size() <= 300
         && d.etiqueta is string && d.etiqueta.size() <= 200 && d.nota is string && d.nota.size() <= 30000
-        && d.tipo in ['base', 'escribir', 'cambio', 'tema', 'resto', 'volver']
+        && d.tipo in ['base', 'escribir', 'cambio', 'tema', 'resto', 'volver', 'fusion', 'subida', 'adaptar']
         && d.by == request.auth.uid && (!('ai' in d) || made(d.ai)) && d.at == request.time
         && (!('pendiente' in d) || (d.pendiente is map
           && d.pendiente.keys().hasOnly(['nota', 'modelo', 'todo', 'propuesta', 'anterior', 'legado'])
