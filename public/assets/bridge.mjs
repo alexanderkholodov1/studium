@@ -13,8 +13,9 @@ import { chmodSync, closeSync, openSync, readSync, existsSync, mkdirSync, mkdtem
 import { homedir, platform, tmpdir } from 'node:os';
 import path from 'node:path';
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { inflateRawSync } from 'node:zlib';
 
-const VERSION = '1.13.1';
+const VERSION = '1.13.2';
 const NAME = 'studium-bridge';
 const DEFAULT_PORT = 41730;
 const MAX_BODY = 64 * 1024 * 1024;
@@ -448,7 +449,80 @@ function writeRun(dir, body) {
   writeFileSync(path.join(dir, 'INSTRUCCIONES.md'), `${String(body.system ?? '')}\n\n---\n\n${String(body.text ?? '')}\n`, 'utf8');
   return names;
 }
-const placePrompt = (names, place) => `Trabajas en la carpeta de este trabajo, la carpeta actual; puedes ${MODES[place.mode].label}, solo dentro de ella. Sigue las instrucciones de ${place.rel}/INSTRUCCIONES.md.${names.length ? ` Lo que Studium te mandó está en ${place.rel}: ${names.join(', ')}. Léelo todo.` : ''} No toques la carpeta .studium. No cambies, muevas ni borres los archivos que ya estaban en la carpeta, salvo que las instrucciones o la persona lo pidan expresamente. Responde solo con el resultado final que piden las instrucciones, sin comentarios antes ni después.`;
+/* ---------- Office documents as text ---------- */
+// Claude Code cannot open Word, PowerPoint or Excel files (his Examen 3 guide left a .docx out: «No se pudo abrir»). In
+// a lent folder, before each request, the bridge copies their text to the run's «texto» folder and tells the AI where.
+// A .docx/.pptx/.xlsx is a zip of XML: read with Node alone (zlib), nothing installed.
+function unzip(buf) {
+  const files = new Map();
+  let eocd = -1;
+  for (let i = buf.length - 22; i >= Math.max(0, buf.length - 66000); i -= 1) if (buf.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
+  if (eocd < 0) return files;
+  const count = buf.readUInt16LE(eocd + 10);
+  let p = buf.readUInt32LE(eocd + 16);
+  for (let k = 0; k < count && p + 46 <= buf.length && buf.readUInt32LE(p) === 0x02014b50; k += 1) {
+    const method = buf.readUInt16LE(p + 10);
+    const size = buf.readUInt32LE(p + 20);
+    const nameLen = buf.readUInt16LE(p + 28);
+    const extraLen = buf.readUInt16LE(p + 30);
+    const commentLen = buf.readUInt16LE(p + 32);
+    const local = buf.readUInt32LE(p + 42);
+    const name = buf.toString('utf8', p + 46, p + 46 + nameLen);
+    p += 46 + nameLen + extraLen + commentLen;
+    if (!/\.xml$/i.test(name) || local + 30 > buf.length) continue;
+    const start = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28);
+    const data = buf.subarray(start, start + size);
+    try { files.set(name, method === 8 ? inflateRawSync(data) : data); } catch { /* a damaged part */ }
+  }
+  return files;
+}
+const xmlText = (s) => s.replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
+function officeText(file) {
+  const z = unzip(readFileSync(file));
+  const ext = path.extname(file).toLowerCase();
+  if (ext === '.docx') {
+    const xml = String(z.get('word/document.xml') ?? '');
+    return xmlText(xml.replace(/<w:tab\/>/g, '\t').replace(/<w:br\/>/g, '\n').replace(/<\/w:p>/g, '\n')).replace(/\n{3,}/g, '\n\n').trim();
+  }
+  if (ext === '.pptx') {
+    const slides = [...z.keys()].filter((n) => /^ppt\/slides\/slide\d+\.xml$/.test(n)).sort((a, b) => Number(a.match(/\d+/)[0]) - Number(b.match(/\d+/)[0]));
+    return slides.map((n, i) => `## Diapositiva ${i + 1}\n${xmlText(String(z.get(n)).replace(/<\/a:p>/g, '\n')).trim()}`).join('\n\n');
+  }
+  if (ext === '.xlsx') {
+    const shared = [...String(z.get('xl/sharedStrings.xml') ?? '').matchAll(/<si>([\s\S]*?)<\/si>/g)].map((m) => xmlText(m[1]));
+    const sheets = [...z.keys()].filter((n) => /^xl\/worksheets\/sheet\d+\.xml$/.test(n)).sort();
+    return sheets.map((n, i) => `## Hoja ${i + 1}\n${[...String(z.get(n)).matchAll(/<row[^>]*>([\s\S]*?)<\/row>/g)].map((row) => [...row[1].matchAll(/<c([^>]*)>(?:[\s\S]*?<v>([\s\S]*?)<\/v>)?[\s\S]*?<\/c>/g)].map((c) => (/t="s"/.test(c[1]) ? shared[Number(c[2])] ?? '' : xmlText(c[2] ?? ''))).join('\t')).join('\n')}`).join('\n\n');
+  }
+  return '';
+}
+const OFFICE = /\.(docx|pptx|xlsx)$/i;
+function officeCopies(root, out) {
+  const made = [];
+  const walk = (dir, depth) => {
+    if (depth > 6 || made.length >= 80) return;
+    let entries = [];
+    try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      if (e.name.startsWith('.') || e.name.startsWith('~$') || /^(node_modules|__pycache__)$/i.test(e.name)) continue;
+      const full = path.join(dir, e.name);
+      if (e.isDirectory()) { walk(full, depth + 1); continue; }
+      if (!OFFICE.test(e.name) || made.length >= 80) continue;
+      try {
+        if (statSync(full).size > 40 * 1024 * 1024) continue;
+        const text = officeText(full);
+        if (!text) continue;
+        const rel = path.relative(root, full);
+        const name = `${rel.replace(/[\\/]+/g, ' » ')}.txt`.slice(-180);
+        mkdirSync(out, { recursive: true });
+        writeFileSync(path.join(out, name), `# ${rel}\n\n${text}\n`, 'utf8');
+        made.push(name);
+      } catch { /* not readable: left as it is */ }
+    }
+  };
+  walk(root, 0);
+  return made;
+}
+const placePrompt = (names, place, office = []) => `Trabajas en la carpeta de este trabajo, la carpeta actual; puedes ${MODES[place.mode].label}, solo dentro de ella. Sigue las instrucciones de ${place.rel}/INSTRUCCIONES.md.${names.length ? ` Lo que Studium te mandó está en ${place.rel}: ${names.join(', ')}. Léelo todo.` : ''}${office.length ? ` Los documentos de Word, PowerPoint y Excel de la carpeta (que no puedes abrir directamente) están copiados como texto en ${place.rel}/texto/: ${office.length} ${office.length === 1 ? 'archivo' : 'archivos'}. Léelos como el resto del material.` : ''} No toques la carpeta .studium. No cambies, muevas ni borres los archivos que ya estaban en la carpeta, salvo que las instrucciones o la persona lo pidan expresamente. Responde solo con el resultado final que piden las instrucciones, sin comentarios antes ni después.`;
 // Where the AI leaves what it makes: «salida», inside the run's folder. Studium gets back every file in it.
 const OUT = (place) => (place ? `${place.rel}/salida` : 'salida');
 const outNote = (place) => ` Si las instrucciones piden archivos, escríbelos en ${OUT(place)}/ (y en ningún otro lugar).`;
@@ -800,7 +874,7 @@ const ENGINES = {
       const allow = [...(mode ? [...mode.allow, ...out] : ['Read(./**)', ...out]), ...web];
       const deny = [...(mode ? [...mode.deny, ...never] : ['Bash', 'MultiEdit', 'NotebookEdit', ...never]), ...SECRETS];
       const links = (Array.isArray(body.links) ? body.links.slice(0, 10) : []).map(String).filter((u) => { try { return hosts.includes(new URL(u).hostname.toLowerCase()); } catch { return false; } });
-      const ask = (body.place ? placePrompt(names, body.place) : prompt(names)) + outNote(body.place) + linksNote(links, body.place);
+      const ask = (body.place ? placePrompt(names, body.place, body.office ?? []) : prompt(names)) + outNote(body.place) + linksNote(links, body.place);
       const cwd = body.place ? body.place.path : dir;
       // The session to continue, only from the folder it worked in and while Claude Code still keeps it.
       const prevS = body.continue ? findSession(body.continue, body.place?.path ?? '') : null;
@@ -1086,7 +1160,10 @@ async function handleRun(body) {
     const names = writeRun(dir, body);
     if (typeof body.runId !== 'string' || !/^[\w-]{6,40}$/.test(body.runId)) body.runId = '';
     mkdirSync(path.join(dir, 'salida'), { recursive: true });
-    const run = { ...body, place };
+    // Word, PowerPoint and Excel files of the lent folder, as text the AI can read.
+    const office = place ? officeCopies(place.path, path.join(dir, 'texto')) : [];
+    if (office.length) console.log(`  ${office.length} ${office.length === 1 ? 'documento de Office pasado' : 'documentos de Office pasados'} a texto para tu IA.`);
+    const run = { ...body, place, office };
     const got = await engine.run(await bin(body.engine === 'antigravity' ? 'agy' : body.engine), dir, run, names, timeoutMs);
     const text = typeof got === 'string' ? got : got.text;
     if (run.keepFolder) body.keepFolder = true;

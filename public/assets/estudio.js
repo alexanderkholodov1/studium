@@ -481,7 +481,10 @@ function runHTML() {
   const where = !claude() ? '' : lent
     ? `<p class="lb-check">Trabaja en tu carpeta <b>«${esc(lent.name)}»</b> <button type="button" class="lb-link" data-es="folder">cambiar</button></p>`
     : `<p class="lb-check"><span>Trabaja en una carpeta temporal.${sessionOf() ? ' Para seguir la sesión que escribió la guía, presta la carpeta donde la escribió:' : ''}</span> ${hereName ? `<button type="button" class="lb-link" data-es="folder" data-here="1">Trabajar en «${esc(hereName)}»</button> · ` : ''}<button type="button" class="lb-link" data-es="folder">${hereName ? 'otra carpeta…' : 'Elegir una carpeta…'}</button></p>`;
-  return `<div class="lb-run">${bridgeNote()}${ai.pickerHTML('solution')}${where}
+  // Word, PowerPoint and Excel files of the folder reach the AI only from bridge 1.13.2 on (Claude Code cannot open them).
+  const office = claude() && lent && !ai.bridgeAtLeast('1.13.2')
+    ? `<p class="lb-warn">Tu puente (versión ${esc(ai.bridgeOf()?.version ?? '?')}) no le pasa a tu IA los Word, PowerPoint y Excel de tu carpeta: Claude Code no los abre solo. Para que lea todo, <a href="${esc(ai.BRIDGE_URL)}" download="studium-bridge.mjs">descarga el puente ${esc(ai.BRIDGE_VERSION)}</a>, reemplaza el que tienes en tu carpeta, ciérralo (Ctrl+C en su ventana) y ábrelo otra vez con <code>${esc(ai.bridgeCommand())}</code> <button type="button" class="lb-link" data-es="copy" data-text="${esc(ai.bridgeCommand())}">copiar</button>. Tu enlace y tu sesión siguen igual.</p>` : '';
+  return `<div class="lb-run">${bridgeNote()}${office}${ai.pickerHTML('solution')}${where}
     ${claude() ? `<label class="lb-check"><input type="checkbox" data-es-watch ${ai.watchTerminal() ? 'checked' : ''}> Ver a Claude Code trabajar en su ventana</label>` : ''}
     ${claude() && sessionOf() ? `<label class="lb-check"><input type="checkbox" data-es-cont ${contOn() ? 'checked' : ''}> Seguir la sesión de Claude Code que escribió esta guía <small>recuerda todo lo que leyó e hizo</small></label>` : ''}</div>`;
 }
