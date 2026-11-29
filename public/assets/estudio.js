@@ -121,51 +121,88 @@ function countdown(d) {
   return n < 0 ? `fue el ${long}` : n === 0 ? '<b>es hoy</b>' : n === 1 ? '<b>es mañana</b>' : `es el ${long}, <b>en ${n} días</b>`;
 }
 
-/* ---------- progress: what was read, and a bar that rewards it ---------- */
-// Only the content counts (the sections of each topic), not the opening, the simulation or the cards. The bar is not
-// linear (his words: «como en Duolingo… para que se sienta que avanzas más rápido»): it shows 1 − (1 − p)^1.8, so the
-// first sections move it the most, and each section read makes it pulse.
+/* ---------- progress: where you are, and what you understood ---------- */
+// Two things, one bar (his words, 2026-11-28): how far you got (it follows the reading, back as well as forward, so you
+// feel what is left) and, inside it in a stronger color, what you UNDERSTOOD, which grows only with «Lo entendí» at the
+// end of each topic (jumping to the last topic fills nothing). Only the content counts, not the opening, the simulation
+// or the cards. What you understood is shown as in Duolingo (his words): 1 − (1 − p)^1.8, so the first topics move it
+// the most, and each one makes the bar pulse.
 const sections = () => (G?.outline?.temas ?? []).flatMap((t) => (G.topics[t.id] ? t.secciones.filter((s) => G.topics[t.id].secciones.some((x) => x.id === s.id)) : []).map((s) => ({ ...s, tema: t.id })));
-const isRead = (id) => !!G?.read?.[id]?.u;
+const written = () => (G?.outline?.temas ?? []).filter((t) => G.topics[t.id]);
+const isGot = (tema) => !!G?.read?.[tema]?.u;
 const shown = (p) => (p <= 0 ? 0 : p >= 1 ? 1 : 1 - (1 - p) ** 1.8);
-function progress() { const all = sections(); const n = all.filter((s) => isRead(s.id)).length; return { n, of: all.length, p: all.length ? n / all.length : 0 }; }
+function understood() { const all = written(); const n = all.filter((t) => isGot(t.id)).length; return { n, of: all.length, p: all.length ? n / all.length : 0 }; }
+const progress = understood;
+// How far you are: the last section whose top passed the upper third of the screen, among all the content.
+let position = 0;
+function where() {
+  const all = sections();
+  if (!all.length) return 0;
+  const line = innerHeight * 0.35;
+  let k = -1;
+  all.forEach((s, i) => { const el = document.getElementById(`lb-${s.id}`); if (el && el.getBoundingClientRect().top < line) k = i; });
+  const final = document.getElementById('lb-final');
+  if (final && final.getBoundingClientRect().top < line) return 1;
+  return k < 0 ? 0 : (k + 1) / all.length;
+}
 let saveTimer = null;
-function markRead(id) {
-  if (G.readonly || isRead(id)) return;
-  G.read = { ...G.read, [id]: { ...(G.read[id] ?? {}), u: true } };
+async function setGot(tema, on) {
+  G.read = { ...G.read, [tema]: { ...(G.read[tema] ?? {}), u: on } };
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => setDoc(tRef(G.id, 'avance', uid()), { steps: G.read, updated: serverTimestamp() }).catch((e) => console.warn('avance', e)), 1200);
-  paintProgress(true);
-  const tema = sections().find((s) => s.id === id)?.tema;
-  const mine = sections().filter((s) => s.tema === tema);
-  if (tema && mine.every((s) => isRead(s.id))) cheer(tema);
+  saveTimer = setTimeout(() => setDoc(tRef(G.id, 'avance', uid()), { steps: G.read, updated: serverTimestamp() }).catch((e) => console.warn('avance', e)), 600);
+  paintProgress(on);
+  if (on) cheer(tema);
 }
 function paintProgress(pulse = false) {
-  const { n, of, p } = progress();
+  const u = understood();
   const bar = $('.lb-progress', root());
   if (!bar) return;
-  bar.style.setProperty('--lb-p', `${(shown(p) * 100).toFixed(1)}%`);
-  bar.title = `${n} de ${of} secciones leídas`;
-  $('.lb-progress-n', root()).textContent = of ? `${Math.round(shown(p) * 100)} %` : '';
+  bar.style.setProperty('--lb-pos', `${(position * 100).toFixed(1)}%`);
+  bar.style.setProperty('--lb-got', `${(shown(u.p) * 100).toFixed(1)}%`);
+  bar.title = `Vas por el ${Math.round(position * 100)} % de la guía · entendiste ${u.n} de ${u.of} temas`;
+  const n = $('.lb-progress-n', root());
+  if (n) n.innerHTML = u.of ? `<b>${u.n}/${u.of}</b> entendidos` : '';
   if (pulse) { bar.classList.remove('pulse'); void bar.offsetWidth; bar.classList.add('pulse'); }
-  for (const a of root().querySelectorAll('[data-lb-sec]')) a.classList.toggle('read', isRead(a.dataset.lbSec));
+  for (const a of root().querySelectorAll('[data-lb-tema]')) a.classList.toggle('read', isGot(a.dataset.lbTema));
 }
 function cheer(tema) {
   const i = G.outline.temas.findIndex((t) => t.id === tema);
-  const left = G.outline.temas.filter((t) => sections().some((s) => s.tema === t.id && !isRead(s.id))).length;
+  const left = written().filter((t) => !isGot(t.id)).length;
   const box = document.createElement('div');
   box.className = 'lb-cheer';
-  box.innerHTML = `<b>¡Tema ${i + 1} listo!</b><span>${left ? `${left === 1 ? 'Te queda 1 tema' : `Te quedan ${left} temas`}.` : 'Leíste toda la guía. Ahora, el simulacro.'}</span>`;
+  box.innerHTML = `<b>¡Tema ${i + 1} entendido!</b><span>${left ? `${left === 1 ? 'Te queda 1 tema' : `Te quedan ${left} temas`}.` : 'Entendiste toda la guía. Ahora, el simulacro.'}</span>`;
   root().querySelector('.lb-app')?.append(box);
   setTimeout(() => box.classList.add('out'), 2600);
   setTimeout(() => box.remove(), 3200);
 }
-let watcher = null;
+// Where you left it, on this device, for «Seguir leyendo».
+const PLACE = 'studium-lb-place';
+let follow = null;
 function watchReading() {
-  watcher?.disconnect();
-  if (G.readonly) return;
-  watcher = new IntersectionObserver((entries) => { for (const e of entries) if (e.isIntersecting) markRead(e.target.dataset.end); }, { rootMargin: '0px 0px -15% 0px' });
-  for (const el of root().querySelectorAll('[data-end]')) watcher.observe(el);
+  const sc = scroller() ?? window;
+  if (follow) sc.removeEventListener('scroll', follow);
+  let ticking = false;
+  follow = () => {
+    if (ticking) return;
+    ticking = true;
+    requestAnimationFrame(() => {
+      ticking = false;
+      position = where();
+      paintProgress();
+      const at = sections().filter((s) => { const el = document.getElementById(`lb-${s.id}`); return el && el.getBoundingClientRect().top < innerHeight * 0.35; }).pop();
+      if (at && !G.readonly) keepLocal(PLACE, G.id, at.id);
+    });
+  };
+  sc.addEventListener('scroll', follow, { passive: true });
+  follow();
+}
+// «Lo entendí»: at the end of each topic, said by the person (never guessed from scrolling).
+function gotHTML(t, i) {
+  if (G.readonly) return '';
+  const on = isGot(t.id);
+  return `<div class="lb-got ${on ? 'on' : ''}">${on
+    ? `<span><b>✓ Entendiste el tema ${i + 1}.</b></span><button type="button" class="lb-link" data-es="got" data-t="${esc(t.id)}" data-v="0">deshacer</button>`
+    : `<span>¿Entendiste «${esc(t.titulo)}»?</span><button type="button" class="lb-btn ok" data-es="got" data-t="${esc(t.id)}" data-v="1">Lo entendí</button>`}</div>`;
 }
 
 /* ---------- the blocks ---------- */
@@ -224,6 +261,9 @@ const THEME = 'studium-lb-theme';
 const SIZE = 'studium-lb-size';
 const themeNow = () => { try { return localStorage.getItem(THEME) || ''; } catch { return ''; } };
 const sizeNow = () => { try { return Number(localStorage.getItem(SIZE)) || 0; } catch { return 0; } };
+// The text across the screen by default (his words: it looked like a phone, the edges wasted); a column if preferred.
+const WIDTH = 'studium-lb-width';
+const widthNow = () => { try { return localStorage.getItem(WIDTH) === 'columna' ? 'columna' : 'amplio'; } catch { return 'amplio'; } };
 
 function opening() {
   const o = G.outline;
@@ -235,11 +275,16 @@ function opening() {
       ${o.hilo ? `<div class="lb-hilo">${md(o.hilo)}</div>` : ''}
       <ol class="lb-map">${temas.map((t, i) => `<li><a href="#lb-${esc(t.id)}" data-es="go"><span class="lb-n">${i + 1}</span><span><b>${esc(t.titulo)}</b>${t.peso ? `<small>${esc(t.peso)}</small>` : ''}</span></a></li>`).join('')}</ol>
       ${o.evaluacion ? `<p class="lb-eval"><b>La evaluación:</b> ${inline(o.evaluacion)}</p>` : ''}
-      <p><a class="lb-start" href="#lb-${esc(temas[0]?.id ?? '')}" data-es="go">${progress().n ? 'Seguir leyendo' : 'Empezar'} →</a></p>
+      ${(() => { const at = local(PLACE)[G.id]; const ok = at && sections().some((s) => s.id === at); return `<p><a class="lb-start" href="#lb-${esc(ok ? at : temas[0]?.id ?? '')}" data-es="go">${ok ? 'Seguir leyendo' : 'Empezar'} →</a></p>`; })()}
       <div class="lb-folds">
         ${o.ojo.length ? `<details><summary>Ojo con <small>${o.ojo.length}</small></summary><ul>${o.ojo.map((x) => `<li>${inline(x)}</li>`).join('')}</ul></details>` : ''}
         ${o.saber_hacer.length ? `<details><summary>Lo que tienes que saber hacer</summary><ul>${o.saber_hacer.map((x) => `<li>${inline(x)}</li>`).join('')}</ul></details>` : ''}
-        ${o.fuentes.length || G.statement ? `<details><summary>El material de esta guía</summary>${o.fuentes.length ? `<ul>${o.fuentes.map((f) => `<li><b>${esc(f.titulo)}</b>${f.tipo ? ` <small>${esc(f.tipo)}</small>` : ''}</li>`).join('')}</ul>` : ''}${G.statement ? `<details class="lb-inner"><summary>Ver el texto que leyó tu IA</summary><pre class="lb-src-text">${esc(G.statement.slice(0, 200000))}</pre></details>` : ''}</details>` : ''}
+        ${o.fuentes.length || G.statement ? `<details><summary>El material de esta guía</summary>${o.fuentes.length ? `<ul>${o.fuentes.map((f) => {
+          // Where the guide explains each piece of this source (his words: not one file, question or claim left out).
+          const mine = (o.cobertura ?? []).filter((c) => c.fuente === f.id);
+          const where = (ids) => ids.map((id) => `<a href="#lb-${esc(id)}" data-es="go">${esc(id.slice(1))}</a>`).join(', ');
+          return `<li><b>${esc(f.titulo)}</b>${f.tipo ? ` <small>${esc(f.tipo)}</small>` : ''}${mine.length ? `<ul class="lb-cov">${mine.map((c) => `<li>${inline(c.trae)} ${c.donde.length ? `<span class="lb-mut">→ ${where(c.donde)}</span>` : '<span class="lb-tag no">falta en la guía</span>'}</li>`).join('')}</ul>` : ''}</li>`;
+        }).join('')}</ul>` : ''}${G.statement ? `<details class="lb-inner"><summary>Ver el texto que leyó tu IA</summary><pre class="lb-src-text">${esc(G.statement.slice(0, 200000))}</pre></details>` : ''}</details>` : ''}
         ${o.razonamiento ? `<details><summary>Cómo leyó tu IA el material</summary>${md(o.razonamiento)}</details>` : ''}
       </div>
       ${pendingRestHTML()}
@@ -257,7 +302,8 @@ function topicHTML(t, i) {
   return `<section class="lb-topic" id="lb-${esc(t.id)}">${head}
       ${data.secciones.map((s, k) => `<article class="lb-sec" id="lb-${esc(s.id)}"><h3><span class="lb-n">${i + 1}.${k + 1}</span>${esc(titles.get(s.id) ?? '')}</h3>
         ${s.bloques.map((b, j) => blockHTML(b, `${s.id}:${j}`)).join('')}
-        <div class="lb-end" data-end="${esc(s.id)}" aria-hidden="true"></div></article>`).join('')}
+        </article>`).join('')}
+      ${gotHTML(t, i)}
     </section>`;
 }
 function finalHTML() {
@@ -316,10 +362,11 @@ function topbar() {
   return `<header class="lb-top">
       <button type="button" class="lb-icon" data-es="side" aria-label="Temas" title="Temas">☰</button>
       <span class="lb-title no-i18n">${esc(G.title)}</span>
-      ${of ? '<span class="lb-progress" role="progressbar" aria-label="Lo que leíste de la guía"><i></i></span><span class="lb-progress-n"></span>' : '<span class="lb-sp"></span>'}
+      ${of ? '<span class="lb-progress" role="img" aria-label="Hasta dónde llegaste y lo que entendiste"><i class="pos"></i><i class="got"></i></span><span class="lb-progress-n"></span>' : '<span class="lb-sp"></span>'}
       <details class="lb-more"><summary class="lb-icon" aria-label="Más opciones" title="Más opciones">⋯</summary><div class="lb-menu">
         <div class="lb-row"><span>Tema</span>${[['', 'Como Studium'], ['light', 'Claro'], ['dark', 'Oscuro']].map(([v, n]) => `<button type="button" class="lb-chip ${themeNow() === v ? 'on' : ''}" data-es="theme" data-v="${v}">${n}</button>`).join('')}</div>
         <div class="lb-row"><span>Letra</span><button type="button" class="lb-chip" data-es="size" data-v="-1">A−</button><button type="button" class="lb-chip" data-es="size" data-v="1">A+</button></div>
+        <div class="lb-row"><span>Ancho del texto</span>${[['amplio', 'Amplio'], ['columna', 'Columna']].map(([v, n]) => `<button type="button" class="lb-chip ${widthNow() === v ? 'on' : ''}" data-es="width" data-v="${v}">${n}</button>`).join('')}</div>
         ${G.readonly ? '' : `<div class="lb-row"><span>Quién la ve</span>${[['private', 'Solo tú'], ['link', 'Con el enlace'], ['public', 'Todo Studium']].map(([v, n]) => `<button type="button" class="lb-chip ${(G.prefs.visibility ?? 'private') === v ? 'on' : ''}" data-es="vis" data-v="${v}">${n}</button>`).join('')}</div>
         <button type="button" class="lb-mi" data-es="ask-open">Pedir un cambio a tu IA</button>
         ${G.undo ? '<button type="button" class="lb-mi" data-es="undo">Deshacer el último cambio</button>' : ''}`}
@@ -327,8 +374,8 @@ function topbar() {
       </div></details>
     </header>
     <aside class="lb-side no-i18n" hidden><p class="lb-side-h">Temas <button type="button" class="lb-icon" data-es="side" aria-label="Cerrar">×</button></p>
-      <ol>${G.outline.temas.map((t, i) => `<li><a href="#lb-${esc(t.id)}" data-es="go"><span class="lb-n">${i + 1}</span>${esc(t.titulo)}</a>
-        ${G.topics[t.id] ? `<ol>${t.secciones.filter((s) => G.topics[t.id].secciones.some((x) => x.id === s.id)).map((s) => `<li><a href="#lb-${esc(s.id)}" data-es="go" data-lb-sec="${esc(s.id)}" class="${isRead(s.id) ? 'read' : ''}">${esc(s.titulo)}</a></li>`).join('')}</ol>` : ''}</li>`).join('')}
+      <ol>${G.outline.temas.map((t, i) => `<li><a href="#lb-${esc(t.id)}" data-es="go" data-lb-tema="${esc(t.id)}" class="${isGot(t.id) ? 'read' : ''}"><span class="lb-n">${i + 1}</span>${esc(t.titulo)}</a>
+        ${G.topics[t.id] ? `<ol>${t.secciones.filter((s) => G.topics[t.id].secciones.some((x) => x.id === s.id)).map((s) => `<li><a href="#lb-${esc(s.id)}" data-es="go">${esc(s.titulo)}</a></li>`).join('')}</ol>` : ''}</li>`).join('')}
         <li><a href="#lb-final" data-es="go"><span class="lb-n">✓</span>Simulacro y tarjetas</a></li></ol></aside>`;
 }
 
@@ -338,7 +385,7 @@ function paint() {
   scenes.clear();
   if (!G.outline) { r.innerHTML = `<div class="lb-app" ${themeNow() ? `data-theme="${themeNow()}"` : ''}>${unwritten()}</div>`; return; }
   prepareTerms();
-  r.innerHTML = `<div class="lb-app" ${themeNow() ? `data-theme="${themeNow()}"` : ''} style="--lb-size:${16 + sizeNow()}px">${topbar()}<main class="lb-book no-i18n">${opening()}${G.outline.temas.map(topicHTML).join('')}${finalHTML()}</main>
+  r.innerHTML = `<div class="lb-app" ${themeNow() ? `data-theme="${themeNow()}"` : ''} data-width="${widthNow()}" style="--lb-size:${16 + sizeNow()}px">${topbar()}<main class="lb-book no-i18n">${opening()}${G.outline.temas.map(topicHTML).join('')}${finalHTML()}</main>
     ${G.readonly ? '' : '<button type="button" class="lb-ask" data-es="ask-open">Pedir un cambio a tu IA</button>'}${askPanel()}</div>`;
   paintProgress();
   for (const fig of r.querySelectorAll('figure.escena')) { const e = scenes.get(fig.dataset.escena); try { if (e) escenaShow(fig, e, sceneAt.get(fig.dataset.escena) ?? -1); } catch (err) { console.warn('escena', err); } }
@@ -639,6 +686,8 @@ function wire(r) {
     if (kind === 'go') { ev.preventDefault(); const id = b.getAttribute('href').slice(1); $('.lb-side', r).hidden = true; document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
     if (kind === 'side') { const s = $('.lb-side', r); s.hidden = !s.hidden; return; }
     if (kind === 'theme') { try { localStorage.setItem(THEME, b.dataset.v); } catch { /* this time */ } repaint(); return; }
+    if (kind === 'width') { try { localStorage.setItem(WIDTH, b.dataset.v); } catch { /* this time */ } repaint(); return; }
+    if (kind === 'got') { await setGot(b.dataset.t, b.dataset.v === '1'); const box = b.closest('.lb-got'); const t = G.outline.temas.find((x) => x.id === b.dataset.t); if (box && t) box.outerHTML = gotHTML(t, G.outline.temas.indexOf(t)); return; }
     if (kind === 'size') { try { localStorage.setItem(SIZE, String(Math.max(-2, Math.min(4, sizeNow() + Number(b.dataset.v))))); } catch { /* this time */ } repaint(); return; }
     if (kind === 'copy') { navigator.clipboard.writeText(b.dataset.text).then(() => ctx?.toast?.('Copiado.'), () => {}); return; }
     if (kind === 'pick' && q) {

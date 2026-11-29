@@ -12,6 +12,8 @@ import { cleanEscena } from './escena.js';
 
 // What is proper to a study guide: criteria to judge by, valid for any subject of any career (no examples of one).
 const LIBRO = `Lo propio de una guía de estudio (se lee como un buen libro, no como un resumen del material):
+- Lo cubre TODO (sus palabras: ni un solo archivo, ni una sola pregunta, ni una sola afirmación o tema). Todo lo que aparece en el material, aunque sea una vez y en cualquier forma (un archivo, una diapositiva, una imagen o un diagrama, una pregunta, un ejercicio, una frase de quien evalúa), se explica en el lugar del relato que le corresponde. También lo que no está en el material pero hace falta para entender lo que sí está, o lo que conviene recordar brevemente de lo visto antes: dicho en pocas líneas, como un paréntesis que se puede saltar. Quien termina la guía sabe todo lo que puede entrar en la evaluación.
+- Lee el material ENTERO, cada archivo de principio a fin, incluidas las imágenes y los PDF: lo que muestra un diagrama o una captura (sus términos, sus flujos, sus pasos) también es material y también va en la guía.
 - Se organiza por TEMAS y CONCEPTOS, en el orden en que se entienden, nunca por las piezas del material (clases, deberes, laboratorios, capítulos, archivos). El material es la fuente: de ahí salen qué entra, cómo pregunta quien evalúa y los ejemplos; no la estructura.
 - Tiene un hilo conductor. Abre con la pregunta o el problema que une todo lo que entra; cada tema empieza diciendo por qué hace falta después del anterior; cada sección usa solo lo ya explicado y prepara la siguiente. Quien lee entiende cada frase con lo que ya leyó, sin traer nada de afuera (salvo lo que su nivel dice que domina).
 - Va directo a enseñar. Nada de anunciar lo que se aprenderá, enumerar objetivos, ni repetir lo ya dicho: cada párrafo enseña algo. Lo que alguien podría necesitar pero no todos (cómo se leyó el material, qué hay que saber hacer) va aparte, en sus campos, y Studium lo muestra plegado.
@@ -71,9 +73,11 @@ const OUTLINE = `FORMATO A, el esquema (JSON):
   "fuentes": [{ "id": "F1", "titulo": "como lo llamaría el estudiante", "tipo": "…", "archivo": "…" }],
   "saber_hacer": ["lo que el estudiante tiene que saber hacer el día de la evaluación, cada cosa verificable"],
   "simulacro": { "formato": "como la evaluación real: cuántas preguntas, puntaje, tiempo", "preguntas": [ una PREGUNTA (ver bloques) con además "puntos" y "tema": "T1" ] },
+  "cobertura": [{ "fuente": "F1", "trae": "lo que trae esa pieza del material, en una frase", "donde": ["T1.2", "T3.1"] }],
   "razonamiento": "cómo leíste el material: qué encontraste, qué tomaste como lo que entra y por qué",
   "preguntas": [{ "pregunta": "solo lo que de verdad necesitas confirmar con el estudiante antes de escribir", "por_que": "…" }] }
-Ids: temas "T1", "T2"…; secciones "T1.1", "T1.2"…`;
+Ids: temas "T1", "T2"…; secciones "T1.1", "T1.2"…
+"cobertura": una entrada por CADA pieza del material (cada archivo, y dentro de él cada parte que trae algo propio: una imagen, una pregunta, un ejercicio), con las secciones donde la guía la explica. Sirve para comprobar que nada quedó fuera: si una pieza no tiene dónde, falta en la guía.`;
 
 // FORMATO B: one topic, as a sequence of blocks.
 const TOPIC = `FORMATO B, un tema (JSON): { "id": "T1", "secciones": [{ "id": "T1.1", "bloques": [ … ] }] }
@@ -121,7 +125,8 @@ Tarea: escribe la guía COMPLETA, de una vez, en archivos JSON dentro de la carp
 2. Piensa el hilo: qué problema une lo que entra, en qué orden se entiende, qué pesa más en la evaluación.
 3. Escribe salida/esquema.json (FORMATO A).
 4. Después, en orden, cada tema completo en su archivo: salida/T1.json, salida/T2.json… (FORMATO B). Escribe cada archivo apenas lo termines: así el estudiante ve el avance.
-5. Relee la guía entera como el estudiante la noche antes de la evaluación y corrige lo que sobre, confunda o no tenga hilo.
+5. Comprueba la cobertura: recorre otra vez cada archivo del material, de principio a fin (también sus imágenes), y verifica que cada cosa que menciona está explicada en la guía; lo que falte, agrégalo en el lugar del relato que le corresponde, y completa "cobertura" en salida/esquema.json.
+6. Relee la guía entera como el estudiante la noche antes de la evaluación y corrige lo que sobre, confunda o no tenga hilo.
 No hagas preguntas: si algo es ambiguo, decide lo más razonable y dilo en "razonamiento".${course ? `\nLa materia: ${course}.` : ''}${deadline ? `\nLa evaluación es el ${deadline}.` : ''}
 
 ${OUTLINE}
@@ -144,7 +149,7 @@ export function adjustPrompt({ guide, changes, prefs, files, phase = null, learn
   return `${COMMON()}${prefsText(prefs)}
 
 Tarea: CAMBIA una guía de estudio que ya está escrita, según lo que pide el estudiante. ${whole ? 'Aplica cada cambio en todas las partes donde corresponda; lo que no tocan queda igual.' : 'Cambia solo lo que piden los cambios; lo demás queda igual, palabra por palabra.'}
-${whole ? `${GENERALIZE}\n` : ''}- Si la guía no está en el formato "libro" (por ejemplo, viene por pasos con objetivos, tareas o preguntas para explicar con tus palabras), conviértela: rehaz el esquema en FORMATO A y escribe los temas en FORMATO B, por temas y con hilo, usando el material del estudiante como fuente.
+${whole ? `${GENERALIZE}\n- Comprueba la cobertura contra el material completo (cada archivo de principio a fin, también sus imágenes): lo que el material menciona y la guía no explica, agrégalo donde corresponde, y actualiza "cobertura".\n` : ''}- Si la guía no está en el formato "libro" (por ejemplo, viene por pasos con objetivos, tareas o preguntas para explicar con tus palabras), conviértela: rehaz el esquema en FORMATO A y escribe los temas en FORMATO B, por temas y con hilo, usando el material del estudiante como fuente.
 - Si la estructura cambia (temas nuevos, otros ids), el esquema nuevo manda; los ids de los temas siguen "T1", "T2"… y los de las secciones "T1.1"…
 ${phase?.first ? `- ${FIRST_ONLY(phase.first)}\n` : ''}${phase?.rest ? `- ${REST_LIKE(phase.model, phase.rest)}\n` : ''}
 Los cambios que pide el estudiante:
@@ -233,6 +238,7 @@ export function cleanOutline(raw) {
     fuentes: A(o?.fuentes, 60).map((f, i) => ({ id: S(f?.id, 10) || `F${i + 1}`, titulo: S(f?.titulo, 200), tipo: S(f?.tipo, 80), archivo: S(f?.archivo, 300) })).filter((f) => f.titulo),
     saber_hacer: A(o?.saber_hacer ?? o?.requisitos, 40).map((x) => S(typeof x === 'string' ? x : x?.texto, 400)).filter(Boolean),
     simulacro: { formato: S(o?.simulacro?.formato, 400), preguntas: A(o?.simulacro?.preguntas, 40).map(cleanQuestion).filter(Boolean) },
+    cobertura: A(o?.cobertura, 200).map((c) => ({ fuente: S(c?.fuente, 20), trae: S(c?.trae, 400), donde: A(c?.donde, 12).map((x) => ID(x, /^T\d{1,3}(\.\d{1,3})?$/)).filter(Boolean) })).filter((c) => c.trae),
     razonamiento: S(o?.razonamiento, 8000),
     preguntas: A(o?.preguntas, 8).map((q) => ({ pregunta: S(q?.pregunta, 600), por_que: S(q?.por_que, 400) })).filter((q) => q.pregunta),
   };
