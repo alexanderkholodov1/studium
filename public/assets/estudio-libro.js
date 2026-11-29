@@ -91,8 +91,9 @@ Cada sección es una secuencia de bloques, en el orden en que se lee; usa los qu
 - {"tipo": "ojo", "texto": "…"}: una trampa o un error típico, justo donde se puede cometer.
 - {"tipo": "codigo", "archivo": "dónde va, o terminal", "lenguaje": "…", "proposito": "qué es, en una frase", "codigo": "…", "lineas": [{"n": 1, "explicacion": "…"}]}: código, comandos o configuración exacta, con cada línea explicada.`;
 
+// With the bridge the AI works in the student's folder: it may write there, but only its answer, in «salida».
 const ANSWER = (files) => (files
-  ? 'Cada archivo es JSON válido, sin ``` ni texto alrededor.'
+  ? 'Cada archivo es JSON válido, sin ``` ni texto alrededor. Tienes permiso para escribir: escribe SOLO en la carpeta «salida» que te indica Studium, y nunca cambies, muevas ni borres los archivos del estudiante. No te detengas a preguntar: haz la tarea completa y, al terminar, avisa como te indique Studium.'
   : 'Responde SOLO con un bloque ```json válido, sin texto antes ni después.');
 
 export function outlinePrompt({ course, deadline, prefs }) {

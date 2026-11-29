@@ -451,7 +451,7 @@ const claude = () => ai.choice('solution').provider === 'bridge:claude';
 // The folder lent to the bridge for this guide, while it is still lent.
 const lentFolder = () => { const id = local(FOLDERS)[G.id]; return id ? (ai.bridgeOf()?.folders ?? []).find((f) => f.id === id && !f.expired && f.exists !== false) ?? null : null; };
 async function lendFolder(here) {
-  const f = await ai.pickBridgeFolder('read', { hours: 8, here });
+  const f = await ai.pickBridgeFolder('write', { hours: 8, here });
   keepLocal(FOLDERS, G.id, f.id);
   return f;
 }
@@ -505,13 +505,41 @@ function pendingRestHTML() {
 // What the AI is doing, live.
 function liveFeed(box) {
   if (!box) return {};
-  box.innerHTML = '<div class="lb-live"><p class="lb-live-h"><span class="lb-dot"></span> <b>Tu IA trabaja</b> <span class="lb-mut" data-live-t></span> <button type="button" class="lb-link" data-es="stop">Detener</button></p><ol class="lb-live-log"></ol></div>';
+  // What the AI does, live (his words: «no muestra absolutamente nada»): the bridge sends its steps as a list of events
+  // (GET /v1/progress: { events: [{ kind, target }] }, or { waiting } / { lost }). If nothing happens for a while, the
+  // page says so and what to do, instead of a clock that runs forever.
+  box.innerHTML = '<div class="lb-live"><p class="lb-live-h"><span class="lb-dot"></span> <b>Tu IA trabaja</b> <span class="lb-mut" data-live-t></span> <button type="button" class="lb-link" data-es="stop">Detener</button></p><p class="lb-mut" data-live-now>Enviando el pedido a tu IA…</p><ol class="lb-live-log"></ol><p class="lb-warn" data-live-quiet hidden></p></div>';
   const started = Date.now();
-  const t = setInterval(() => { const el = box.querySelector('[data-live-t]'); if (!el) { clearInterval(t); return; } el.textContent = `${Math.round((Date.now() - started) / 1000)} s`; }, 1000);
-  const add = (text) => { const ol = box.querySelector('.lb-live-log'); if (!ol || !text) return; const li = document.createElement('li'); li.textContent = text; ol.append(li); while (ol.children.length > 8) ol.firstChild.remove(); };
+  let last = Date.now();
+  const now = (text) => { const el = box.querySelector('[data-live-now]'); if (el) el.textContent = text; };
+  const t = setInterval(() => {
+    const el = box.querySelector('[data-live-t]');
+    if (!el) { clearInterval(t); return; }
+    const s = Math.round((Date.now() - started) / 1000);
+    el.textContent = s < 120 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
+    const quiet = box.querySelector('[data-live-quiet]');
+    const idle = (Date.now() - last) / 60000;
+    if (quiet) {
+      quiet.hidden = idle < 4;
+      quiet.textContent = `Tu IA no hace nada desde hace ${Math.floor(idle)} minutos. Mira su ventana: si dice que terminó, que no puede o que espera algo de ti, ciérrala o pulsa «Detener»; lo que ya escribió se puede recoger.`;
+    }
+  }, 1000);
+  const WHAT = { Read: 'Lee', Write: 'Escribe', Edit: 'Edita', MultiEdit: 'Edita', Glob: 'Busca archivos', Grep: 'Busca en', Bash: 'Ejecuta', WebFetch: 'Abre', write: 'Escribe su respuesta', think: 'Piensa' };
+  const add = (text) => { const ol = box.querySelector('.lb-live-log'); if (!ol || !text) return; const li = document.createElement('li'); li.textContent = text; ol.append(li); while (ol.children.length > 10) ol.firstChild.remove(); };
+  let prev = '';
   return {
-    onEvent: (e) => { const what = { Read: 'lee', Write: 'escribe', Edit: 'edita', Glob: 'busca', Grep: 'busca en', write: 'escribe', think: 'piensa' }[e?.kind] ?? ''; if (what) add(`${what} ${String(e.target ?? '').split(/[\\/]/).pop()}`); },
-    onProgress: (n) => { if (n > 0) { const el = box.querySelector('[data-live-t]'); if (el) el.dataset.n = n; } },
+    onEvent: (p) => {
+      if (p?.waiting) { now('Esperando su turno en el puente…'); return; }
+      if (p?.lost) { now('No se pudo leer el avance del puente; el pedido sigue.'); return; }
+      for (const e of p?.events ?? (p?.kind ? [p] : [])) {
+        last = Date.now();
+        const what = WHAT[e.kind] ?? e.kind;
+        const line = `${what}${e.target ? ` ${String(e.target).split(/[\\/]/).slice(-2).join('/')}` : ''}`;
+        if (line === prev && (e.kind === 'write' || e.kind === 'think')) continue;
+        prev = line; add(line); now('Trabajando…');
+      }
+    },
+    onProgress: (n) => { if (n > 0) { last = Date.now(); now(`Escribiendo: ${n.toLocaleString('es')} caracteres…`); } else if (n < 0) now('Tu IA leyó el pedido y está pensando…'); },
     stop: () => clearInterval(t),
   };
 }
@@ -520,7 +548,12 @@ async function run(system, text, label, box) {
   await loadLearned();
   const feed = liveFeed(box);
   ctl = new AbortController();
-  const folder = claude() ? lentFolder()?.id ?? '' : '';
+  // The AI writes its answer as files in its own «salida» inside the lent folder: a folder lent «solo leer» left it
+  // unable to (his report, 2026-11-28: «puedes solo leer», and it stopped). For a guide the folder is lent to read and
+  // write files; the instructions say it writes only in «salida» and never changes the student's files.
+  const lent = claude() ? lentFolder() : null;
+  if (lent && lent.mode === 'read') await ai.changeBridgeFolder(lent.id, { mode: 'write' }).catch((e) => console.warn('folder mode', e));
+  const folder = lent?.id ?? '';
   const cont = claude() && contOn() ? sessionOf() : '';
   try {
     // The files the person brought as they are (PDFs, pictures), kept on this device when the guide was created.
