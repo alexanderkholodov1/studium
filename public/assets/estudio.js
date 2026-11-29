@@ -1138,9 +1138,15 @@ export async function openEstudio(id) {
     G = await loadGuide(id).catch((e) => { console.warn(e); return null; });
     if (!G) { r.innerHTML = '<p class="tjg-status">Esa guía no existe, o no es tuya. <a href="#/estudiar">Volver</a></p>'; return; }
     G.viewer = uid();
-    // The wait for «Seguir con el resto» used to live on one device and hid the other topics; it lives now in the guide's
-    // history (G.rest, from the latest version). The old key is dropped.
-    keepLocal('studium-lb-rest', id, null);
+    // The wait for «Seguir con el resto» used to live on one device (and hid the other topics); it lives now in the
+    // guide's history (G.rest, from the latest version). The request kept on this device is longer than any other copy
+    // (the AI log keeps 20 000 characters): it is taken into the wait, saved with the next version, and only then the old
+    // key goes.
+    const was = local('studium-lb-rest')[id];
+    if (was?.note && G.rest) {
+      if (was.note.length > (G.rest.nota ?? '').length && was.note.startsWith((G.rest.nota ?? '').slice(0, 300))) G.rest = { ...G.rest, nota: was.note };
+      else keepLocal('studium-lb-rest', id, null);
+    }
     answers.clear(); walked.clear(); sim = { done: false }; deck = null;
     loadLearned();
   }
