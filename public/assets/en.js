@@ -1102,7 +1102,7 @@ Object.assign(EN, {
   'Pega primero lo que te devolvió tu IA.': 'Paste first what your AI returned.', 'No se pudo volver a leer este archivo.': 'This file could not be read again.',
   // what the errors say
   'No hubo conexión con tu IA. Revisa tu internet.': 'There was no connection with your AI. Check your internet.',
-  'Claude está saturado en este momento. Studium vuelve a probar en un rato.': 'Claude is overloaded right now. Studium tries again in a while.',
+  'Claude está saturado en este momento. Pídelo otra vez en unos minutos.': 'Claude is overloaded right now. Ask again in a few minutes.',
   'Tu cuenta de la API de OpenAI no tiene saldo. Una suscripción de ChatGPT no incluye la API: puedes usar Codex con el puente, Gemini gratis, OpenRouter o Puter, o hacerlo por chat.': 'Your OpenAI API account has no balance. A ChatGPT subscription does not include the API: you can use Codex with the bridge, free Gemini, OpenRouter or Puter, or do it by chat.',
   'Tu cuenta de la API de Anthropic no tiene saldo. Una suscripción de claude.ai, gratis o Pro, no incluye la API. Puedes usar Claude Code con el puente, Gemini gratis, OpenRouter o Puter, o hacerlo por chat.': 'Your Anthropic API account has no balance. A claude.ai subscription, free or Pro, does not include the API. You can use Claude Code with the bridge, free Gemini, OpenRouter or Puter, or do it by chat.',
   'Tu cuenta de Puter usó todo lo que tenía disponible. Elige otra IA para lo que falta.': 'Your Puter account used all it had available. Choose another AI for what is left.',
@@ -1112,8 +1112,9 @@ Object.assign(EN, {
   'Esta parte es demasiado grande para tu IA. Prueba con menos páginas.': 'This part is too large for your AI. Try fewer pages.',
   'Usaste los pedidos gratis de hoy en Gemini. Se renuevan a medianoche de California.': 'You used today’s free requests on Gemini. They renew at midnight in California.',
   'Usaste los pedidos gratis de hoy en OpenRouter. Se renuevan a medianoche UTC.': 'You used today’s free requests on OpenRouter. They renew at midnight UTC.',
-  'Tu IA pidió una pausa: demasiados pedidos seguidos. Studium espera y sigue solo.': 'Your AI asked for a pause: too many requests in a row. Studium waits and goes on by itself.',
-  'Tu IA está con problemas en este momento. Studium vuelve a probar en un rato.': 'Your AI is having trouble right now. Studium tries again in a while.',
+  'Tu IA pidió una pausa: demasiados pedidos seguidos. Espera un momento y pídelo otra vez.': 'Your AI asked for a pause: too many requests in a row. Wait a moment and ask again.',
+  'Studium lo vuelve a intentar solo en unos minutos.': 'Studium tries it again by itself in a few minutes.', 'Studium sigue solo cuando pase la pausa.': 'Studium goes on by itself when the pause ends.',
+  'Tu IA está con problemas en este momento. Pídelo otra vez en unos minutos, o elige otra IA.': 'Your AI is having trouble right now. Ask again in a few minutes, or choose another AI.',
   'El puente no responde. Ábrelo otra vez en tu computadora (node studium-bridge.mjs) y pulsa «Seguir».': 'The bridge does not answer. Open it again on your computer (node studium-bridge.mjs) and press “Go on”.',
   'El puente cambió su código de enlace. Vuelve a enlazarlo en Ajustes con el enlace que imprime.': 'The bridge changed its pairing code. Pair it again in Settings with the link it prints.',
   'El puente no acepta pedidos de esta página. Ábrelo con la versión que descargaste de Studium.': 'The bridge does not accept requests from this page. Open the version you downloaded from Studium.',
@@ -1147,7 +1148,7 @@ PATTERNS.push(
 );
 Object.assign(EN, {
   'Ya está en el grafo: márcalo para procesarlo otra vez': 'Already in the map: tick it to process it again',
-  'Tu IA devolvió una respuesta vacía. Studium vuelve a probar.': 'Your AI returned an empty answer. Studium tries again.',
+  'Tu IA devolvió una respuesta vacía. Pídelo otra vez; si se repite, elige otra IA.': 'Your AI returned an empty answer. Ask again; if it happens again, choose another AI.',
 });
 PATTERNS.push([/^(Claude Code|Codex|Antigravity|Esta IA) no lee escaneos ni fotos: elige otra IA para esta parte\.$/, (m, n) => `${n === 'Esta IA' ? 'This AI' : n} reads no scans or photos: choose another AI for this part.`]);
 

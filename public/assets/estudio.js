@@ -287,7 +287,7 @@ function opening() {
         }).join('')}</ul>` : ''}${G.statement ? `<details class="lb-inner"><summary>Ver el texto que leyó tu IA</summary><pre class="lb-src-text">${esc(G.statement.slice(0, 200000))}</pre></details>` : ''}</details>` : ''}
         ${o.razonamiento ? `<details><summary>Cómo leyó tu IA el material</summary>${md(o.razonamiento)}</details>` : ''}
       </div>
-      ${pendingHTML()}${pendingRestHTML()}
+      ${pendingHTML()}${restPointerHTML()}
     </section>`;
 }
 function topicHTML(t, i) {
@@ -304,6 +304,7 @@ function topicHTML(t, i) {
         ${s.bloques.map((b, j) => blockHTML(b, `${s.id}:${j}`)).join('')}
         </article>`).join('')}
       ${gotHTML(t, i)}
+      ${G.rest && G.rest.model === t.id ? pendingRestHTML() : ''}
     </section>`;
 }
 function finalHTML() {
@@ -457,10 +458,10 @@ async function lendFolder(here) {
 }
 // What happens with the bridge, said whenever it matters and it is not working here (his words: never offer another AI
 // in silence; every «what if» of the bridge says what happened and what to do).
-function bridgeNote() {
+function bridgeNote(always = false) {
   const st = ai.bridgeLive()?.state ?? '';
   if (!st || st === 'ok' || st === 'checking') return '';
-  if (st === 'unpaired' && !sessionOf() && !ai.bridgeOf()?.token) return '';
+  if (!always && st === 'unpaired' && !sessionOf() && !ai.bridgeOf()?.token) return '';
   const cmd = `<code>${esc(ai.bridgeCommand())}</code> <button type="button" class="lb-link" data-es="copy" data-text="${esc(ai.bridgeCommand())}">copiar</button>`;
   const say = {
     unpaired: `El puente no está enlazado en esta dirección (${esc(location.host)}), así que aquí no aparece tu Claude Code. Abre en este navegador el enlace que muestra la ventana del puente, o pega su código en <a href="#/ajustes">Ajustes → Tu IA → El puente</a>.`,
@@ -488,21 +489,52 @@ function runHTML() {
     ${claude() ? `<label class="lb-check"><input type="checkbox" data-es-watch ${ai.watchTerminal() ? 'checked' : ''}> Ver a Claude Code trabajar en su ventana</label>` : ''}
     ${claude() && sessionOf() ? `<label class="lb-check"><input type="checkbox" data-es-cont ${contOn() ? 'checked' : ''}> Seguir la sesión de Claude Code que escribió esta guía <small>recuerda todo lo que leyó e hizo</small></label>` : ''}</div>`;
 }
-function askPanel() {
-  return `<div class="lb-askpanel" hidden><form data-es-form>
-      <h3>Pedir un cambio a tu IA <button type="button" class="lb-icon lb-min" data-es="ask-hide" aria-label="Ocultar; tu IA sigue trabajando" title="Ocultar (Esc); tu IA sigue trabajando">–</button></h3>
-      <p class="lb-mut">Dile qué está mal o qué quieres distinto, con tus palabras y tan largo como haga falta. Tu IA lo aplica a <b>toda la guía</b>, no solo donde lo señalas, y aprende de tu corrección para las próximas guías.</p>
-      <textarea name="note" rows="8" maxlength="30000" placeholder="Por ejemplo: qué sobra, qué no se entiende, qué gráfica no sirve, cómo la quieres…"></textarea>
-      <label class="lb-check"><input type="checkbox" name="first" ${firstOn() ? 'checked' : ''}> Primero rehaz un tema y muéstramelo; si me gusta, sigue con el resto</label>
+// Two uses, one panel: a new change, or «Seguir con el resto» of a change seen first in one topic. The second never
+// starts on its own (his words, 2026-11-29: it must open the settings first, so he chooses the AI and whether it
+// continues the same Claude Code session; he did not want the same context).
+function askPanel(mode = 'change') {
+  const rest = mode === 'rest' && G.rest ? G.rest : null;
+  const i = rest ? G.outline.temas.findIndex((t) => t.id === rest.model) : -1;
+  const left = rest ? G.outline.temas.filter((t) => !G.topics[t.id]).length : 0;
+  return `<div class="lb-askpanel" hidden><form data-es-form data-mode="${rest ? 'rest' : 'change'}">
+      <h3>${rest ? 'Seguir con el resto' : 'Pedir un cambio a tu IA'} <button type="button" class="lb-icon lb-min" data-es="ask-hide" aria-label="Ocultar; tu IA sigue trabajando" title="Ocultar (Esc); tu IA sigue trabajando">–</button></h3>
+      ${rest
+    ? `<p class="lb-mut">Tu IA reescribe ${left === 1 ? 'el otro tema' : `los otros ${left} temas`} como ${i >= 0 ? `el tema ${i + 1}, «${esc(G.outline.temas[i].titulo)}»` : 'el tema que leíste'}, con estos cambios. Si al leerlo viste algo más, añádelo.</p>`
+    : '<p class="lb-mut">Dile qué está mal o qué quieres distinto, con tus palabras y tan largo como haga falta. Tu IA lo aplica a <b>toda la guía</b>, no solo donde lo señalas, y aprende de tu corrección para las próximas guías.</p>'}
+      <textarea name="note" rows="8" maxlength="30000" placeholder="Por ejemplo: qué sobra, qué no se entiende, qué gráfica no sirve, cómo la quieres…">${rest ? esc(rest.note) : ''}</textarea>
+      ${rest ? '' : `<label class="lb-check"><input type="checkbox" name="first" ${firstOn() ? 'checked' : ''}> Primero rehaz un tema y muéstramelo; si me gusta, sigue con el resto</label>`}
       ${runHTML()}
-      <p class="lb-btns"><button type="submit" class="lb-btn primary">Pedir el cambio</button><button type="button" class="lb-btn" data-es="ask-close">Cancelar</button></p>
+      <p class="lb-btns"><button type="submit" class="lb-btn primary">${rest ? 'Seguir con el resto' : 'Pedir el cambio'}</button><button type="button" class="lb-btn" data-es="ask-close">Cancelar</button></p>
       <div data-live></div></form></div>`;
 }
-function pendingRestHTML() {
+// Opens the panel as a new change or as «Seguir con el resto»; while the AI works it is only shown again, never redrawn
+// (that would drop what the AI is doing).
+function openAsk(r, mode) {
+  $('.lb-more', r)?.removeAttribute('open');
+  // By default the change goes to the Claude Code session that wrote the guide (his words, 2026-11-28), when the
+  // bridge answers: the choice is set to Claude Code and its options are drawn again.
+  const toClaude = () => { if (sessionOf() && !claude() && ai.connected().includes('bridge:claude')) ai.setChoice('solution', { provider: 'bridge:claude', model: '', effort: '' }); };
+  toClaude();
+  let p = $('.lb-askpanel', r);
+  if (!ctl && p) { p.outerHTML = askPanel(mode); p = $('.lb-askpanel', r); }
+  p.hidden = false;
+  if (!ctl) p.querySelector('textarea')?.focus();
+  ai.checkBridge().then(() => ai.bridgeFolders().catch(() => {})).then(() => { if (ctl) return; toClaude(); for (const box of r.querySelectorAll('.lb-askpanel .lb-run')) box.outerHTML = runHTML(); }).catch(() => {});
+}
+// The decision on a topic rewritten first goes right after that topic, where it was just read (his report, 2026-11-29:
+// at the top, before the topic, it was confusing: he pressed «Seguir con el resto» not knowing what it did). The top of
+// the guide only says where it is.
+function restPointerHTML() {
+  if (!G.rest || G.readonly) return '';
+  const i = G.outline.temas.findIndex((t) => t.id === G.rest.model);
+  if (i < 0 || !G.topics[G.rest.model]) return pendingRestHTML(true);
+  return `<p class="lb-rest-note">Tu IA rehízo con tus cambios <a href="#lb-${esc(G.rest.model)}" data-es="go">el tema ${i + 1}, «${esc(G.outline.temas[i].titulo)}»</a>. Léelo: al final del tema decides si sigue igual con los demás.</p>`;
+}
+function pendingRestHTML(top = false) {
   if (!G.rest || G.readonly) return '';
   const model = G.outline.temas.find((t) => t.id === G.rest.model);
   const left = G.outline.temas.filter((t) => !G.topics[t.id]).length;
-  return `<div class="lb-rest"><p><b>Así queda con tus cambios.</b> Lee ${model ? `el tema «${esc(model.titulo)}»` : 'el tema reescrito'}${left ? ` y, si te gusta, sigo con ${left === 1 ? 'el otro tema' : `los otros ${left} temas`} igual.` : '.'}</p>
+  return `<div class="lb-rest"><p><b>Así queda con tus cambios.</b> ${top ? `Lee ${model ? `el tema «${esc(model.titulo)}»` : 'el tema reescrito'}` : 'Si te gusta este tema'}${left ? `${top ? ' y, si te gusta,' : ','} sigo con ${left === 1 ? 'el otro tema' : `los otros ${left} temas`} igual. Antes eliges con qué IA y si sigue la misma sesión.` : '.'}</p>
       <p class="lb-btns">${left ? '<button type="button" class="lb-btn primary" data-es="rest">Seguir con el resto</button>' : ''}${G.undo ? '<button type="button" class="lb-btn" data-es="undo">Deshacer</button>' : ''}<button type="button" class="lb-btn" data-es="ask-open">Pedir otro cambio</button></p><div data-live></div></div>`;
 }
 // What the AI is doing, live.
@@ -511,9 +543,13 @@ function liveFeed(box) {
   // What the AI does, live (his words: «no muestra absolutamente nada»): the bridge sends its steps as a list of events
   // (GET /v1/progress: { events: [{ kind, target }] }, or { waiting } / { lost }). If nothing happens for a while, the
   // page says so and what to do, instead of a clock that runs forever.
-  box.innerHTML = '<div class="lb-live"><p class="lb-live-h"><span class="lb-dot"></span> <b>Tu IA trabaja</b> <span class="lb-mut" data-live-t></span> <button type="button" class="lb-link" data-es="stop">Detener</button></p><p class="lb-mut" data-live-now>Enviando el pedido a tu IA…</p><ol class="lb-live-log"></ol><p class="lb-warn" data-live-quiet hidden></p></div>';
+  // Which AI works is said, so a request that went to another AI than the one expected is seen at once.
+  const who = ai.label(ai.choice('solution'));
+  box.innerHTML = `<div class="lb-live"><p class="lb-live-h"><span class="lb-dot"></span> <b>Tu IA trabaja</b> <span class="lb-mut">(${esc(who)})</span> <span class="lb-mut" data-live-t></span> <button type="button" class="lb-link" data-es="stop">Detener</button></p><p class="lb-mut" data-live-now>Enviando el pedido a tu IA…</p><ol class="lb-live-log"></ol><p class="lb-warn" data-live-quiet hidden></p></div>`;
   const started = Date.now();
   let last = Date.now();
+  let heard = false; // anything at all from the AI: a step, characters written
+  let lost = 0; // reads of the bridge's progress that failed in a row
   const now = (text) => { const el = box.querySelector('[data-live-now]'); if (el) el.textContent = text; };
   const t = setInterval(() => {
     const el = box.querySelector('[data-live-t]');
@@ -525,6 +561,9 @@ function liveFeed(box) {
     const quiet = box.querySelector('[data-live-quiet]');
     const idle = (Date.now() - last) / 60000;
     if (quiet) {
+      // Nothing from the AI yet after a minute, or the bridge no longer answers: said then, not after four minutes.
+      if (lost >= 8) { quiet.hidden = false; quiet.textContent = 'El puente dejó de responder: tu IA no está recibiendo ni enviando nada. Pulsa «Detener», revisa la ventana del puente y vuelve a pedirlo.'; return; }
+      if (!heard && s >= 60) { quiet.hidden = false; quiet.textContent = `Hace ${s} s que se envió el pedido y todavía no llega nada de tu IA. ${claude() ? 'Mira la ventana de Claude Code: si no se abrió o no muestra nada, pulsa «Detener».' : 'Si sigue así, pulsa «Detener» y prueba con otra IA.'}`; return; }
       quiet.hidden = idle < 4;
       quiet.textContent = `Tu IA no hace nada desde hace ${Math.floor(idle)} minutos. Mira su ventana: si dice que terminó, que no puede o que espera algo de ti, ciérrala o pulsa «Detener»; lo que ya escribió se puede recoger.`;
     }
@@ -534,23 +573,33 @@ function liveFeed(box) {
   let prev = '';
   return {
     onEvent: (p) => {
+      if (p?.lost) { lost += 1; now('No se pudo leer el avance del puente.'); return; }
+      lost = 0;
       if (p?.waiting) { now('Esperando su turno en el puente…'); return; }
-      if (p?.lost) { now('No se pudo leer el avance del puente; el pedido sigue.'); return; }
       for (const e of p?.events ?? (p?.kind ? [p] : [])) {
-        last = Date.now();
+        last = Date.now(); heard = true;
         const what = WHAT[e.kind] ?? e.kind;
         const line = `${what}${e.target ? ` ${String(e.target).split(/[\\/]/).slice(-2).join('/')}` : ''}`;
         if (line === prev && (e.kind === 'write' || e.kind === 'think')) continue;
         prev = line; add(line); now('Trabajando…');
       }
     },
-    onProgress: (n) => { if (n > 0) { last = Date.now(); now(`Escribiendo: ${n.toLocaleString('es')} caracteres…`); } else if (n < 0) now('Tu IA leyó el pedido y está pensando…'); },
+    onProgress: (n) => { if (n > 0) { last = Date.now(); heard = true; now(`Escribiendo: ${n.toLocaleString('es')} caracteres…`); } else if (n < 0) now('Tu IA leyó el pedido y está pensando…'); },
     stop: () => { clearInterval(t); const fab = root()?.querySelector('.lb-ask'); if (fab) { fab.classList.remove('busy'); fab.textContent = 'Pedir un cambio a tu IA'; } },
   };
 }
 let ctl = null;
 async function run(system, text, label, box, pend = null) {
   await loadLearned();
+  // The bridge is asked first: with it closed or not paired here, no clock starts (his report, 2026-11-29: «Tu IA
+  // trabaja» counted over a minute with the bridge not connected).
+  if (claude()) {
+    const st = (await ai.checkBridge().catch(() => ({ state: 'closed' }))).state;
+    if (st !== 'ok') {
+      for (const b of root().querySelectorAll('.lb-run')) b.outerHTML = runHTML();
+      throw Object.assign(new Error('El puente no está listo: no se envió nada a tu IA.'), { html: `No se envió nada a tu IA: ${bridgeNote(true).replace(/^<p class="lb-warn">|<\/p>$/g, '') || 'el puente no responde en esta computadora.'}` });
+    }
+  }
   const runId = ai.newRunId();
   if (pend && claude()) keepLocal(PENDING, G.id, { runId, label, at: Date.now(), ...pend });
   const feed = liveFeed(box);
@@ -756,7 +805,7 @@ async function busy(b, work) {
     console.error(e);
     const box = b ? boxOf(b) : null;
     const msg = e?.kind === 'cancel' ? 'Lo detuviste.' : e?.message || 'No se pudo.';
-    if (box) box.innerHTML = `<p class="lb-warn">${esc(msg)}</p>`; else ctx?.toast?.(msg);
+    if (box) box.innerHTML = `<p class="lb-warn">${e?.html ?? esc(msg)}</p>`; else ctx?.toast?.(msg);
     return null;
   } finally { if (b?.isConnected) b.disabled = was; }
 }
@@ -804,15 +853,8 @@ function wire(r) {
     if (kind === 'card-ok' || kind === 'card-no') { if (kind === 'card-ok') deck.known += 1; else deck.list.push(deck.list[deck.i]); deck.i += 1; deck.flipped = false; $('[data-cards]', r).innerHTML = cardsHTML(); $('.lb-flip', r)?.focus(); return; }
     if (kind === 'cards-again') { deck = null; $('[data-cards]', r).innerHTML = cardsHTML(); return; }
     if (kind === 'vis') { await busy(b, async () => { await setVisibility(b.dataset.v); repaint(); ctx?.toast?.(b.dataset.v === 'private' ? 'Ahora solo la ves tú.' : b.dataset.v === 'link' ? 'Lista: la lee quien tenga el enlace.' : 'Lista: aparece en Studium para todos.'); }); return; }
-    if (kind === 'ask-open') {
-      $('.lb-more', r)?.removeAttribute('open');
-      // By default the change goes to the Claude Code session that wrote the guide (his words, 2026-11-28), when the
-      // bridge answers: the choice is set to Claude Code and its options are drawn again.
-      if (sessionOf() && !claude() && ai.connected().includes('bridge:claude')) { ai.setChoice('solution', { provider: 'bridge:claude', model: '', effort: '' }); for (const box of r.querySelectorAll('.lb-run')) box.outerHTML = runHTML(); }
-      const p = $('.lb-askpanel', r); p.hidden = false; p.querySelector('textarea')?.focus();
-      ai.checkBridge().then(() => ai.bridgeFolders().catch(() => {})).then(() => { if (sessionOf() && !claude() && ai.connected().includes('bridge:claude')) ai.setChoice('solution', { provider: 'bridge:claude', model: '', effort: '' }); for (const box of r.querySelectorAll('.lb-askpanel .lb-run')) box.outerHTML = runHTML(); }).catch(() => {});
-      return;
-    }
+    if (kind === 'ask-open') { openAsk(r, 'change'); return; }
+    if (kind === 'rest') { openAsk(r, 'rest'); return; }
     if (kind === 'bridge-check') { await busy(b, async () => { await ai.checkBridge(); await ai.bridgeFolders().catch(() => {}); for (const box of r.querySelectorAll('.lb-run')) box.outerHTML = runHTML(); }); return; }
     if (kind === 'folder') { await busy(b, async () => { const f = await lendFolder(!!b.dataset.here); ctx?.toast?.(`Tu IA trabajará en «${f.name}».`); for (const box of r.querySelectorAll('.lb-run')) box.outerHTML = runHTML(); }); return; }
     // Hiding the panel never stops the AI (his words: it could not be hidden to keep reading while it worked).
@@ -823,7 +865,6 @@ function wire(r) {
     if (kind === 'undo') { await busy(b, async () => { await undoChange(); repaint(); ctx?.toast?.('Volvió como estaba antes del último cambio.'); }); return; }
     if (kind === 'write') { stopped = false; await busy(b, async () => { await write(boxOf(b)); repaint(); }); return; }
     if (kind === 'write-topic') { stopped = false; await busy(b, async () => { await writeTopic(b.dataset.t, b.closest('.lb-card').appendChild(Object.assign(document.createElement('div'), { dataset: { live: '' } }))); repaint(); }); return; }
-    if (kind === 'rest') { stopped = false; await busy(b, async () => { const w = await askRest(boxOf(b)); repaint(); ctx?.toast?.(`Listo: ${w.length} ${w.length === 1 ? 'tema reescrito' : 'temas reescritos'} con tus cambios.`); }); return; }
   });
   r.addEventListener('keydown', (ev) => {
     const panel = r.querySelector('.lb-askpanel');
@@ -849,6 +890,19 @@ function wire(r) {
     const form = ev.target;
     const note = String(new FormData(form).get('note') ?? '').trim();
     if (!note) { form.querySelector('textarea').focus(); return; }
+    stopped = false;
+    if (form.dataset.mode === 'rest') {
+      if (!G.rest) return;
+      if (note !== G.rest.note) { G.rest = { ...G.rest, note }; keepLocal(REST, G.id, G.rest); }
+      const next = G.outline.temas.find((t) => !G.topics[t.id])?.id;
+      await busy(form.querySelector('[type=submit]'), async () => {
+        const w = await askRest(form.querySelector('[data-live]'));
+        repaint();
+        document.getElementById(`lb-${next ?? 'inicio'}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        ctx?.toast?.(`Listo: ${w.length} ${w.length === 1 ? 'tema reescrito' : 'temas reescritos'} con tus cambios.`);
+      });
+      return;
+    }
     // A converted older guide may become several topics: the first one alone is offered even if it had one.
     const first = form.querySelector('[name=first]').checked && (G.legacy || (G.outline?.temas.length ?? 0) > 1);
     stopped = false;

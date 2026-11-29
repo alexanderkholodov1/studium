@@ -176,7 +176,15 @@ try {
   ok('the lesson is kept for the admins (the person is told)', /anotó 1 aprendizaje/.test(lessonToast) || await B.js(`return !!document.body.innerText.match(/anotó 1 aprendizaje/)`), lessonToast.slice(0, 200));
   const sess = await B.js(`const F = await import('https://www.gstatic.com/firebasejs/12.8.0/firebase-firestore-lite.js'); const { db } = await import('/studium/assets/data.js'); return (await F.getDoc(F.doc(db, 'trabajos', '${gid}'))).data().session ?? ''`);
   ok('the Claude Code session is kept in the guide itself', sess === 'sess-1234-5678-abcd', sess);
-  await click('.lb-rest [data-es="rest"]');
+  // His report (2026-11-29): the decision sat at the top, before the topic it is about; it goes right after that topic.
+  const place = await B.js(`const box = document.querySelector('.lb-rest'); return { inT1: !!box?.closest('#lb-T1'), afterGot: !!box?.previousElementSibling?.matches('.lb-got'), pointer: document.querySelector('#lb-inicio .lb-rest-note')?.innerText ?? '' }`);
+  ok('the decision on the first topic is right after that topic, and the top only points to it', place.inT1 && place.afterGot && /el tema 1/.test(place.pointer), JSON.stringify(place));
+  // …and «Seguir con el resto» opens the settings first (the AI, the same session or a new one), never runs at once.
+  await click('.lb-rest [data-es="rest"]'); await W(400);
+  const restPanel = await B.js(`const p = document.querySelector('.lb-askpanel'); return { shown: !p.hidden, mode: p.querySelector('form').dataset.mode, note: p.querySelector('textarea').value, cont: !!p.querySelector('[data-es-cont]'), first: !!p.querySelector('[name=first]'), runs: window.__runs.length, btn: p.querySelector('[type=submit]').textContent }`);
+  ok('«Seguir con el resto» opens the settings with the same request, and sends nothing yet', restPanel.shown && restPanel.mode === 'rest' && /demasiado larga/.test(restPanel.note) && restPanel.cont && !restPanel.first && restPanel.runs === 1 && /Seguir con el resto/.test(restPanel.btn), JSON.stringify({ ...restPanel, note: restPanel.note.length }));
+  await B.shot('06b-seguir-ajustes');
+  await click('.lb-askpanel [type=submit]');
   await B.wait(`!document.querySelector('.lb-rest') && document.getElementById('lb-T2') && !document.querySelector('#lb-T2.lb-missing')`, 20000).catch(() => {});
   const after2 = await B.js(`return { t2: document.getElementById('lb-T2')?.innerText ?? '', rest: !!document.querySelector('.lb-rest'), cont: window.__runs[1]?.continue ?? '', sys: window.__runs[1]?.system ?? '' }`);
   ok('«Seguir con el resto» rewrites the other topics like the approved one', /T2 REESCRITO/.test(after2.t2) && !after2.rest && /lo aprobó/.test(after2.sys), JSON.stringify({ ...after2, sys: after2.sys.length }));
@@ -197,11 +205,24 @@ try {
   await B.wait(`document.querySelector('.lb-rest')`, 20000).catch(() => {});
   const conv1 = await B.js(`return { sys: window.__runs[0]?.system ?? '' }`);
   ok('converting an older guide: the AI gets it with the instruction to convert it', /no está en el formato "libro"/.test(conv1.sys) && /OBJETIVO-INUTIL/.test(conv1.sys), `${conv1.sys.length}`);
-  await click('.lb-rest [data-es="rest"]');
+  await click('.lb-rest [data-es="rest"]'); await W(300);
+  await click('.lb-askpanel [type=submit]');
   await B.wait(`!document.querySelector('.lb-rest')`, 20000).catch(() => {});
   await W(800);
   const left = await B.js(`const F = await import('https://www.gstatic.com/firebasejs/12.8.0/firebase-firestore-lite.js'); const { db } = await import('/studium/assets/data.js'); return (await F.getDocs(F.collection(db, 'trabajos', '${oid}', 'hitos'))).docs.map((d) => d.id).sort()`);
   ok('…and once converted whole, the old chapters are removed', JSON.stringify(left) === '["T1","T2"]', JSON.stringify(left));
+
+  // --- His report (2026-11-29): with the bridge closed, «Tu IA trabaja» counted for over a minute. Now nothing starts.
+  const cid = await make(outline, { T1, T2 });
+  await bridge([]);
+  await B.js(`location.hash = '#/estudio/${cid}'; return 1;`);
+  await B.wait(`document.querySelector('.lb-app .lb-ask')`, 15000);
+  await click('.lb-ask'); await W(300);
+  await B.js(`const f0 = window.fetch; window.fetch = (u, o) => (/127\.0\.0\.1:41799/.test(String(u)) ? Promise.reject(new TypeError('Failed to fetch')) : f0(u, o)); document.querySelector('.lb-askpanel textarea').value = 'Más corta.'; document.querySelector('.lb-askpanel [type=submit]').click(); return 1;`);
+  await W(3500);
+  const closed = await B.js(`const p = document.querySelector('.lb-askpanel [data-live]'); return { text: p?.innerText ?? '', clock: !!p?.querySelector('.lb-live'), runs: window.__runs.length, fab: document.querySelector('.lb-ask').textContent }`);
+  ok('with the bridge closed nothing is sent, no clock runs, and the page says what to do', !closed.clock && closed.runs === 0 && /No se envió nada/.test(closed.text) && /cerrado|no responde/.test(closed.text) && !/trabaja/.test(closed.fab), JSON.stringify(closed));
+  await B.js(`window.fetch = window.__f0; return 1;`);
 
   // --- A request whose page was closed while the AI worked: collected afterwards from the bridge, with no new request.
   const pid = await make(outline, { T1, T2 });

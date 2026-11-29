@@ -3997,6 +3997,7 @@ canvas.prop { display: block; }
 .lb-warn { padding: 8px 12px; border-radius: 12px; background: color-mix(in oklab, var(--lb-bad) 12%, transparent); }
 .lb-rest { margin: 20px 0; padding: 14px 18px; border: 2px solid var(--lb-good); border-radius: 18px; background: color-mix(in oklab, var(--lb-good) 9%, var(--lb-paper)); }
 .lb-rest p { margin: 0 0 6px; }
+.lb-rest-note { margin: 16px 0 0; padding: 10px 14px; border-left: 4px solid var(--lb-good); border-radius: 0 12px 12px 0; background: color-mix(in oklab, var(--lb-good) 7%, var(--lb-paper)); }
 .lb-live { margin-top: 12px; padding: 10px 12px; border-radius: 12px; background: var(--lb-tint); }
 .lb-live-h { display: flex; gap: 8px; align-items: center; margin: 0; }
 .lb-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--lb-good); animation: lb-blink 1.2s infinite; }

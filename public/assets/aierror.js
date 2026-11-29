@@ -91,7 +91,7 @@ export function classify({ way = '', status = 0, message = '', body = null, head
 
   if (way === 'anthropic') {
     if (/credit balance is too low|purchase credits|billing/i.test(text)) return new AIError(`Tu cuenta de la API de Anthropic no tiene saldo. ${NO_API}`, opts('account'));
-    if (status === 529 || /overloaded/i.test(text)) return new AIError('Claude está saturado en este momento. Studium vuelve a probar en un rato.', opts('transient'));
+    if (status === 529 || /overloaded/i.test(text)) return new AIError('Claude está saturado en este momento. Pídelo otra vez en unos minutos.', opts('transient'));
   }
   if (way === 'openai' && /insufficient_quota|exceeded your current quota|billing/i.test(text)) {
     return new AIError('Tu cuenta de la API de OpenAI no tiene saldo. Una suscripción de ChatGPT no incluye la API: puedes usar Codex con el puente, Gemini gratis, OpenRouter o Puter, o hacerlo por chat.', opts('account'));
@@ -121,8 +121,8 @@ export function classify({ way = '', status = 0, message = '', body = null, head
       return new AIError(`Usaste los pedidos gratis de hoy en OpenRouter. Se renuevan ${when(at)}. Mientras tanto puedes elegir otra IA.`, opts('daily', at));
     }
     const wait = retryAfterOf(headers) || delayOf(body?.error?.details?.find?.((d) => d.retryDelay)?.retryDelay) || delayOf(text.match(/retry in ([\d.]+\s*m?s)/i)?.[1]) || 30 * SECOND;
-    return new AIError('Tu IA pidió una pausa: demasiados pedidos seguidos. Studium espera y sigue solo.', opts('rate', now + Math.min(wait, 30 * MINUTE)));
+    return new AIError('Tu IA pidió una pausa: demasiados pedidos seguidos. Espera un momento y pídelo otra vez.', opts('rate', now + Math.min(wait, 30 * MINUTE)));
   }
-  if (status >= 500) return new AIError('Tu IA está con problemas en este momento. Studium vuelve a probar en un rato.', opts('transient'));
+  if (status >= 500) return new AIError('Tu IA está con problemas en este momento. Pídelo otra vez en unos minutos, o elige otra IA.', opts('transient'));
   return new AIError(`Tu IA respondió: ${String(message || flat(body)).slice(0, 220)}`, opts('job'));
 }

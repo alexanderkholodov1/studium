@@ -212,13 +212,16 @@ export function createQueue({ store, process, now = () => Date.now(), timers = g
         job.error = String(e?.message ?? e);
         if (kind === 'rate' || kind === 'daily') {
           job.state = 'waiting'; job.retryAt = e.retryAt || now() + backoff;
+          // Only the queue really waits and goes on: it says so here, never in the error itself (his report, 2026-11-29:
+          // a guide said «Studium vuelve a probar» and nothing tried again).
+          if (kind === 'rate') job.error = `${job.error} Studium sigue solo cuando pase la pausa.`;
           status.note = job.error;
           // A daily limit holds every part: they all go to the same AI.
           if (kind === 'daily') for (const j of jobs.values()) if (j.state === 'waiting') j.retryAt = Math.max(j.retryAt ?? 0, job.retryAt);
         } else if (kind === 'transient') {
           job.attempts += 1;
           if (job.attempts >= RETRIES) job.state = 'error';
-          else { job.state = 'waiting'; job.retryAt = now() + backoff * 2 ** (job.attempts - 1); }
+          else { job.state = 'waiting'; job.retryAt = now() + backoff * 2 ** (job.attempts - 1); job.error = `${job.error} Studium lo vuelve a intentar solo en unos minutos.`; }
         } else if (kind === 'account' || kind === 'model' || kind === 'cancel') {
           // The account or its model cannot do it (no free model left): the queue stops once, with one message,
           // instead of failing every part the same way.

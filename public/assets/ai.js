@@ -800,7 +800,7 @@ export async function run({ system, text, files = [], maxTokens = 32000, onProgr
     rec.phase = 'done'; rec.ms = Date.now() - rec.started; rec.response = String(out.text ?? '').slice(0, 60000);
     logLine(rec, `Respondió en ${Math.round(rec.ms / 1000)} s: ${String(out.text ?? '').length} caracteres${out.truncated ? ' (cortado por el límite de largo)' : ''}.`);
     // An empty answer is a failure of the AI, never a result to review: it is tried again.
-    if (!String(out.text ?? '').trim() && !Object.keys(out.outputs ?? {}).length) throw new AIError('Tu IA devolvió una respuesta vacía. Studium vuelve a probar.', { kind: 'transient', way });
+    if (!String(out.text ?? '').trim() && !Object.keys(out.outputs ?? {}).length) throw new AIError('Tu IA devolvió una respuesta vacía. Pídelo otra vez; si se repite, elige otra IA.', { kind: 'transient', way });
     return { ...out, ...meta, truncated: !!out.truncated };
   } catch (e) {
     if (signal?.aborted) { rec.phase = 'error'; logLine(rec, 'Cancelado por ti.'); throw new AIError('Cancelado.', { kind: 'cancel', way }); }
