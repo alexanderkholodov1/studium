@@ -146,8 +146,9 @@ try {
       if (path === '/v1/hello') return J({ name: 'studium-bridge', version: ai.BRIDGE_VERSION });
       if (path === '/v1/status') return J({ version: ai.BRIDGE_VERSION, cwd: '', engines });
       if (path === '/v1/folders') return J({ folders: [], modes: {} });
-      if (path === '/v1/progress') return J({ total: 0, events: [] });
-      if (path === '/v1/run') { const body = JSON.parse(o.body); window.__runs.push(body); const a = window.__answers.shift() ?? {}; return new Promise((res) => setTimeout(() => res(new Response(JSON.stringify({ text: 'Listo.', outputs: a, session: 'sess-1234-5678-abcd', continued: !!body.continue }), { status: 200, headers: { 'content-type': 'application/json' } })), 600)); }
+      if (path === '/v1/progress') return J({ total: 2, events: [{ kind: 'Read', target: 'C:/curso/apuntes.pdf' }, { kind: 'Write', target: 'C:/curso/.studium/run/salida/T1.json' }] });
+      if (path === '/v1/result') return J(window.__result ?? { unknown: true });
+      if (path === '/v1/run') { const body = JSON.parse(o.body); window.__runs.push(body); const a = window.__answers.shift() ?? {}; return new Promise((res) => setTimeout(() => res(new Response(JSON.stringify({ text: 'Listo.', outputs: a, session: 'sess-1234-5678-abcd', continued: !!body.continue }), { status: 200, headers: { 'content-type': 'application/json' } })), window.__slow ?? 600)); }
       return J({}); };
     await ai.checkBridge?.(); return 1;`);
   await bridge([{ 'esquema.json': JSON.stringify(libroB), 'T1.json': JSON.stringify(T1b), 'aprendizajes.json': JSON.stringify([{ texto: 'Ve directo a lo que se enseña; lo que se aprenderá va plegado.', porque: 'El estudiante perdió tiempo leyendo resúmenes.' }]) }, { 'T2.json': JSON.stringify(T2b) }]);
@@ -157,7 +158,13 @@ try {
   await click('.lb-ask'); await W(300);
   const panel = await B.js(`const p = document.querySelector('.lb-askpanel'); return { shown: !p.hidden, max: p.querySelector('textarea').maxLength, first: p.querySelector('[name=first]').checked }`);
   ok('«Pedir un cambio» takes a long text and, by default, rewrites one topic first', panel.shown && panel.max === 30000 && panel.first, JSON.stringify(panel));
-  await B.js(`const t = document.querySelector('.lb-askpanel textarea'); t.value = ${JSON.stringify('Es demasiado larga y no va directo a enseñar. '.repeat(60))}; document.querySelector('.lb-askpanel [type=submit]').click(); return 1;`);
+  await B.js(`window.__slow = 4000; const t = document.querySelector('.lb-askpanel textarea'); t.value = ${JSON.stringify('Es demasiado larga y no va directo a enseñar. '.repeat(60))}; document.querySelector('.lb-askpanel [type=submit]').click(); return 1;`);
+  // His report: the panel could not be hidden while the AI worked, and Esc did nothing; the page showed nothing.
+  await W(2600);
+  const working = await B.js(`const log = document.querySelector('.lb-askpanel .lb-live-log')?.innerText ?? ''; document.querySelector('.lb-askpanel textarea').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return { log, hidden: document.querySelector('.lb-askpanel').hidden, fab: document.querySelector('.lb-ask').textContent }`);
+  ok('while the AI works, the page shows what it reads and writes', /Lee .*apuntes\.pdf/.test(working.log) && /Escribe .*T1\.json/.test(working.log), working.log);
+  ok('…Esc hides the panel and the AI keeps working, said on the floating button', working.hidden && /Tu IA trabaja/.test(working.fab), JSON.stringify(working));
+  await B.js(`window.__slow = 600; return 1;`);
   await B.wait(`document.querySelector('.lb-rest')`, 20000).catch(() => {});
   await W(800);
   await B.shot('06-primer-tema');
@@ -195,6 +202,18 @@ try {
   await W(800);
   const left = await B.js(`const F = await import('https://www.gstatic.com/firebasejs/12.8.0/firebase-firestore-lite.js'); const { db } = await import('/studium/assets/data.js'); return (await F.getDocs(F.collection(db, 'trabajos', '${oid}', 'hitos'))).docs.map((d) => d.id).sort()`);
   ok('…and once converted whole, the old chapters are removed', JSON.stringify(left) === '["T1","T2"]', JSON.stringify(left));
+
+  // --- A request whose page was closed while the AI worked: collected afterwards from the bridge, with no new request.
+  const pid = await make(outline, { T1, T2 });
+  await bridge([]);
+  await B.js(`localStorage.setItem('studium-lb-pending', JSON.stringify({ '${pid}': { runId: 'r-cerrada-123', label: 'Cambios en «Examen de prueba»', at: Date.now() - 60000, kind: 'change', note: 'Más corta.', first: false } })); window.__result = { text: 'Listo.', outputs: { 'esquema.json': ${JSON.stringify(JSON.stringify(libroB))}, 'T1.json': ${JSON.stringify(JSON.stringify(T1b))}, 'T2.json': ${JSON.stringify(JSON.stringify(T2b))} }, session: 'sess-1234-5678-abcd', model: 'claude-opus-5-5' }; location.hash = '#/estudio/${pid}'; return 1;`);
+  await B.wait(`document.querySelector('.lb-pending [data-es="collect"]')`, 20000).catch(() => {});
+  const pendT = await text('.lb-pending');
+  ok('a request left without applying is said, with «Buscar lo que escribió»', /quedó sin aplicar/.test(pendT), pendT.slice(0, 160));
+  await click('.lb-pending [data-es="collect"]');
+  await B.wait(`!document.querySelector('.lb-pending') && /NUEVO HILO/.test(document.querySelector('.lb-hilo')?.innerText ?? '')`, 20000).catch(() => {});
+  const coll = await B.js(`return { hilo: document.querySelector('.lb-hilo')?.innerText ?? '', t2: document.getElementById('lb-T2')?.innerText ?? '', runs: window.__runs.length, pend: localStorage.getItem('studium-lb-pending') }`);
+  ok('…and what the AI wrote is applied without asking it again', /NUEVO HILO/.test(coll.hilo) && /T2 REESCRITO/.test(coll.t2) && coll.runs === 0 && !/r-cerrada/.test(coll.pend ?? ''), JSON.stringify({ ...coll, t2: coll.t2.slice(0, 40) }));
 
   // --- A guide written from nothing.
   const nid = await make(null, {});

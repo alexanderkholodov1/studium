@@ -287,7 +287,7 @@ function opening() {
         }).join('')}</ul>` : ''}${G.statement ? `<details class="lb-inner"><summary>Ver el texto que leyó tu IA</summary><pre class="lb-src-text">${esc(G.statement.slice(0, 200000))}</pre></details>` : ''}</details>` : ''}
         ${o.razonamiento ? `<details><summary>Cómo leyó tu IA el material</summary>${md(o.razonamiento)}</details>` : ''}
       </div>
-      ${pendingRestHTML()}
+      ${pendingHTML()}${pendingRestHTML()}
     </section>`;
 }
 function topicHTML(t, i) {
@@ -487,7 +487,7 @@ function runHTML() {
 }
 function askPanel() {
   return `<div class="lb-askpanel" hidden><form data-es-form>
-      <h3>Pedir un cambio a tu IA</h3>
+      <h3>Pedir un cambio a tu IA <button type="button" class="lb-icon lb-min" data-es="ask-hide" aria-label="Ocultar; tu IA sigue trabajando" title="Ocultar (Esc); tu IA sigue trabajando">–</button></h3>
       <p class="lb-mut">Dile qué está mal o qué quieres distinto, con tus palabras y tan largo como haga falta. Tu IA lo aplica a <b>toda la guía</b>, no solo donde lo señalas, y aprende de tu corrección para las próximas guías.</p>
       <textarea name="note" rows="8" maxlength="30000" placeholder="Por ejemplo: qué sobra, qué no se entiende, qué gráfica no sirve, cómo la quieres…"></textarea>
       <label class="lb-check"><input type="checkbox" name="first" ${firstOn() ? 'checked' : ''}> Primero rehaz un tema y muéstramelo; si me gusta, sigue con el resto</label>
@@ -517,6 +517,8 @@ function liveFeed(box) {
     if (!el) { clearInterval(t); return; }
     const s = Math.round((Date.now() - started) / 1000);
     el.textContent = s < 120 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
+    const fab = root()?.querySelector('.lb-ask');
+    if (fab) { fab.classList.add('busy'); fab.textContent = `Tu IA trabaja · ${el.textContent}`; }
     const quiet = box.querySelector('[data-live-quiet]');
     const idle = (Date.now() - last) / 60000;
     if (quiet) {
@@ -540,12 +542,14 @@ function liveFeed(box) {
       }
     },
     onProgress: (n) => { if (n > 0) { last = Date.now(); now(`Escribiendo: ${n.toLocaleString('es')} caracteres…`); } else if (n < 0) now('Tu IA leyó el pedido y está pensando…'); },
-    stop: () => clearInterval(t),
+    stop: () => { clearInterval(t); const fab = root()?.querySelector('.lb-ask'); if (fab) { fab.classList.remove('busy'); fab.textContent = 'Pedir un cambio a tu IA'; } },
   };
 }
 let ctl = null;
-async function run(system, text, label, box) {
+async function run(system, text, label, box, pend = null) {
   await loadLearned();
+  const runId = ai.newRunId();
+  if (pend && claude()) keepLocal(PENDING, G.id, { runId, label, at: Date.now(), ...pend });
   const feed = liveFeed(box);
   ctl = new AbortController();
   // The AI writes its answer as files in its own «salida» inside the lent folder: a folder lent «solo leer» left it
@@ -558,7 +562,7 @@ async function run(system, text, label, box) {
   try {
     // The files the person brought as they are (PDFs, pictures), kept on this device when the guide was created.
     const files = await filesOf(G.id).catch(() => []);
-    const r = await ai.run({ system, text, files, task: 'solution', label, folder, cont, runId: ai.newRunId(), signal: ctl.signal, maxTokens: ai.longest(ai.choice('solution')), onEvent: feed.onEvent, onProgress: feed.onProgress });
+    const r = await ai.run({ system, text, files, task: 'solution', label, folder, cont, runId, signal: ctl.signal, maxTokens: ai.longest(ai.choice('solution')), onEvent: feed.onEvent, onProgress: feed.onProgress });
     if (r.session) await keepSession(r.session);
     if (cont) ctx?.toast?.(r.continued ? 'Siguió la misma sesión de Claude Code que escribió la guía.' : (r.note || 'Claude Code empezó una sesión nueva.'));
     await logAI(label, r, system);
@@ -619,8 +623,9 @@ async function dropLegacy() {
 
 async function write(box) {
   if (claude() && !ai.bridgeOld()) {
-    const r = await run(L.wholePrompt({ course: G.course, deadline: prefsFor().when, prefs: prefsFor() }), material(), `Guía completa de «${G.title}»`, box);
+    const r = await run(L.wholePrompt({ course: G.course, deadline: prefsFor().when, prefs: prefsFor() }), material(), `Guía completa de «${G.title}»`, box, { kind: 'write' });
     await adopt(r);
+    keepLocal(PENDING, G.id, null);
   } else {
     const r = await run(L.outlinePrompt({ course: G.course, deadline: prefsFor().when, prefs: prefsFor() }), material(), `Esquema de «${G.title}»`, box);
     await adopt(r);
@@ -645,13 +650,37 @@ async function writeTopic(id, box) {
 // The guide as the AI reads it to change it: the new format as it is; an older one with its content, to convert.
 const guideForAI = () => (G.legacy ? { formato: 'pasos (anterior)', esquema: { ...G.raw, razonamiento: undefined }, temas: G.chapters } : { esquema: { ...G.outline, razonamiento: undefined }, temas: Object.values(G.topics) });
 const REST = 'studium-lb-rest';
+// A request sent and not applied yet (the page closed or reloaded while the AI worked): its id, to ask the bridge for
+// what the AI wrote, and what to do with it.
+const PENDING = 'studium-lb-pending';
+function pendingHTML() {
+  const p = local(PENDING)[G.id];
+  if (!p || G.readonly) return '';
+  return `<div class="lb-rest lb-pending"><p><b>Un pedido a tu IA quedó sin aplicar</b> <span class="lb-mut">(«${esc(p.label)}», ${esc(new Date(p.at).toLocaleString('es', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))})</span>. Si tu IA ya terminó, lo que escribió se aplica sin volver a pedírselo.</p>
+    <p class="lb-btns"><button type="button" class="lb-btn primary" data-es="collect">Buscar lo que escribió</button><button type="button" class="lb-btn" data-es="collect-forget">Olvidarlo</button></p><div data-live></div></div>`;
+}
+async function collect(box) {
+  const p = local(PENDING)[G.id];
+  if (!p) return;
+  const got = await ai.bridgeResult(p.runId);
+  if (!got || (!got.text && !Object.keys(got.outputs ?? {}).length)) { box.innerHTML = '<p class="lb-warn">Todavía no hay nada guardado de ese pedido: tu IA quizá sigue trabajando (mira su ventana). Vuelve a buscar en un rato.</p>'; return null; }
+  const r = { ...got, way: 'bridge:claude', provider: 'anthropic' };
+  if (got.session) await keepSession(got.session);
+  if (p.kind === 'change') return finishChange(r, p.note, p.first, { raw: G.raw, outline: G.outline, topics: { ...G.topics }, legacy: G.legacy, chapters: G.chapters }, box);
+  if (p.kind === 'rest') return { written: await finishRest(r, p.rest, box), learned: 0 };
+  await adopt(r); keepLocal(PENDING, G.id, null); return { written: ['esquema'], learned: 0 };
+}
 async function askChange(note, first, box) {
   const changes = [{ kind: 'todo', label: 'toda la guía', note }];
   const snapshot = { raw: G.raw, outline: G.outline, topics: { ...G.topics }, legacy: G.legacy, chapters: G.chapters };
   const firstId = first ? (G.legacy ? 'T1' : G.outline.temas[0]?.id) : null;
   const phase = first ? { first: `tema ${firstId} (el primero)` } : null;
   const system = L.adjustPrompt({ guide: guideForAI(), changes, prefs: prefsFor(), files: claude() && !ai.bridgeOld(), phase, learn: true });
-  const r = await run(system, material(), `Cambios en «${G.title}»`, box);
+  const r = await run(system, material(), `Cambios en «${G.title}»`, box, { kind: 'change', note, first });
+  return finishChange(r, note, first, snapshot, box);
+}
+async function finishChange(r, note, first, snapshot, box) {
+  const firstId = first ? (snapshot.legacy ? 'T1' : snapshot.outline?.temas[0]?.id) : null;
   const { written, lessons } = await adopt(r, { onlyTopics: first ? [G.outline?.formato === 'libro' && !G.legacy ? firstId : null, 'T1'].filter(Boolean) : null });
   if (!written.length) throw new Error('Tu IA no devolvió ninguna parte cambiada. Prueba a decirlo con otras palabras.');
   G.undo = snapshot;
@@ -670,6 +699,7 @@ async function askChange(note, first, box) {
   }
   let learned = 0;
   if (lessons.length) learned = await proposeLessons(lessons, { de: note, guia: G.id, titulo: G.title, kind: 'estudio' }).catch(() => 0);
+  keepLocal(PENDING, G.id, null);
   return { written, learned };
 }
 async function askRest(box) {
@@ -678,11 +708,14 @@ async function askRest(box) {
   const model = G.rest.model;
   const guide = { esquema: { ...G.outline, razonamiento: undefined }, temas: [G.topics[model]].filter(Boolean), ...(G.rest.legacy && G.undo?.chapters ? { anterior: { esquema: { ...G.undo.raw, razonamiento: undefined }, temas: G.undo.chapters } } : {}) };
   const system = L.adjustPrompt({ guide, changes: [{ kind: 'todo', label: 'toda la guía', note: G.rest.note }], prefs: prefsFor(), files: claude() && !ai.bridgeOld(), phase: { model: `el tema ${model}`, rest: rest.map((x) => `el tema ${x}`) }, learn: false });
-  const r = await run(system, material(), `El resto de «${G.title}», con tus cambios`, box);
+  const r = await run(system, material(), `El resto de «${G.title}», con tus cambios`, box, { kind: 'rest', rest });
+  return finishRest(r, rest, box);
+}
+async function finishRest(r, rest, box) {
   const { written } = await adopt(r, { onlyTopics: rest });
   for (const id of rest.filter((x) => !G.topics[x])) { if (stopped) break; await writeTopic(id, box); written.push(id); }
-  if (G.rest.legacy) await dropLegacy();
-  G.rest = null; keepLocal(REST, G.id, null);
+  if (G.rest?.legacy) await dropLegacy();
+  G.rest = null; keepLocal(REST, G.id, null); keepLocal(PENDING, G.id, null);
   return written;
 }
 async function undoChange() {
@@ -779,7 +812,10 @@ function wire(r) {
     }
     if (kind === 'bridge-check') { await busy(b, async () => { await ai.checkBridge(); await ai.bridgeFolders().catch(() => {}); for (const box of r.querySelectorAll('.lb-run')) box.outerHTML = runHTML(); }); return; }
     if (kind === 'folder') { await busy(b, async () => { const f = await lendFolder(!!b.dataset.here); ctx?.toast?.(`Tu IA trabajará en «${f.name}».`); for (const box of r.querySelectorAll('.lb-run')) box.outerHTML = runHTML(); }); return; }
-    if (kind === 'ask-close') { $('.lb-askpanel', r).hidden = true; return; }
+    // Hiding the panel never stops the AI (his words: it could not be hidden to keep reading while it worked).
+    if (kind === 'ask-close' || kind === 'ask-hide') { $('.lb-askpanel', r).hidden = true; return; }
+    if (kind === 'collect') { stopped = false; await busy(b, async () => { const got = await collect(boxOf(b)); if (!got) return; repaint(); ctx?.toast?.(`Aplicado lo que escribió tu IA${got.learned ? `; anotó ${got.learned} ${got.learned === 1 ? 'aprendizaje' : 'aprendizajes'}` : ''}.`); }); return; }
+    if (kind === 'collect-forget') { keepLocal(PENDING, G.id, null); repaint(); return; }
     if (kind === 'stop') { stopped = true; ctl?.abort(); return; }
     if (kind === 'undo') { await busy(b, async () => { await undoChange(); repaint(); ctx?.toast?.('Volvió como estaba antes del último cambio.'); }); return; }
     if (kind === 'write') { stopped = false; await busy(b, async () => { await write(boxOf(b)); repaint(); }); return; }
@@ -787,6 +823,8 @@ function wire(r) {
     if (kind === 'rest') { stopped = false; await busy(b, async () => { const w = await askRest(boxOf(b)); repaint(); ctx?.toast?.(`Listo: ${w.length} ${w.length === 1 ? 'tema reescrito' : 'temas reescritos'} con tus cambios.`); }); return; }
   });
   r.addEventListener('keydown', (ev) => {
+    const panel = r.querySelector('.lb-askpanel');
+    if (ev.key === 'Escape' && panel && !panel.hidden) { panel.hidden = true; r.querySelector('.lb-ask')?.focus(); return; }
     if (!G || !r.querySelector('.lb-app') || ev.target.closest('input, textarea, select')) return;
     if (!ev.target.closest('.lb-flip') && !ev.target.closest('[data-cards]')) return;
     if (ev.key === ' ') { ev.preventDefault(); r.querySelector('.lb-flip')?.click(); }
