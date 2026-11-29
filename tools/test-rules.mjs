@@ -683,6 +683,30 @@ try {
     expect('a part taken in someone else\'s name is refused', await commit(s.token, [stamped(`trabajos/${tid}/partes/A`, { uid: c.uid }, ['at'], true)]), 403);
     expect('classmate writes a milestone of the guide', await commit(c.token, [put(`trabajos/${tid}/hitos/H1`, { data: gz('{}'), encoding: 'gzip', by: c.uid })]), 200);
     expect('a milestone signed by someone else is refused', await commit(c.token, [put(`trabajos/${tid}/hitos/H2`, { data: gz('{}'), encoding: 'gzip', by: s.uid })]), 403);
+    // The guide's history (versiones.js): objects by hash and numbered versions, written once, by the owner only.
+    {
+      const h1 = 'a'.repeat(64);
+      const obj = (sha) => stamped(`trabajos/${tid}/objetos/${sha}`, { data: gz('{"x":1}'), encoding: 'gzip' }, ['updated'], true);
+      const ver = (n, over = {}) => stamped(`trabajos/${tid}/versiones/${String(n).padStart(6, '0')}`, { n, padre: n > 1 ? String(n - 1).padStart(6, '0') : '', esquema: h1, hitos: { H1: h1 }, etiqueta: 'Cambio', nota: 'Más corta.', tipo: n > 1 ? 'cambio' : 'base', by: s.uid, ...over }, ['at'], true);
+      expect('owner keeps a piece of the guide by its hash', await commit(s.token, [obj(h1)]), 200);
+      expect('a piece is never changed', await commit(s.token, [stamped(`trabajos/${tid}/objetos/${h1}`, { data: gz('{"x":2}'), encoding: 'gzip' }, ['updated'])]), 403);
+      expect('a piece whose id is not a hash is refused', await commit(s.token, [obj('nohash')]), 403);
+      expect('a classmate cannot add pieces to the owner\'s history', await commit(c.token, [obj('b'.repeat(64))]), 403);
+      expect('owner saves version 1 with the change of the chapter, in one write', await commit(s.token, [ver(1), put(`trabajos/${tid}/hitos/H3`, { data: gz('{}'), encoding: 'gzip', by: s.uid })]), 200);
+      expect('a version is never changed', await commit(s.token, [stamped(`trabajos/${tid}/versiones/000001`, { n: 1, padre: '', esquema: h1, hitos: {}, etiqueta: 'Otra', nota: '', tipo: 'base', by: s.uid }, ['at'])]), 403);
+      expect('two saves of the same number: the second is refused (as the app writes it)', await commit(s.token, [stamped(`trabajos/${tid}/versiones/000001`, { n: 1, padre: '', esquema: h1, hitos: { H1: h1 }, etiqueta: 'Otra pestaña', nota: '', tipo: 'base', by: s.uid }, ['at'])]), 403);
+      expect('…and with «only if new», it is a conflict', await commit(s.token, [ver(1, { etiqueta: 'Otra pestaña' })]), 409);
+      expect('a version numbered unlike its id is refused', await commit(s.token, [stamped(`trabajos/${tid}/versiones/000002`, { n: 7, padre: '000001', esquema: h1, hitos: {}, etiqueta: 'x', nota: '', tipo: 'cambio', by: s.uid }, ['at'], true)]), 403);
+      expect('a version signed by someone else is refused', await commit(s.token, [ver(2, { by: c.uid })]), 403);
+      expect('a version of an unknown kind is refused', await commit(s.token, [ver(2, { tipo: 'borrar' })]), 403);
+      expect('a classmate cannot add a version', await commit(c.token, [stamped(`trabajos/${tid}/versiones/000002`, { n: 2, padre: '000001', esquema: h1, hitos: {}, etiqueta: 'x', nota: '', tipo: 'cambio', by: c.uid }, ['at'], true)]), 403);
+      expect('owner saves version 2 with what waits for «Seguir con el resto»', await commit(s.token, [ver(2, { pendiente: { nota: 'Más corta.', modelo: 'T1', todo: ['T2', 'T3'], anterior: h1, legado: true } })]), 200);
+      expect('a wait with an unknown field is refused', await commit(s.token, [ver(3, { pendiente: { nota: '', modelo: 'T1', todo: [], borrar: true } })]), 403);
+      expect('a member of the guide reads its history', await status(c.token, 'GET', at('/versiones/000002')), 200);
+      expect('…and its pieces', await status(c.token, 'GET', at(`/objetos/${h1}`)), 200);
+      expect('otherDomain cannot read the history', await status(accounts.otherDomain.token, 'GET', at('/versiones/000001')), 403);
+      expect('a classmate cannot delete the history', await commit(c.token, [remove(`trabajos/${tid}/versiones/000001`)]), 403);
+    }
     expect('classmate writes their own progress', await commit(c.token, [put(`trabajos/${tid}/avance/${c.uid}`, { steps: { 'H1.1': { d: true, u: true } } })]), 200);
     expect('classmate cannot write the progress of someone else', await commit(c.token, [put(`trabajos/${tid}/avance/${s.uid}`, { steps: {} })]), 403);
     expect('student reads the progress of the group', await status(s.token, 'GET', at(`/avance/${c.uid}`)), 200);

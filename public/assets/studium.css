@@ -4124,3 +4124,25 @@ canvas.prop { display: block; }
 .lb-imagen img, .lb-imagen canvas { display: block; max-width: 100%; height: auto; margin: 0 auto; border-radius: 10px; }
 .lb-aviso { margin: 16px 0; padding: 12px 16px; border-radius: 14px; border: 1px dashed color-mix(in oklab, #e0a100 60%, transparent); background: color-mix(in oklab, #e0a100 8%, transparent); }
 .lb-aviso pre { max-height: 320px; overflow: auto; font-size: 12.5px; white-space: pre-wrap; }
+
+/* The way back to Studium, always in sight; and the guide's history (versiones.js) */
+.lb-back { display: inline-flex; align-items: center; gap: 2px; flex: 0 0 auto; height: 38px; padding: 0 12px 0 6px; border: 1px solid var(--lb-line); border-radius: 12px; color: var(--lb-ink); font: 700 15px var(--display); text-decoration: none; }
+.lb-back:hover { background: var(--lb-tint); }
+.lb-top .lb-back + .lb-icon { margin-left: -6px; }
+@media (max-width: 640px) { .lb-back-t { display: none; } }
+.lb-histpanel { position: fixed; inset: 0; z-index: 11; display: grid; justify-items: end; background: color-mix(in oklab, #000 28%, transparent); }
+.lb-histpanel[hidden] { display: none; }
+.lb-hist { width: min(560px, 100vw); height: 100%; overflow: auto; padding: 20px 22px 40px; border-left: 1px solid var(--lb-line); background: var(--lb-paper); box-shadow: -30px 0 70px -30px rgba(0, 0, 0, .6); }
+.lb-hist h3 { display: flex; justify-content: space-between; align-items: center; margin: 0 0 6px; font: 800 20px var(--display); }
+.lb-vers { list-style: none; margin: 16px 0 0; padding: 0; display: grid; gap: 10px; }
+.lb-vers > li { position: relative; padding: 12px 14px 10px 50px; border: 1px solid var(--lb-line); border-radius: 16px; background: var(--lb-bg); }
+.lb-vers > li.now { border-color: var(--lb-good); background: color-mix(in oklab, var(--lb-good) 7%, var(--lb-paper)); }
+.lb-vers > li.seen { outline: 2px solid var(--lb-accent); }
+.lb-vers p { margin: 0 0 4px; }
+.lb-vers .lb-btns { margin-top: 8px; }
+.lb-vers blockquote { margin: 6px 0; padding: 8px 12px; border-left: 3px solid var(--lb-line); white-space: pre-wrap; max-height: 220px; overflow: auto; font-size: 14px; }
+.lb-v-n { position: absolute; left: 12px; top: 12px; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--lb-tint); color: var(--lb-accent); font: 800 13px var(--display); }
+.lb-viewing { position: sticky; top: 64px; z-index: 7; margin: 16px 0; padding: 12px 16px; border: 2px solid var(--lb-accent); border-radius: 16px; background: color-mix(in oklab, var(--lb-accent) 10%, var(--lb-paper)); box-shadow: 0 16px 40px -24px rgba(0, 0, 0, .5); }
+.lb-viewing p { margin: 0 0 6px; }
+.lb-before { margin: 8px 0 14px; padding: 10px 14px; border-left: 4px solid #d99a1f; border-radius: 0 12px 12px 0; background: color-mix(in oklab, #d99a1f 11%, var(--lb-paper)); }
+.lb-topic.lb-old .lb-sec { opacity: .92; }

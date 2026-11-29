@@ -168,8 +168,8 @@ try {
   await B.wait(`document.querySelector('.lb-rest')`, 20000).catch(() => {});
   await W(800);
   await B.shot('06-primer-tema');
-  const after1 = await B.js(`const a = document.querySelector('.lb-app'); return { rest: a.querySelector('.lb-rest')?.innerText ?? '', hilo: a.querySelector('.lb-hilo')?.innerText ?? '', t1: document.getElementById('lb-T1')?.innerText ?? '', t2missing: !!document.querySelector('#lb-T2.lb-missing'), sys: window.__runs[0]?.system ?? '', text: window.__runs[0]?.text ?? '', cont: window.__runs[0]?.continue ?? '' }`);
-  ok('the first change rewrites the outline and the first topic only', /NUEVO HILO/.test(after1.hilo) && /T1 REESCRITO/.test(after1.t1) && after1.t2missing, JSON.stringify({ ...after1, sys: after1.sys.length, text: after1.text.length }).slice(0, 300));
+  const after1 = await B.js(`const a = document.querySelector('.lb-app'); return { rest: a.querySelector('.lb-rest')?.innerText ?? '', hilo: a.querySelector('.lb-hilo')?.innerText ?? '', t1: document.getElementById('lb-T1')?.innerText ?? '', t2old: document.querySelector('#lb-T2.lb-old')?.innerText ?? '', sys: window.__runs[0]?.system ?? '', text: window.__runs[0]?.text ?? '', cont: window.__runs[0]?.continue ?? '' }`);
+  ok('the first change rewrites the outline and the first topic only', /NUEVO HILO/.test(after1.hilo) && /T1 REESCRITO/.test(after1.t1) && /pila de platos/.test(after1.t2old), JSON.stringify({ ...after1, sys: after1.sys.length, text: after1.text.length }).slice(0, 300));
   ok('…and offers «Seguir con el resto», «Deshacer» and «Pedir otro cambio»', /Seguir con el resto/.test(after1.rest) && /Deshacer/.test(after1.rest) && /Pedir otro cambio/.test(after1.rest), after1.rest);
   ok('the AI got the student\'s whole text, to apply to the whole guide and to learn from it', /demasiado larga/.test(after1.sys) && /TODA la guía/.test(after1.sys) && /APRENDE de esta corrección/.test(after1.sys) && /SOLO al esquema/.test(after1.sys), `${after1.sys.length} caracteres`);
   const lessonToast = await B.js(`return [...document.querySelectorAll('.toast, [role=status]')].map((x) => x.innerText).join(' | ')`);
@@ -179,6 +179,40 @@ try {
   // His report (2026-11-29): the decision sat at the top, before the topic it is about; it goes right after that topic.
   const place = await B.js(`const box = document.querySelector('.lb-rest'); return { inT1: !!box?.closest('#lb-T1'), afterGot: !!box?.previousElementSibling?.matches('.lb-got'), pointer: document.querySelector('#lb-inicio .lb-rest-note')?.innerText ?? '' }`);
   ok('the decision on the first topic is right after that topic, and the top only points to it', place.inT1 && place.afterGot && /el tema 1/.test(place.pointer), JSON.stringify(place));
+  // His report (2026-11-29): the AI rewrote one topic and the rest of the guide was gone. The others stay, marked, and
+  // the wait is kept in the guide's history, so a reload (or another device) shows the same.
+  ok('the topics not rewritten yet are shown as they were, marked', /sigue como estaba antes de tu cambio/.test(after1.t2old) && /pila de platos/.test(after1.t2old), after1.t2old.slice(0, 160));
+  const fsNow = (id) => B.js(`const F = await import('https://www.gstatic.com/firebasejs/12.8.0/firebase-firestore-lite.js'); const { db } = await import('/studium/assets/data.js');
+    const vs = (await F.getDocs(F.collection(db, 'trabajos', '${id}', 'versiones'))).docs.map((d) => ({ id: d.id, tipo: d.data().tipo, todo: d.data().pendiente?.todo ?? [], hitos: Object.keys(d.data().hitos) }));
+    const hs = (await F.getDocs(F.collection(db, 'trabajos', '${id}', 'hitos'))).docs.map((d) => d.id).sort(); return { vs, hs };`);
+  const st1 = await fsNow(gid);
+  ok('Firestore keeps every topic, a version of how it was and one of the change', JSON.stringify(st1.hs) === '["T1","T2"]' && st1.vs.length === 2 && st1.vs[0].tipo === 'base' && JSON.stringify(st1.vs[1].todo) === '["T2"]', JSON.stringify(st1));
+  const run0 = await B.js(`return window.__runs[0]`);
+  await B.js(`location.hash = '#/estudiar'; return 1;`); await W(600);
+  await B.js(`localStorage.removeItem('studium-lb-rest'); setTimeout(() => location.reload(), 50); return 1;`); await W(2500);
+  await B.wait(`document.querySelector('#nav')?.dataset.mode === 'member'`, 20000); await W(800);
+  await B.js(`location.hash = '#/estudio/${gid}'; return 1;`);
+  await B.wait(`document.querySelector('.lb-app #lb-T2')`, 20000);
+  await W(800);
+  await bridge([{ 'T2.json': JSON.stringify(T2b) }]);
+  await B.js(`window.__runs = [${JSON.stringify(run0)}]; return 1;`); // the request sent before the reload
+  const reload = await B.js(`return { t2: document.querySelector('#lb-T2.lb-old')?.innerText ?? '', rest: !!document.querySelector('#lb-T1 .lb-rest [data-es="rest"]') }`);
+  ok('…after a reload, the wait and the earlier text are still there', /pila de platos/.test(reload.t2) && reload.rest, JSON.stringify({ ...reload, t2: reload.t2.slice(0, 80) }));
+  // The history: every version, what was asked, and a look at an older one without changing anything.
+  await B.js(`document.querySelector('.lb-more').open = true; document.querySelector('.lb-menu [data-es="hist-open"]').click(); return 1;`); await W(400);
+  const hist = await B.js(`const p = document.querySelector('.lb-histpanel'); return { shown: !p.hidden, items: [...p.querySelectorAll('.lb-vers > li')].map((x) => x.querySelector('.lb-v-h').innerText), asked: p.querySelector('details summary')?.innerText ?? '' }`);
+  ok('«Historial de versiones» lists every version, newest first, with what was asked', hist.shown && hist.items.length === 2 && /la actual/.test(hist.items[0]) && /Como estaba/.test(hist.items[1]) && /Lo que pediste/.test(hist.asked), JSON.stringify(hist));
+  await B.shot('06c-historial');
+  await click('.lb-vers > li:last-child [data-es="hist-see"]');
+  await B.wait(`document.querySelector('.lb-viewing')`, 15000).catch(() => {});
+  const seen = await B.js(`return { band: document.querySelector('.lb-viewing')?.innerText ?? '', t1: document.getElementById('lb-T1')?.innerText ?? '', ask: !!document.querySelector('.lb-ask') }`);
+  ok('…«Ver» shows an older version as it was, read only, with a band that says so', /Estás viendo la versión 1/.test(seen.band) && /Volver a esta versión/.test(seen.band) && /fila del banco/.test(seen.t1) && !seen.ask, JSON.stringify({ ...seen, t1: seen.t1.slice(0, 80) }));
+  await B.shot('06d-version-vieja');
+  await click('.lb-viewing [data-es="hist-leave"]'); await W(400);
+  ok('…and «Volver a la actual» returns to the guide as it is', /T1 REESCRITO/.test(await text('#lb-T1')) && !(await B.js(`return !!document.querySelector('.lb-viewing')`)));
+  // The way back to Studium, always in sight (his report: from the guide there was no way back).
+  const back = await B.js(`const a = document.querySelector('.lb-top .lb-back'); const r = a?.getBoundingClientRect(); return { href: a?.getAttribute('href') ?? '', text: a?.innerText ?? '', seen: !!r && r.width > 20 && r.left < 120 && r.top < 60 }`);
+  ok('a «‹ Estudiar» control is in sight at the top left, back to where the guide was opened', back.seen && back.href === '#/estudiar' && /Estudiar|Study/.test(back.text), JSON.stringify(back));
   // …and «Seguir con el resto» opens the settings first (the AI, the same session or a new one), never runs at once.
   await click('.lb-rest [data-es="rest"]'); await W(400);
   const restPanel = await B.js(`const p = document.querySelector('.lb-askpanel'); return { shown: !p.hidden, mode: p.querySelector('form').dataset.mode, note: p.querySelector('textarea').value, cont: !!p.querySelector('[data-es-cont]'), first: !!p.querySelector('[name=first]'), runs: window.__runs.length, btn: p.querySelector('[type=submit]').textContent }`);
@@ -189,6 +223,17 @@ try {
   const after2 = await B.js(`return { t2: document.getElementById('lb-T2')?.innerText ?? '', rest: !!document.querySelector('.lb-rest'), cont: window.__runs[1]?.continue ?? '', sys: window.__runs[1]?.system ?? '' }`);
   ok('«Seguir con el resto» rewrites the other topics like the approved one', /T2 REESCRITO/.test(after2.t2) && !after2.rest && /lo aprobó/.test(after2.sys), JSON.stringify({ ...after2, sys: after2.sys.length }));
   ok('…continuing the same Claude Code session', after2.cont === 'sess-1234-5678-abcd', after2.cont);
+  const st2 = await fsNow(gid);
+  ok('…saved as a new version, with nothing waiting', st2.vs.length === 3 && st2.vs[2].tipo === 'resto' && !st2.vs[2].todo.length, JSON.stringify(st2.vs));
+  await B.js(`document.querySelector('.lb-more').open = true; document.querySelector('.lb-menu [data-es="hist-open"]').click(); return 1;`); await W(400);
+  await click('.lb-vers > li:last-child [data-es="hist-back"]');
+  await B.wait(`/fila del banco/.test(document.getElementById('lb-T1')?.innerText ?? '')`, 15000).catch(() => {});
+  const st3 = await fsNow(gid);
+  const back1 = await B.js(`return { t1: document.getElementById('lb-T1')?.innerText ?? '', t2: document.getElementById('lb-T2')?.innerText ?? '', hilo: document.querySelector('.lb-hilo')?.innerText ?? '' }`);
+  ok('«Volver a esta versión» brings the whole guide back, as a new version (nothing erased)', /fila del banco/.test(back1.t1) && /pila de platos/.test(back1.t2) && /Ese orden/.test(back1.hilo) && st3.vs.length === 4 && st3.vs[3].tipo === 'volver', JSON.stringify({ n: st3.vs.length, t: st3.vs.map((v) => v.tipo) }));
+  await B.js(`document.querySelector('.lb-more').open = true; document.querySelector('.lb-menu [data-es="undo"]').click(); return 1;`);
+  await B.wait(`/T2 REESCRITO/.test(document.getElementById('lb-T2')?.innerText ?? '')`, 15000).catch(() => {});
+  ok('«Deshacer el último cambio» undoes going back, also after it was saved', /T2 REESCRITO/.test(await text('#lb-T2')) && (await fsNow(gid)).vs.length === 5);
   await B.shot('07-resto');
 
   // --- An older guide (by steps): read without the useless fields, then converted by «Pedir un cambio».

@@ -933,7 +933,7 @@ async function deleteTrabajo(id) {
   const shared = await getDocs(collection(db, 'publicas', id, 'hitos')).catch(() => null);
   for (const d of shared?.docs ?? []) await deleteDoc(d.ref).catch(() => {});
   await deleteDoc(doc(db, 'publicas', id)).catch(() => {});
-  for (const sub of ['hitos', 'partes', 'avance', 'ia', 'disponible', 'reunion', 'miembros']) {
+  for (const sub of ['hitos', 'versiones', 'objetos', 'partes', 'avance', 'ia', 'disponible', 'reunion', 'miembros']) {
     const snap = await getDocs(collection(db, 'trabajos', id, sub)).catch(() => null);
     for (const d of snap?.docs ?? []) if (sub !== 'miembros' || d.id !== uid()) await deleteDoc(d.ref).catch(() => {});
   }

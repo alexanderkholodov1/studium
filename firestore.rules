@@ -500,6 +500,23 @@ service cloud.firestore {
         && (!('repo' in d) || (d.repo is map && d.repo.keys().hasOnly(['owner', 'name']) && text(d.repo.owner, 100) && text(d.repo.name, 100)))
         && d.created is timestamp && d.updated == request.time;
     }
+    function hashOrNone(s) { return s is string && (s == '' || s.matches('[0-9a-f]{64}')); }
+    function guideVersion(d) {
+      return d.keys().hasOnly(['n', 'padre', 'esquema', 'hitos', 'etiqueta', 'nota', 'tipo', 'by', 'ai', 'pendiente', 'at'])
+        && d.keys().hasAll(['n', 'padre', 'esquema', 'hitos', 'etiqueta', 'nota', 'tipo', 'by', 'at'])
+        && d.n is int && d.n >= 1 && d.n <= 999999
+        && d.padre is string && (d.padre == '' || d.padre.matches('[0-9]{6}'))
+        && hashOrNone(d.esquema) && d.hitos is map && d.hitos.size() <= 300
+        && d.etiqueta is string && d.etiqueta.size() <= 200 && d.nota is string && d.nota.size() <= 30000
+        && d.tipo in ['base', 'escribir', 'cambio', 'tema', 'resto', 'volver']
+        && d.by == request.auth.uid && (!('ai' in d) || made(d.ai)) && d.at == request.time
+        && (!('pendiente' in d) || (d.pendiente is map
+          && d.pendiente.keys().hasOnly(['nota', 'modelo', 'todo', 'propuesta', 'anterior', 'legado'])
+          && d.pendiente.nota is string && d.pendiente.nota.size() <= 30000
+          && d.pendiente.modelo is string && d.pendiente.modelo.size() <= 10
+          && d.pendiente.todo is list && d.pendiente.todo.size() <= 200
+          && hashOrNone(d.pendiente.get('propuesta', '')) && hashOrNone(d.pendiente.get('anterior', '')) && d.pendiente.get('legado', false) is bool));
+    }
     match /trabajos/{tid} {
       allow get: if member() && inTrabajo(tid);
       allow create: if member() && appId(tid) && trabajo(request.resource.data) && request.resource.data.owner == request.auth.uid
@@ -546,6 +563,24 @@ service cloud.firestore {
           && request.resource.data.data is bytes && request.resource.data.data.size() <= 900000 && request.resource.data.encoding == 'gzip'
           && request.resource.data.by == request.auth.uid && (!('ai' in request.resource.data) || made(request.resource.data.ai))
           && request.resource.data.updated == request.time;
+        allow delete: if member() && ownsTrabajo(tid);
+      }
+      // A study guide's history, like Git (versiones.js): each piece of content once, by its SHA-256, and one version per
+      // change. Neither is ever changed (going back is a new version); only the owner writes them, or deletes the guide.
+      match /objetos/{sha} {
+        allow get, list: if member() && inTrabajo(tid);
+        allow create: if member() && ownsTrabajo(tid) && sha.matches('[0-9a-f]{64}')
+          && request.resource.data.keys().hasOnly(['data', 'encoding', 'updated'])
+          && request.resource.data.data is bytes && request.resource.data.data.size() <= 900000
+          && request.resource.data.encoding == 'gzip' && request.resource.data.updated == request.time;
+        allow update: if false;
+        allow delete: if member() && ownsTrabajo(tid);
+      }
+      match /versiones/{vid} {
+        allow get, list: if member() && inTrabajo(tid);
+        allow create: if member() && ownsTrabajo(tid) && vid.matches('[0-9]{6}') && guideVersion(request.resource.data)
+          && int(vid) == request.resource.data.n;
+        allow update: if false;
         allow delete: if member() && ownsTrabajo(tid);
       }
       match /avance/{uid} {
