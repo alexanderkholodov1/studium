@@ -17,6 +17,109 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com; style-src 'unsafe-inline' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com https://fonts.googleapis.com; font-src data: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com https://fonts.gstatic.com; img-src data: blob: https:; media-src data: blob: https:; connect-src https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com; worker-src blob:; frame-src https://www.youtube-nocookie.com https://www.youtube.com https://player.vimeo.com; form-action 'none'; base-uri 'none'">
 <title>Guía</title>
 <script>
+// Studium's sections that a page lacks, added only while it is shown «Adaptada a Studium» (his words, 2026-11-29: adapt
+// the guide to the platform's UI «y las secciones, en caso que falten»): at the opening, the list of its topics and
+// «Ojo con» (the warnings spread through the page, gathered, each with where it is); in its simulation, a place to write
+// each answer and «Corregir», which shows the model answers next to yours; at the end, the terms the page defines as
+// cards that turn over. Nothing of the page is removed or redrawn: what is added carries data-st, what is hidden until
+// «Corregir» carries data-st-hid, and both go back when it is shown «Tal cual». Its source is placed inside the page's
+// helper (below), where set, topics, extra, top and tell exist.
+function studiumSections() {
+  for (const el of document.querySelectorAll("[data-st]")) el.remove();
+  for (const el of document.querySelectorAll("[data-st-hid]")) { el.hidden = false; el.removeAttribute("data-st-hid"); }
+  if (set.modo !== "studium" || !document.body) return;
+  const root = document.querySelector("main") || document.body;
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  const mk = (tag, cls, html) => { const e = document.createElement(tag); e.className = cls; e.setAttribute("data-st", ""); if (html != null) e.innerHTML = html; return e; };
+  const go = (el) => (e) => { e.preventDefault(); tell({ studiumGuiaGo: top(el) }); };
+  const list = topics();
+  const inTopic = (el) => { let k = -1; list.forEach((t, i) => { if (t.h.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) k = i; }); return k; };
+  // The opening: right after the first paragraph that follows the title.
+  const h1 = root.querySelector("h1");
+  let at = h1 ? h1.nextElementSibling : null;
+  while (at && at.tagName !== "P") at = at.nextElementSibling;
+  const place = at ? at.nextSibling : (list[0] ? list[0].h : null);
+  const parent = place ? place.parentNode : root;
+  if (list.length > 1) {
+    const nav = mk("nav", "st-open");
+    const ol = document.createElement("ol"); ol.className = "st-map";
+    list.forEach((t, i) => {
+      const li = document.createElement("li");
+      const a = document.createElement("a"); a.href = "#";
+      a.innerHTML = `<span class="st-n">${extra(t.titulo) ? "✓" : i + 1}</span><span>${esc(t.titulo)}</span>${t.secciones.length ? `<small>${t.secciones.length} ${t.secciones.length === 1 ? "sección" : "secciones"}</small>` : ""}`;
+      a.onclick = go(t.h); li.append(a); ol.append(li);
+    });
+    nav.append(ol);
+    parent.insertBefore(nav, place);
+  }
+  const warns = [...root.querySelectorAll(".ojo, .aviso, .warn, .cuidado, .warning")].filter((x) => !x.closest("[data-st], details.st-fold, svg"));
+  if (warns.length) {
+    const d = mk("details", "st-fold st-ojo", `<summary>Ojo con <span class="st-count">${warns.length}</span></summary>`);
+    const ul = document.createElement("ul");
+    for (const w of warns) {
+      const li = document.createElement("li");
+      li.innerHTML = w.innerHTML;
+      const k = inTopic(w);
+      if (k >= 0) { const a = document.createElement("a"); a.href = "#"; a.className = "st-where"; a.textContent = ` → tema ${k + 1}`; a.onclick = go(w); li.append(a); }
+      ul.append(li);
+    }
+    d.append(ul);
+    parent.insertBefore(d, place);
+  }
+  // The simulation: each question gets its place to answer; «Corregir» shows the model answers next to yours.
+  const sim = list.find((t) => /simulacro/i.test(t.titulo));
+  if (sim) {
+    const next = list[list.indexOf(sim) + 1];
+    const qs = [...root.querySelectorAll("details")].filter((d) => d.querySelector(":scope > summary") && !d.closest("[data-st]") && (sim.h.compareDocumentPosition(d) & Node.DOCUMENT_POSITION_FOLLOWING) && (!next || (d.compareDocumentPosition(next.h) & Node.DOCUMENT_POSITION_FOLLOWING)));
+    if (qs.length) {
+      window.__stSim = window.__stSim || { done: false, a: {} };
+      const S = window.__stSim;
+      qs.forEach((d, i) => {
+        const s = d.querySelector(":scope > summary").cloneNode(true);
+        for (const x of s.querySelectorAll(".go")) x.remove();
+        // The page often numbers its questions already («1 · OSPF»): then the number is not repeated.
+        const numbered = new RegExp("^\\s*" + (i + 1) + "(?!\\d)").test(s.textContent);
+        const box = mk("div", "st-simq" + (numbered ? " own" : ""), `${numbered ? "" : `<span class="st-n">${i + 1}</span>`}<div class="st-qt">${s.innerHTML}</div>`);
+        const ta = document.createElement("textarea"); ta.rows = 3; ta.placeholder = "Tu respuesta"; ta.value = S.a[i] || ""; ta.readOnly = S.done; ta.oninput = () => { S.a[i] = ta.value; };
+        box.append(ta);
+        d.parentNode.insertBefore(box, d);
+        if (!S.done) { d.hidden = true; d.setAttribute("data-st-hid", ""); } else d.open = true;
+      });
+      const bar = mk("p", "st-simbar", S.done ? `<b>Compara cada respuesta tuya con la respuesta modelo</b> y date el punto si lo dice todo. <button type="button" class="st-btn ghost">Hacerlo otra vez</button>` : `<button type="button" class="st-btn">Corregir</button> <span>Respóndelo sin mirar la guía; al final, corrígelo.</span>`);
+      bar.querySelector("button").onclick = () => { S.done = !S.done; if (!S.done) S.a = {}; studiumSections(); gots(); size(); };
+      const last = qs[qs.length - 1];
+      last.parentNode.insertBefore(bar, last.nextSibling);
+    }
+  }
+  // The cards: the terms the page defines (abbr or dfn with their meaning, or a list of definitions).
+  const seen = new Set();
+  const terms = [];
+  const add = (t, d) => { t = String(t || "").replace(/\s+/g, " ").trim(); d = String(d || "").trim(); if (!t || !d || seen.has(t.toLowerCase())) return; seen.add(t.toLowerCase()); terms.push({ t, d }); };
+  for (const el of root.querySelectorAll("abbr[data-info], abbr[title], dfn[data-info], dfn[title]")) {
+    const info = el.getAttribute("data-info") || el.getAttribute("title") || "";
+    const m = /^\s*<b>([^<]+)<\/b>\s*[·:–—-]\s*([\s\S]+)$/.exec(info);
+    if (m) add(m[1], m[2]); else add(el.textContent, info);
+  }
+  for (const dl of root.querySelectorAll("dl")) for (const dt of dl.querySelectorAll("dt")) { const dd = dt.nextElementSibling; if (dd && dd.tagName === "DD") add(dt.textContent, dd.innerHTML); }
+  if (terms.length >= 3) {
+    window.__stDeck = window.__stDeck && window.__stDeck.n === terms.length ? window.__stDeck : { n: terms.length, order: terms.map((_, i) => i).sort(() => Math.random() - 0.5), i: 0, known: 0, flip: false };
+    const D = window.__stDeck;
+    const sec = mk("section", "st-final", `<p class="st-kicker">Para cerrar</p><div class="st-h2">Tarjetas</div><p class="st-mut">Di en voz alta qué es y voltéala.</p><div class="st-deck"></div>
+      <details class="st-fold"><summary>Todos los términos <span class="st-count">${terms.length}</span></summary><dl class="st-gloss">${terms.map((x) => `<dt>${esc(x.t)}</dt><dd>${x.d}</dd>`).join("")}</dl></details>`);
+    const deck = sec.querySelector(".st-deck");
+    const draw = () => {
+      if (D.i >= D.order.length) { deck.innerHTML = `<div class="st-cardend"><b>¡Vuelta completa!</b><span>Sabías ${D.known} de ${terms.length} a la primera.</span><button type="button" class="st-btn ghost">Barajar otra vez</button></div>`; deck.querySelector("button").onclick = () => { Object.assign(D, { order: D.order.sort(() => Math.random() - 0.5), i: 0, known: 0, flip: false }); draw(); }; size(); return; }
+      const c = terms[D.order[D.i]];
+      deck.innerHTML = `<div class="st-card ${D.flip ? "on" : ""}" tabindex="0" role="button" aria-label="Voltear la tarjeta"><div class="st-face front"><span class="st-term">${esc(c.t)}</span><span class="st-hint">¿Qué es?</span></div><div class="st-face back"><p>${c.d}</p></div></div>
+        <div class="st-cardbtns">${D.flip ? '<button type="button" class="st-btn" data-k="ok">Lo sabía</button><button type="button" class="st-btn ghost" data-k="no">Otra vez</button>' : '<button type="button" class="st-btn" data-k="flip">Voltear</button>'}<span class="st-mut">${D.i + 1} de ${D.order.length}</span></div>`;
+      const flip = () => { D.flip = !D.flip; draw(); };
+      deck.querySelector(".st-card").onclick = flip;
+      for (const b of deck.querySelectorAll("[data-k]")) b.onclick = () => { const k = b.getAttribute("data-k"); if (k === "flip") return flip(); if (k === "ok") D.known += 1; else D.order.push(D.order[D.i]); D.i += 1; D.flip = false; draw(); };
+    };
+    draw();
+    root.append(sec);
+  }
+}
 addEventListener("message", (event) => {
   if (event.source !== parent || typeof event.data?.studiumGuia !== "string") return;
   const { studiumGuia, set } = event.data;
@@ -63,11 +166,15 @@ addEventListener("message", (event) => {
     }
   };
   let lt = 0;
+  const studiumSections = ${studiumSections.toString()};
+  let built = null;
   const apply = () => {
     const r = document.documentElement;
     r.dataset.studium = set.modo === "studium" ? "1" : "";
     r.dataset.theme = set.dark ? "dark" : "light";
     for (const [k, v] of Object.entries(set.vars || {})) r.style.setProperty(k, v);
+    // The sections are built once per look (a change of theme or letter keeps what you wrote and where the cards are).
+    if (built !== set.modo && document.body) { built = set.modo; try { studiumSections(); } catch (e) { tell({ studiumGuiaErr: "Studium no pudo añadir sus secciones: " + e.message }); } }
     gots(); size(); lights();
   };
   new MutationObserver(() => { clearTimeout(lt); lt = setTimeout(lights, 250); }).observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ["class", "style"], childList: true });
@@ -92,7 +199,8 @@ html[data-studium="1"] main { max-width: var(--st-width, 760px) !important; marg
 html[data-studium="1"] h1 { font: 800 clamp(34px, 4.4vw, 48px)/1.05 "Bricolage Grotesque", system-ui, sans-serif !important; letter-spacing: -.025em; margin: 8px 0 14px !important; }
 html[data-studium="1"] h2 { font: 800 clamp(28px, 3.6vw, 38px)/1.1 "Bricolage Grotesque", system-ui, sans-serif !important; letter-spacing: -.02em; margin: 64px 0 10px !important; padding-top: 34px; border-top: 1px solid var(--st-line); }
 html[data-studium="1"] h3 { font: 750 22px/1.25 "Bricolage Grotesque", system-ui, sans-serif !important; margin: 40px 0 8px !important; }
-html[data-studium="1"] h2 .n, html[data-studium="1"] h3 .n { color: var(--st-accent) !important; margin-right: .35em; }
+html[data-studium="1"] h3 .n { color: var(--st-accent) !important; margin-right: .35em; }
+html[data-studium="1"] h2 .n { display: inline-grid; place-items: center; min-width: 1.15em; height: 1.15em; margin-right: .3em; padding: 0 .18em; border-radius: .28em; background: color-mix(in oklab, var(--st-accent) 13%, transparent) !important; color: var(--st-accent) !important; font-size: .82em; vertical-align: .08em; }
 html[data-studium="1"] :is(p, li, td, th, summary, dd, dt, .lead, .ftitle, label, figcaption) { color: inherit !important; }
 html[data-studium="1"] a { color: var(--st-accent); }
 html[data-studium="1"] code { background: color-mix(in oklab, var(--st-ink) 8%, transparent) !important; color: inherit !important; }
@@ -106,6 +214,43 @@ html[data-studium="1"][data-theme="dark"] :is(.fig, figure, .widget .fig, svg:no
 html[data-studium="1"][data-theme="dark"] :is(.fig, .scene .fig) { background: #fffdf8 !important; color: #171b26 !important; }
 html[data-studium="1"][data-theme="dark"] [data-st-light] { color: #171b26 !important; color-scheme: light; }
 html[data-studium="1"][data-theme="dark"] [data-st-light] :is(p, li, td, th, summary, dd, dt, label, figcaption) { color: inherit !important; }
+html[data-studium="1"] .st-open { margin: 22px 0 14px; }
+html[data-studium="1"] .st-map { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+html[data-studium="1"] .st-map a { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--st-line); border-radius: 16px; background: var(--st-paper); color: var(--st-ink); text-decoration: none; font-weight: 650; box-shadow: inset 0 -3px 0 var(--st-line); }
+html[data-studium="1"] .st-map a:hover { border-color: var(--st-accent); }
+html[data-studium="1"] .st-map small { margin-left: auto; color: var(--st-mut); font-weight: 400; font-size: 13px; }
+html[data-studium="1"] .st-n { display: inline-grid; place-items: center; flex: 0 0 auto; min-width: 28px; height: 28px; padding: 0 6px; border-radius: 9px; background: color-mix(in oklab, var(--st-accent) 12%, transparent); color: var(--st-accent); font: 800 14px "Bricolage Grotesque", system-ui, sans-serif; }
+html[data-studium="1"] .st-fold { margin: 10px 0; padding: 0 16px; }
+html[data-studium="1"] .st-fold > summary { cursor: pointer; padding: 12px 0; font-weight: 700; list-style: none; }
+html[data-studium="1"] .st-fold > summary::before { content: "▸ "; color: var(--st-accent); }
+html[data-studium="1"] .st-fold[open] > summary::before { content: "▾ "; }
+html[data-studium="1"] .st-count { display: inline-block; min-width: 1.6em; padding: 0 6px; border-radius: 999px; background: color-mix(in oklab, var(--st-ink) 8%, transparent); font-size: 13px; text-align: center; }
+html[data-studium="1"] .st-ojo ul { margin: 0 0 14px; padding-left: 20px; display: grid; gap: 8px; }
+html[data-studium="1"] .st-where { color: var(--st-accent); font-size: 14px; white-space: nowrap; }
+html[data-studium="1"] .st-simq { position: relative; margin: 16px 0 8px; padding: 14px 16px 14px 54px; border: 1px solid var(--st-line); border-radius: 16px; background: var(--st-paper); }
+html[data-studium="1"] .st-simq.own { padding-left: 18px; }
+html[data-studium="1"] .st-simq > .st-n { position: absolute; left: 14px; top: 14px; }
+html[data-studium="1"] .st-simq .k { display: block; margin-bottom: 4px; color: var(--st-accent); font-size: 12.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+html[data-studium="1"] .st-simq textarea { width: 100%; margin-top: 10px; padding: 10px 12px; border: 1px solid var(--st-line); border-radius: 12px; background: transparent; color: inherit; font: inherit; resize: vertical; box-sizing: border-box; }
+html[data-studium="1"] .st-simq textarea[readonly] { background: color-mix(in oklab, var(--st-accent) 6%, transparent); }
+html[data-studium="1"] .st-simbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 22px 0; padding: 14px 18px; border-radius: 16px; background: color-mix(in oklab, var(--st-accent) 8%, var(--st-paper)); }
+html[data-studium="1"] .st-btn.ghost { background: var(--st-paper); color: var(--st-ink); border: 1px solid var(--st-line); box-shadow: inset 0 -3px 0 var(--st-line); }
+html[data-studium="1"] .st-final { margin-top: 72px; padding-top: 34px; border-top: 1px solid var(--st-line); }
+html[data-studium="1"] .st-kicker { margin: 0 0 6px; color: var(--st-accent); font: 700 13px "Bricolage Grotesque", system-ui, sans-serif; letter-spacing: .04em; text-transform: uppercase; }
+html[data-studium="1"] .st-h2 { font: 800 clamp(28px, 3.6vw, 38px)/1.1 "Bricolage Grotesque", system-ui, sans-serif; letter-spacing: -.02em; margin: 0 0 6px; }
+html[data-studium="1"] .st-mut { color: var(--st-mut); }
+html[data-studium="1"] .st-deck { margin: 18px 0; }
+html[data-studium="1"] .st-card { position: relative; width: min(520px, 100%); height: 260px; margin: 0 auto; perspective: 1200px; cursor: pointer; outline: none; }
+html[data-studium="1"] .st-face { position: absolute; inset: 0; display: grid; place-items: center; align-content: center; gap: 10px; padding: 24px; border: 1px solid var(--st-line); border-radius: 22px; background: var(--st-paper); box-shadow: 0 24px 50px -28px rgba(0,0,0,.45), inset 0 -5px 0 var(--st-line); backface-visibility: hidden; transition: transform .55s cubic-bezier(.2,.8,.2,1); text-align: center; overflow: auto; }
+html[data-studium="1"] .st-face.back { transform: rotateY(180deg); background: color-mix(in oklab, var(--st-accent) 7%, var(--st-paper)); }
+html[data-studium="1"] .st-card.on .st-face.front { transform: rotateY(-180deg); }
+html[data-studium="1"] .st-card.on .st-face.back { transform: rotateY(0); }
+html[data-studium="1"] .st-term { font: 800 32px "Bricolage Grotesque", system-ui, sans-serif; }
+html[data-studium="1"] .st-hint { color: var(--st-mut); font-size: 14px; }
+html[data-studium="1"] .st-cardbtns, html[data-studium="1"] .st-cardend { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; margin-top: 16px; }
+html[data-studium="1"] .st-cardend { flex-direction: column; padding: 30px; border: 2px dashed var(--st-line); border-radius: 22px; }
+html[data-studium="1"] .st-gloss dt { margin-top: 10px; font-weight: 800; }
+html[data-studium="1"] .st-gloss dd { margin: 2px 0 0; color: var(--st-mut); }
 html[data-studium="1"] .st-got { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin: 34px 0 0; padding: 14px 18px; border: 2px dashed color-mix(in oklab, var(--st-good) 55%, transparent); border-radius: 18px; font-weight: 650; }
 html[data-studium="1"] .st-got.on { border-style: solid; background: color-mix(in oklab, var(--st-good) 10%, transparent); }
 html[data-studium="1"] .st-btn { padding: 8px 16px; border: 0; border-radius: 12px; background: var(--st-good); color: #fff; font: 700 15px "Atkinson Hyperlegible Next", system-ui, sans-serif; cursor: pointer; box-shadow: inset 0 -3px 0 rgba(0,0,0,.15); }

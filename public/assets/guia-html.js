@@ -41,3 +41,39 @@ export const isPiece = (id) => /^X\d{1,3}$/.test(id);
 export function join(hitos) {
   return Object.keys(hitos ?? {}).filter(isPiece).sort((a, b) => Number(a.slice(1)) - Number(b.slice(1))).map((k) => hitos[k]?.html ?? '').join('');
 }
+// The course, the evaluation and its date, read from the page itself (its first lines, as «Redes de Computadores
+// (CMP-4005) · Examen 3 · martes 1 de diciembre de 2026, 14:30»): no AI, no quota. What is not found stays empty and the
+// person writes it (his words, 2026-11-29: ask only what cannot be inferred).
+const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+export function metaOf(html, archivo = '') {
+  const d = new DOMParser().parseFromString(String(html), 'text/html');
+  const root = d.querySelector('main') ?? d.body;
+  const h1 = d.querySelector('h1');
+  // The text before the first topic: kicker lines, the title, the opening.
+  let head = '';
+  for (const el of root?.querySelectorAll('p, h1, header, .small, .kicker, small') ?? []) {
+    if (el.closest('details') || (root.querySelector('h2') && (root.querySelector('h2').compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING))) continue;
+    head += ` ${el.textContent}`;
+    if (head.length > 2500) break;
+  }
+  const text = `${head} ${d.title} ${archivo.replace(/[-_]/g, ' ')}`.replace(/\s+/g, ' ');
+  const out = { course: '', title: '', date: '', time: '' };
+  const withCode = /([A-ZÁÉÍÓÚÑ][\wÁÉÍÓÚÑáéíóúñ ]{2,60}?)\s*\(([A-Z]{3}-?\d{4}[\w.]*)\)/.exec(text);
+  if (withCode) out.course = `${withCode[1].trim()} (${withCode[2]})`;
+  else { const code = /\b[A-Z]{3}-\d{4}\b/.exec(text); if (code) out.course = code[0]; }
+  const ev = /\b(examen|parcial|final|prueba|lecci[oó]n|quiz|evaluaci[oó]n|deber|proyecto)(\s+(final|parcial|\d{1,2}))?\b/i.exec(text);
+  if (ev) out.title = `${ev[1][0].toUpperCase()}${ev[1].slice(1).toLowerCase()}${ev[2] ?? ''}`;
+  const iso = /\b(20\d{2})-(\d{2})-(\d{2})\b/.exec(text);
+  const es = new RegExp(`\\b(\\d{1,2})\\s+de\\s+(${MESES.join('|')})(?:\\s+(?:de|del)\\s+(20\\d{2}))?`, 'i').exec(text);
+  if (iso) out.date = `${iso[1]}-${iso[2]}-${iso[3]}`;
+  else if (es) {
+    const m = MESES.indexOf(es[2].toLowerCase()) + 1;
+    const now = new Date();
+    let y = Number(es[3]) || now.getFullYear();
+    if (!es[3] && new Date(y, m - 1, Number(es[1])) < new Date(now.getFullYear(), now.getMonth(), now.getDate() - 60)) y += 1;
+    out.date = `${y}-${String(m).padStart(2, '0')}-${String(es[1]).padStart(2, '0')}`;
+  }
+  if (out.date) { const t = /\b([01]?\d|2[0-3])[:h]([0-5]\d)\b/.exec(text); if (t) out.time = `${t[1].padStart(2, '0')}:${t[2]}`; }
+  if (!out.title && h1) out.title = h1.textContent.replace(/\s+/g, ' ').trim().slice(0, 160);
+  return out;
+}

@@ -1051,7 +1051,10 @@ const STUDY_QUESTIONS = [
   { key: 'ready', ask: 'Todo listo', input: 'ready' },
 ];
 export const STUDY_DEFAULT = { kind: 'estudio', goal: 'review', goalNote: '', scope: '', style: '', template: 'cuaderno', writeAll: 'all', tone: 'balanced', level: 'basic', length: 'normal', text: 'some', cards: true, examq: true, practice: false, visuals: true, note: '' };
-const questionsOf = (d) => (isStudy(d) ? STUDY_QUESTIONS : TJ_QUESTIONS);
+// A guide the person already made (his words, 2026-11-29: «cuando pones crear la guía, te debe dar la opción de traer una
+// propia ya hecha»): one screen, with what Studium read from the page, to confirm.
+const BYO_QUESTIONS = [{ key: 'byo', ask: 'Tu guía, lista para Studium', input: 'byo' }];
+const questionsOf = (d) => (d?.byo ? BYO_QUESTIONS : isStudy(d) ? STUDY_QUESTIONS : TJ_QUESTIONS);
 // Which Claude account (subscription) writes. Several may be signed in on this computer, each with its own quota (his
 // words: everywhere else he could choose the exact subscription and here he could not, so it used one with no quota
 // left). Every account is listed, the one in use marked; one without a session is shown but cannot be chosen.
@@ -1265,6 +1268,12 @@ async function addFiles(list) {
   }
   if (unread.length) draft.unread = unread;
 }
+// On the first screen of a new study guide (whichever it is: a guide started from a course opens at its second
+// question), the way to bring one already made.
+function byoOffer() {
+  if (!isStudy(draft) || draft.byo || draft.tid || draft.at > 1 || (draft.at === 1 && !draft.course)) return '';
+  return '<p class="tj-byo-offer"><label class="link"><input type="file" accept=".html,.htm,text/html" data-tj-byo hidden>¿Ya tienes tu guía hecha, en una página HTML? Tráela</label> <span class="fine">se abre completa en Studium, sin gastar IA</span></p>';
+}
 function renderDraft(error = '') {
   saveDraft();
   const q = questionsOf(draft)[draft.at];
@@ -1367,6 +1376,18 @@ function renderDraft(error = '') {
         </div></details>
       </div>`;
   }
+  if (q.input === 'byo') {
+    const missing = ['course', 'title', 'date'].filter((k) => !draft.byo.found?.[k]);
+    const names = missing.map((k) => ({ course: 'la materia', title: 'la evaluación', date: 'la fecha' })[k]);
+    hint = `«${draft.byo.name}» se abre completa en Studium, con todo lo que hace. Ninguna IA la lee para crearla: no gasta cuota.`;
+    control = `<div class="tj-byo">
+        <p class="tj-sentence">${draft.byo.topics} ${draft.byo.topics === 1 ? 'tema' : 'temas'} en tu página.${names.length ? ` No encontré en ella ${names.length > 1 ? `${names.slice(0, -1).join(', ')} ni ${names[names.length - 1]}` : names[0]}: escríbelo si lo sabes.` : ' Esto leí en ella; corrígelo si hace falta.'}</p>
+        <label class="field"><span>Materia</span><input class="tj-input" name="course" value="${esc(draft.course)}" list="tj-courses" maxlength="120" placeholder="Redes de Computadores"></label>
+        <label class="field"><span>Evaluación</span><input class="tj-input" name="title" value="${esc(draft.title)}" maxlength="160" placeholder="Examen 3"></label>
+        <div class="tj-when"><label class="field"><span>Día</span><input type="date" name="date" value="${esc(draft.date)}"></label><label class="field"><span>Hora (si la sabes)</span><input type="time" name="time" value="${esc(draft.time)}"></label></div>
+        ${coursesList()}
+        <p class="tj-vis">La guía es privada: solo tú la ves en Studium. Dentro de ella eliges cómo verla (adaptada a Studium o tal cual) y si la compartes.</p></div>`;
+  }
   if (q.input === 'ready') {
     const s = isStudy(draft);
     const n = draft.files.length + (draft.kept?.files.length ?? 0);
@@ -1382,15 +1403,16 @@ function renderDraft(error = '') {
       ${draft.tid ? `<p class="tj-editing">Estás cambiando las respuestas de ${isStudy(draft) ? 'una guía' : 'un trabajo'} que ya creaste: «Atrás» llega a cualquier pregunta, y al final tu IA escribe la guía con lo nuevo.</p>` : ''}
       <h1>${esc(q.ask)}</h1>
       ${hint ? `<p class="lede-small">${esc(hint)}</p>` : ''}
+      ${byoOffer()}
       ${error === FOLDER_GONE ? `<p class="tj-warn" role="alert">${esc(wantedOf(draft.id) ? error.replace('Tu carpeta', `Tu carpeta «${wantedOf(draft.id).name}»`) : error)}</p>` : ''}
       ${control}
       ${error && error !== FOLDER_GONE ? (typeof error === 'string' ? `<p class="tj-warn">${esc(error)}</p>` : problemBox(error, isStudy(draft) ? 'Crear la guía' : 'Crear el trabajo')) : ''}
       <div class="tj-wizard-nav">
-        ${draft.at ? '<button type="button" class="link" data-tj="back">← Atrás</button>' : ''}
+        ${draft.at || draft.byo ? '<button type="button" class="link" data-tj="back">← Atrás</button>' : ''}
         <button type="button" class="link mut" data-tj="cancel">Guardar y salir</button>
         <span></span>
         ${q.optional ? `<button type="button" class="link" data-tj="skip">${q.input === 'date' ? (isStudy(draft) ? 'Todavía no sé' : 'Todavía no sabemos') : q.input === 'files' && isStudy(draft) && !draft.files.length && !draft.text ? 'No tengo material' : 'Saltar'}</button>` : ''}
-        ${q.input === 'ready'
+        ${q.input === 'byo' ? '<button class="button primary big" type="submit">Crear mi guía</button>' : q.input === 'ready'
     ? `${ai.ready() ? '<button class="button primary big" type="submit">Escribir mi guía</button>' : `<button class="button ghost" type="submit" data-later="1">${draft.tid ? 'Guardar y escribir la guía después' : isStudy(draft) ? 'Crear la guía y escribirla después' : 'Crear el trabajo y escribir la guía después'}</button>`}`
     : '<button class="button primary" type="submit">Siguiente →</button>'}
       </div>
@@ -1431,7 +1453,8 @@ function keepAnswer() {
   if (q.input === 'work' && form.ghCreate?.value.trim()) { ai.setKey(GH_CREATE, form.ghCreate.value.trim()); form.ghCreate.value = ''; }
   if ((q.input === 'goal' || q.input === 'studygoal') && form.goalNote) draft.prefs.goalNote = String(form.goalNote.value).trim().slice(0, 800);
   if (q.input === 'scope' && form.scope) draft.prefs.scope = String(form.scope.value).trim().slice(0, 1200);
-  if (q.input === 'date') { draft.date = form.date.value; draft.time = form.time.value; }
+  if (q.input === 'date' || q.input === 'byo') { draft.date = form.date.value; draft.time = form.time.value; }
+  if (q.input === 'byo') { draft.course = String(form.course.value).trim(); draft.title = String(form.title.value).trim(); }
 }
 function nextQuestion() {
   keepAnswer();
@@ -1522,15 +1545,15 @@ function repoOf(p) {
 // and says so, instead of failing with «Missing or insufficient permissions».
 // A study guide brought as one HTML page (his words, 2026-11-29: «yo podría subir eso tal cual y funcionaría»): the
 // page is kept whole as the guide (guia-html.js), with its first version in the history; nothing is asked of an AI.
-async function createHtmlGuide(file) {
-  const html = await file.text();
+async function createHtmlGuide(file, meta = {}) {
+  const html = file.html ?? await file.text();
   if (!HG.looksHTML(html)) throw new Error(`«${file.name}» no parece una página HTML.`);
   const outline = HG.mapOf(html, file.name);
   const ref = doc(collection(db, 'trabajos'));
   const code = newCode();
   const batch = writeBatch(db);
   batch.set(ref, {
-    title: outline.titulo, course: '', group: '', deadline: '', prefs: { ...STUDY_DEFAULT, template: 'html' }, parts: 1, owner: uid(), code,
+    title: String(meta.title || outline.titulo).slice(0, 160), course: String(meta.course ?? '').slice(0, 120), group: '', deadline: String(meta.deadline ?? '').slice(0, 40), prefs: { ...STUDY_DEFAULT, template: 'html' }, parts: 1, owner: uid(), code,
     statement: await fitStatement(`(La guía de estudio la trajo el estudiante como una página HTML: «${file.name}».)`), encoding: 'gzip', created: serverTimestamp(), updated: serverTimestamp(),
   });
   batch.set(doc(db, 'trabajos', ref.id, 'miembros', uid()), { name: await myName(), code, joined: serverTimestamp() });
@@ -2558,6 +2581,17 @@ function wire(root) {
       return;
     }
     if (form.id === 'tj-wizard') {
+      if (questionsOf(draft)[draft.at].input === 'byo') {
+        keepAnswer();
+        const d = draft;
+        try {
+          working('Guardando tu guía…');
+          const id = await createHtmlGuide({ name: d.byo.name, html: d.byo.html }, { course: d.course, title: d.title, deadline: draftDeadline() });
+          dropDraft(d.id); draft = null;
+          location.hash = `#/estudio/${id}`;
+        } catch (e) { draft = d; renderDraft(e?.message || String(e)); }
+        return;
+      }
       if (questionsOf(draft)[draft.at].input !== 'ready') { nextQuestion(); return; }
       const later = !!ev.submitter?.dataset.later;
       if (!later && usesFolder() && (draft.workspace === 'gone' || (await folderStateNow(draft.workspace)) === 'gone')) {
@@ -2622,9 +2656,18 @@ function wire(root) {
   root.addEventListener('change', async (ev) => {
     const el = ev.target;
     const kind = el.dataset?.tj;
-    if (el.matches?.('[data-tj-html]') && el.files?.[0]) {
+    if (el.matches?.('[data-tj-byo]') && el.files?.[0] && draft) {
       const file = el.files[0]; el.value = '';
-      try { ctx.toast(`Subiendo «${file.name}»…`); const id = await createHtmlGuide(file); location.hash = `#/estudio/${id}`; } catch (e) { ctx.toast(e?.message || ctx.explain(e)); }
+      try {
+        keepAnswer();
+        const html = await file.text();
+        if (!HG.looksHTML(html)) throw new Error(`«${file.name}» no parece una página HTML.`);
+        const m = HG.metaOf(html, file.name);
+        draft.course ||= m.course; draft.title ||= m.title;
+        if (!draft.date && m.date) { draft.date = m.date; draft.time = m.time; }
+        draft.byo = { name: file.name, html, found: { course: !!draft.course, title: !!m.title, date: !!draft.date }, topics: HG.mapOf(html, file.name).temas.filter((t) => !t.extra).length };
+        draft.at = 0; renderDraft();
+      } catch (e) { renderDraft(e?.message || String(e)); }
       return;
     }
     if (kind === 'u' || kind === 'd') {
@@ -2699,6 +2742,7 @@ function wire(root) {
       b.dataset.sure = '1'; b.textContent = '¿Eliminar este borrador? Pulsa otra vez'; card?.classList.add('asking');
       return;
     }
+    if (kind === 'back' && draft?.byo) { keepAnswer(); draft.byo = null; draft.at = draft.course ? 1 : 0; renderDraft(); return; }
     if (kind === 'back') { keepAnswer(); draft.at = Math.max(0, draft.at - 1); renderDraft(); return; }
     if (kind === 'skip') {
       const k = questionsOf(draft)[draft.at].key;
@@ -3117,7 +3161,7 @@ async function renderStudyList() {
         <div class="tj-card-extra" data-extra></div></div>`;
   };
   const pastFrom = items.findIndex((x) => rank(x) === 2);
-  root.innerHTML = `<div class="page-head"><h1>Estudiar</h1><span class="es-heads"><label class="button" title="Una guía tuya en una sola página HTML: se abre completa en Studium, sin gastar IA"><input type="file" accept=".html,.htm,text/html" data-tj-html hidden>Subir mi guía en HTML</label><button type="button" class="button primary" data-tj="study-new">Empezar una guía nueva</button></span></div>
+  root.innerHTML = `<div class="page-head"><h1>Estudiar</h1><button type="button" class="button primary" data-tj="study-new">Empezar una guía nueva</button></div>
     <p class="lede-small tj-lede">Prepara una evaluación con una guía de estudio: tu IA lee tu material y la escribe tema por tema, con ejemplos y preguntas como las del examen.</p>
     <h2 class="tj-sub">Tus guías</h2>
     ${items.length ? `<div class="es-list">${items.map((x, i) => `${i === pastFrom && i > 0 ? '<h3 class="es-past-head">Evaluaciones que ya pasaron</h3>' : ''}${card(x)}`).join('')}</div>`

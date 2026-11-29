@@ -299,13 +299,21 @@ try {
 
   // --- A guide brought as one HTML page (his words: «Bring-your-own-HTML»), with a widget run by its own script.
   const page = `<!doctype html><html><head><title>Mi guía</title><style>:root{--bg:#f6f4ee;--ink:#1b222c}body{background:var(--bg);color:var(--ink)}#side{position:sticky;top:0}</style></head><body>
-    <div class="wrap"><nav id="side"><a href="#t1">ÍNDICE-PROPIO</a></nav><main><h1>Guía HTML de prueba</h1><p>Intro.</p>
-    <h2 id="t1"><span class="n">1</span>Colas en HTML</h2><h3 id="s11">1.1 Fila</h3><p>FILA-HTML</p><div id="w"><button id="wb">contar</button><output id="wo">0</output></div>
-    <h3 id="s12">1.2 Más</h3><p>${'Texto largo. '.repeat(300)}</p><h2 id="t2">Pilas en HTML</h2><h3>2.1 Platos</h3><p>PLATOS-HTML</p><h2 id="sim">✎ Simulacro</h2><p>Pregunta.</p></main></div>
+    <div class="wrap"><nav id="side"><a href="#t1">ÍNDICE-PROPIO</a></nav><main><p class="small">Estructuras de Datos (CMP-2003) · Examen 2 · viernes 4 de diciembre de 2026, 10:00</p><h1>Guía HTML de prueba</h1><p>Intro.</p>
+    <h2 id="t1"><span class="n">1</span>Colas en HTML</h2><h3 id="s11">1.1 Fila</h3><p>FILA-HTML con <abbr data-info="<b>FIFO</b> · First In, First Out: sale primero lo que entró primero.">FIFO</abbr>, <abbr data-info="<b>LIFO</b> · Last In, First Out: sale primero lo último.">LIFO</abbr> y <abbr title="Una estructura de datos lineal">Cola</abbr>.</p><p class="ojo">OJO-PRUEBA: el frente no es el final.</p><div id="w"><button id="wb">contar</button><output id="wo">0</output></div>
+    <h3 id="s12">1.2 Más</h3><p>${'Texto largo. '.repeat(300)}</p><h2 id="t2">Pilas en HTML</h2><h3>2.1 Platos</h3><p>PLATOS-HTML</p><h2 id="sim">✎ Simulacro</h2><details class="q"><summary><span class="k">1 · Colas</span>PREGUNTA-SIM-1 ¿Qué sale primero? <span class="go">Ver ▸</span></summary><div class="ans">RESPUESTA-MODELO-1</div></details><details class="q"><summary>PREGUNTA-SIM-2</summary><div class="ans">RESPUESTA-MODELO-2</div></details></main></div>
     <script>document.getElementById('wb').onclick = () => { const o = document.getElementById('wo'); o.textContent = String(+o.textContent + 1); };<\/script></body></html>`;
+  // His words: «cuando pones crear la guía, te debe dar la opción de traer una propia ya hecha».
   await B.js(`location.hash = '#/estudiar'; return 1;`);
-  await B.wait(`document.querySelector('[data-tj-html]')`, 15000);
-  await B.js(`const i = document.querySelector('[data-tj-html]'); const dt = new DataTransfer(); dt.items.add(new File([${JSON.stringify(page)}], 'mi-guia.html', { type: 'text/html' })); i.files = dt.files; i.dispatchEvent(new Event('change', { bubbles: true })); return 1;`);
+  await B.wait(`document.querySelector('[data-tj="study-new"]')`, 15000);
+  await click('[data-tj="study-new"]');
+  await B.wait(`document.querySelector('[data-tj-byo]')`, 15000);
+  await B.js(`const i = document.querySelector('[data-tj-byo]'); const dt = new DataTransfer(); dt.items.add(new File([${JSON.stringify(page)}], 'mi-guia.html', { type: 'text/html' })); i.files = dt.files; i.dispatchEvent(new Event('change', { bubbles: true })); return 1;`);
+  await B.wait(`document.querySelector('#tj-wizard [name="course"]')`, 15000).catch(() => {});
+  const byo = await B.js(`const f = document.querySelector('#tj-wizard'); return { course: f.course.value, title: f.title.value, date: f.date.value, time: f.time.value, text: f.innerText }`);
+  ok('«Empezar una guía nueva» offers to bring one already made, and reads the course, the evaluation and the date from it (no AI)', byo.course === 'Estructuras de Datos (CMP-2003)' && byo.title === 'Examen 2' && byo.date === '2026-12-04' && byo.time === '10:00' && /no gasta cuota/.test(byo.text), JSON.stringify({ ...byo, text: byo.text.slice(0, 80) }));
+  await B.shot('10a-traer-guia');
+  await click('#tj-wizard [type="submit"]');
   await B.wait(`document.querySelector('.lb-choose [data-es="modo"]')`, 20000).catch(() => {});
   const choose = await text('.lb-choose');
   ok('«Subir mi guía en HTML» opens it and asks how to see it: adapted to Studium or as it came', /Adaptada a Studium/.test(choose) && /Tal cual/.test(choose) && /no gasta cuota/.test(choose), choose.slice(0, 200));
@@ -331,13 +339,22 @@ try {
   const pressed = await inFrame(`const b = document.querySelector('.st-got .st-btn'); b?.click(); return !!b;`);
   await B.wait(`/1\\/2/.test(document.querySelector('.lb-progress-n')?.textContent ?? '')`, 8000).catch(() => {});
   ok('…each topic ends with «Lo entendí» in the page, and pressing it fills Studium\'s bar', pressed && /1\/2/.test(await text('.lb-progress-n')), await text('.lb-progress-n'));
+  // Studium's sections the page lacked: the list of topics and «Ojo con» at the opening, a simulation to answer and
+  // correct, cards of the terms it defines.
+  const secs = await inFrame(`const m = document.querySelector('.st-map'); const o = document.querySelector('.st-ojo'); return { map: m ? [...m.querySelectorAll('a')].map((a) => a.innerText.replace(/\\s+/g, ' ')) : [], ojo: o?.textContent ?? '', sim: document.querySelectorAll('.st-simq textarea').length, hidden: [...document.querySelectorAll('details.q')].filter((d) => d.hidden).length, cards: document.querySelectorAll('.st-gloss dt').length, term: document.querySelector('.st-term')?.textContent ?? '' }`);
+  ok('…adapted, it gains Studium\'s sections: the topics and «Ojo con» at the opening', secs.map.length === 3 && /Colas en HTML/.test(secs.map[0]) && /OJO-PRUEBA/.test(secs.ojo) && /tema 1/.test(secs.ojo), JSON.stringify(secs));
+  ok('…a simulation answered on the page (the model answers wait for «Corregir»)', secs.sim === 2 && secs.hidden === 2, JSON.stringify(secs));
+  ok('…and cards of the terms the page defines', secs.cards === 3 && /FIFO|LIFO|Cola/.test(secs.term), JSON.stringify(secs));
+  const graded = await inFrame(`const t = document.querySelector('.st-simq textarea'); t.value = 'MI-RESPUESTA'; t.dispatchEvent(new Event('input')); document.querySelector('.st-simbar .st-btn').click(); return { shown: [...document.querySelectorAll('details.q')].filter((d) => !d.hidden && d.open).length, mine: document.querySelector('.st-simq textarea').value, ro: document.querySelector('.st-simq textarea').readOnly, bar: document.querySelector('.st-simbar').innerText }`);
+  ok('…«Corregir» shows each model answer next to what you wrote', graded.shown === 2 && graded.mine === 'MI-RESPUESTA' && graded.ro && /Compara/.test(graded.bar), JSON.stringify(graded));
+  await B.shot('11a-html-secciones');
   // The theme changes in place: the place and what a widget shows stay (the page is not loaded again).
   await inFrame(`document.getElementById('wb').click(); document.getElementById('wb').click(); return 1;`);
   await B.js(`document.querySelector('.lb-side').hidden = false; document.querySelector('.lb-side a[href="#lb-T2"]').click(); return 1;`); await W(1500);
   const y0 = await B.js(`return document.querySelector('#view-trabajo').scrollTop`);
   await B.js(`document.querySelector('.lb-more').open = true; document.querySelector('[data-es="theme"][data-v="dark"]').click(); return 1;`); await W(1500);
-  const after = { y: await B.js(`return document.querySelector('#view-trabajo').scrollTop`), w: await inFrame(`return document.getElementById('wo').textContent + '|' + document.documentElement.dataset.theme`) };
-  ok('…the theme changes in place: same place, the widget keeps what it showed', Math.abs(after.y - y0) < 60 && after.w === '2|dark', JSON.stringify({ y0, ...after }));
+  const after = { y: await B.js(`return document.querySelector('#view-trabajo').scrollTop`), w: await inFrame(`return document.getElementById('wo').textContent + '|' + document.documentElement.dataset.theme + '|' + document.querySelector('.st-simq textarea').value`) };
+  ok('…the theme changes in place: same place, the widget and your answers keep what they showed', Math.abs(after.y - y0) < 60 && after.w === '2|dark|MI-RESPUESTA', JSON.stringify({ y0, ...after }));
   await B.shot('11b-html-oscuro');
   await B.js(`document.querySelector('.lb-more').open = true; document.querySelector('[data-es="theme"][data-v="light"]').click(); return 1;`); await W(500);
   // «Pedir un cambio» on a page: Claude Code gets it as a file, never inside the request (that would spend quota).
