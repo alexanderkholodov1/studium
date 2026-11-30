@@ -88,6 +88,11 @@ try {
     return { size: t.length, theory: t.includes('TEORIA-H1'), cite: t.includes('Uso de inteligencia artificial'), buttons: (t.match(/<button/g) || []).length };`);
   ok('«Exportar» → «En HTML» has the guide and, as asked, the citation of AI use, without buttons', exported.size > 20000 && exported.theory && exported.cite && exported.buttons === 0, JSON.stringify(exported));
   await B.shot('01-trabajo-completo');
+  // «Recoger lo que escribió tu IA»: the guide's own answer first, with what it brings by chapter title.
+  await B.js(`[...document.querySelectorAll('button')].find((b) => /Pedir un cambio a tu IA/.test(b.textContent))?.click(); await new Promise((r) => setTimeout(r, 600)); document.querySelectorAll('details.tj-more').forEach((d) => { d.open = true; }); document.querySelector('[data-tj="collect-open"]')?.click(); return 1;`);
+  await B.wait(`document.querySelector('.tj-collectitems li')`, 15000).catch(() => {});
+  const col = await B.js(`const li = document.querySelector('.tj-collectitems li'); return li ? { ours: li.classList.contains('ours'), prev: li.querySelector('.tj-collectprev')?.textContent ?? '' } : null`);
+  ok('«Recoger» lists the answer of this guide first, with a preview by chapter title', col?.ours && /Stride|Lotería|Leer xv6/.test(col.prev), JSON.stringify(col));
   const ex = B.logs.filter((l) => /EXCEPTION/.test(l));
   ok('no exceptions on the page', !ex.length, ex.join(' | '));
 } catch (e) {

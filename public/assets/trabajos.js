@@ -522,9 +522,11 @@ async function adoptAdjust(r, prompt = '') {
   if (!T.outline && T.owner !== uid()) throw new Error('El esquema de la guía solo lo guarda quien la creó.');
   let esquema = null;
   let chaptersBack = [];
+  const unreadable = [];
   if (files) {
     esquema = r.outputs['esquema.json'] ? parseJSON(r.outputs['esquema.json']) : null;
-    chaptersBack = Object.entries(r.outputs).filter(([n]) => /^H\w{0,4}\.json$/.test(n)).map(([, t]) => parseJSON(t));
+    // A file that cannot be read is said, and the others are applied (his report, 2026-11-30: one bad file stopped all).
+    chaptersBack = Object.entries(r.outputs).filter(([n]) => /^H\w{0,4}\.json$/.test(n)).map(([n, t]) => { try { return parseJSON(t); } catch (e) { unreadable.push(`${n.replace(/\.json$/, '')} (${e.message})`); return null; } }).filter(Boolean);
   } else {
     const j = parseJSON(r.text);
     esquema = j?.esquema ?? null;
@@ -553,7 +555,8 @@ async function adoptAdjust(r, prompt = '') {
     T.outline = outline;
     changed.push('esquema');
   }
-  if (!changed.length) throw new Error('Tu IA no devolvió ninguna parte cambiada. Prueba a decir el cambio con otras palabras.');
+  if (unreadable.length) notes.push(`No se pudo leer: ${unreadable.join(', ')}.`);
+  if (!changed.length) throw new Error(unreadable.length ? `No se pudo leer lo que escribió tu IA: ${unreadable.join(', ')}.` : 'Tu IA no devolvió ninguna parte cambiada. Prueba a decir el cambio con otras palabras.');
   undo = before.outline ? { ...before, changed } : null;
   forgetPending(T.id);
   await logAI({ task: 'solution', step: 'ajuste', model: r.model, provider: r.way, prompt: prompt || '[recogido de un resultado guardado]' }).catch(() => {});
@@ -658,19 +661,24 @@ async function loadCollect() {
       try { [sessions, results] = await Promise.all([ai.bridgeRecoverable(mine ? [mine] : []), ai.bridgeResults().catch(() => [])]); } catch (e) { note = `<p class="tj-warn">No pude preguntarle al puente: ${esc(e.message)}</p>`; }
     }
   }
+  // What each one brings, by its chapter titles (his report, 2026-11-30: «no se entiende cuál es la tuya… no hay cómo ver
+  // un preview»): the guide's own first, the folder whole.
+  const titleOf = (files, id) => { let e = null; try { e = typeof files['esquema.json'] === 'string' ? parseJSON(files['esquema.json']) : null; } catch { /* the guide's own titles */ } return (e?.hitos ?? T.outline?.hitos ?? []).find((h) => h.id === id)?.titulo ?? ''; };
   const row = (key, value, when, where, files, ours, extra = '') => {
     const names = Object.keys(files);
+    const preview = `<details class="tj-collectprev"><summary>Ver qué trae</summary><ul>${names.map((n) => { const id = n.replace(/\.json$/, ''); const t = id === 'esquema' ? 'la sección 0 y la estructura de la guía' : titleOf(files, id); return `<li><b>${esc(id === 'esquema' ? 'Esquema' : id)}</b>${t ? ` · ${esc(t)}` : ''}</li>`; }).join('')}</ul></details>`;
     const fits = names.filter((n) => n === 'esquema.json' || (T.outline ? ids.has(n) : /^H\w{0,4}\.json$/.test(n) && names.includes('esquema.json')));
     const label = names.map((n) => n.replace(/\.json$/, '')).join(', ');
-    return `<li class="${ours ? 'ours' : ''}"><p><b>${esc(when)}</b>${ours ? ' <span class="tag rec">de esta guía</span>' : ''}${extra}<br><small class="mut">${where ? `en ${esc(where)} · ` : ''}escribió ${esc(label)} (${names.length} ${names.length === 1 ? 'archivo' : 'archivos'})</small></p>
+    return `<li class="${ours ? 'ours' : ''}"><p><b>${esc(when)}</b>${ours ? ' <span class="tag rec">de esta guía</span>' : ''}${extra}<br><small class="mut tj-wrap">${where ? `en ${esc(where)} · ` : ''}escribió ${esc(label)} (${names.length} ${names.length === 1 ? 'archivo' : 'archivos'})</small></p>${preview}
         ${fits.length ? `<button type="button" class="act" data-tj="collect-apply" data-${key}="${esc(value)}">Aplicar a esta guía (${fits.length} ${fits.length === 1 ? 'parte' : 'partes'})</button>` : '<small class="mut">Sus partes no corresponden a esta guía.</small>'}</li>`;
   };
   const STEP = { outline: 'el esquema', whole: 'la guía completa', adjust: 'un ajuste' };
   const items = [
-    ...local.map((x) => ({ at: new Date(x.saved).toISOString(), html: row('reply', x.id, `${shortWhen(x.saved)} · ${STEP[x.step] ?? `el capítulo ${esc(String(x.step).slice(8))}`}`, `este navegador, ${ai.WAYS[x.r.way]?.name ?? x.r.way ?? 'tu IA'}`, replyFiles(x), pend?.runId && pend.runId === x.runId) })),
-    ...results.filter((r) => r.files?.length).map((r) => ({ at: r.at, html: row('result', r.id, `${shortWhen(r.at)} · ${r.label || 'pedido de Studium'}`, '', Object.fromEntries(r.files.map((n) => [n, 1])), pend?.runId === r.id, r.error ? ' <span class="tag">no terminó</span>' : '') })),
-    ...sessions.map((x) => ({ at: x.at, html: row('session', x.session, `${shortWhen(x.at)} · sesión de Claude Code`, String(x.cwd ?? '').split(/[\\/]/).filter(Boolean).pop() ?? '', x.files, x.session === mine) })),
-  ].sort((a, b) => String(b.at).localeCompare(String(a.at)));
+    // What this browser kept is always this guide's (repliesOf reads only its own).
+    ...local.map((x) => ({ at: new Date(x.saved).toISOString(), mine: true, html: row('reply', x.id, `${shortWhen(x.saved)} · ${STEP[x.step] ?? `el capítulo ${esc(String(x.step).slice(8))}`}`, `este navegador, ${ai.WAYS[x.r.way]?.name ?? x.r.way ?? 'tu IA'}`, replyFiles(x), true) })),
+    ...results.filter((r) => r.files?.length).map((r) => { const m = pend?.runId === r.id || String(r.label ?? '').includes(`«${T.title}»`); return { at: r.at, mine: m, html: row('result', r.id, `${shortWhen(r.at)} · ${r.label || 'pedido de Studium'}`, 'el puente', Object.fromEntries(r.files.map((n) => [n, 1])), m, r.error ? ' <span class="tag">no terminó</span>' : '') }; }),
+    ...sessions.map((x) => ({ at: x.at, mine: x.session === mine, html: row('session', x.session, `${shortWhen(x.at)} · sesión de Claude Code`, String(x.cwd ?? ''), x.files, x.session === mine) })),
+  ].sort((a, b) => (Number(b.mine) - Number(a.mine)) || String(b.at).localeCompare(String(a.at)));
   el.innerHTML = `${items.length ? `<ol class="tj-collectitems">${items.map((x) => x.html).join('')}</ol>` : `<p class="mut">No hay nada guardado de tu IA para esta guía${ai.bridgeOf()?.token && bridgeLive.state === 'ok' ? ', ni en este navegador ni en el puente' : ' en este navegador'}.</p>`}${note}`;
 }
 async function undoAdjust() {
@@ -2054,7 +2062,7 @@ function studyIntro() {
       ${T.readonly ? '' : `<div class="card source"><h3>Tu material, tal cual</h3>
         <p class="mut">Lo que leyó tu IA para escribir la guía: tus archivos${/# Studium: contexto/.test(T.statement ?? '') ? ' y lo que la comunidad sabe de la materia' : ''}.</p>
         <details class="q"><summary class="qh">Ver el material</summary><pre class="src">${esc(T.statement)}</pre></details></div>`}
-      ${missing && failed.get(T.id) ? errorBox(failed.get(T.id)) : ''}${missing ? `<div class="card soft"><p>${missing === o.hitos.length ? 'Los temas todavía no están escritos.' : missing === 1 ? 'Falta un tema por escribir.' : `Faltan ${missing} temas por escribir.`} Quedó lo que tu IA alcanzó a escribir.</p>${aiBlock('solution')}<p><button type="button" class="act" data-tj="gen-all">Escribir ${missing === 1 ? 'el tema que falta' : `los ${missing} temas`}</button> <span class="mut" id="tj-gen-status" role="status"></span></p></div>` : ''}
+      ${missing && failed.get(T.id) ? errorBox(failed.get(T.id)) : ''}${missing ? `<div class="card soft"><p>${missing === o.hitos.length ? 'Los temas todavía no están escritos.' : missing === 1 ? 'Falta un tema por escribir.' : `Faltan ${missing} temas por escribir.`} Quedó lo que tu IA alcanzó a escribir.</p><p class="tj-collect-first">¿Tu IA ya lo escribió todo y no llegó? <button type="button" class="act" data-tj="collect-open">Recoger lo que escribió tu IA</button> lo aplica sin volver a escribirlo ni gastar tu cuota.</p>${aiBlock('solution')}<p><button type="button" class="act" data-tj="gen-all">Escribir ${missing === 1 ? 'el tema que falta' : `los ${missing} temas`}</button> <span class="mut" id="tj-gen-status" role="status"></span></p></div>` : ''}
       ${(o.preguntas ?? []).length && !T.prefs?.answers ? `<div class="card soft questions"><h4>Antes de seguir, tu IA quiere confirmar contigo</h4>
         ${o.preguntas.map((q, i) => `<label class="qa"><b>${esc(q.pregunta)}</b>${q.por_que ? `<span class="mut small">${esc(q.por_que)}</span>` : ''}<textarea data-tj-answer="${i}" rows="2" placeholder="Tu respuesta"></textarea></label>`).join('')}
         <p><button type="button" class="act" data-tj="answer">Responder y rehacer el esquema</button> <button type="button" class="ask" data-tj="answer-skip">Seguir sin responder</button> <span class="mut" id="tj-answer-status" role="status"></span></p></div>` : ''}
@@ -2089,7 +2097,7 @@ function intro() {
             <details ${holder === uid() ? 'open' : ''}><summary class="mut">${mine.length} ${mine.length === 1 ? 'paso' : 'pasos'}</summary><ol class="part-steps">${mine.map((s) => `<li><a href="#paso-${esc(s.id)}" data-tj="jump"><span class="num">${esc(s.num)}</span> ${esc(s.titulo)}</a>${isDone(s.id) ? ' ✓' : ''}</li>`).join('')}</ol></details></div>
           ${holder ? `<span class="who">${esc(nameOf(holder))}${holder === uid() ? ' <button type="button" class="ask" data-tj="leave">soltar</button>' : ''}</span>` : myPart() ? '<span class="mut">libre</span>' : `<button type="button" class="act" data-tj="take" data-part="${L}">Es la mía</button>`}</div>`;
       }).join('')}</div>
-      ${missing && failed.get(T.id) ? errorBox(failed.get(T.id)) : ''}${missing ? `<div class="card soft"><p>${missing === o.hitos.length ? 'Los capítulos todavía no están escritos.' : missing === 1 ? 'Falta un capítulo por escribir.' : `Faltan ${missing} capítulos por escribir.`} Quedó lo que tu IA alcanzó a escribir.</p>${aiBlock('solution')}<p><button type="button" class="act" data-tj="gen-all">Escribir ${missing === 1 ? 'el capítulo que falta' : `los ${missing} capítulos`}</button> <span class="mut" id="tj-gen-status" role="status"></span></p></div>` : ''}
+      ${missing && failed.get(T.id) ? errorBox(failed.get(T.id)) : ''}${missing ? `<div class="card soft"><p>${missing === o.hitos.length ? 'Los capítulos todavía no están escritos.' : missing === 1 ? 'Falta un capítulo por escribir.' : `Faltan ${missing} capítulos por escribir.`} Quedó lo que tu IA alcanzó a escribir.</p><p class="tj-collect-first">¿Tu IA ya lo escribió todo y no llegó? <button type="button" class="act" data-tj="collect-open">Recoger lo que escribió tu IA</button> lo aplica sin volver a escribirlo ni gastar tu cuota.</p>${aiBlock('solution')}<p><button type="button" class="act" data-tj="gen-all">Escribir ${missing === 1 ? 'el capítulo que falta' : `los ${missing} capítulos`}</button> <span class="mut" id="tj-gen-status" role="status"></span></p></div>` : ''}
       ${(o.preguntas ?? []).length && !T.prefs?.answers ? `<div class="card soft questions"><h4>Antes de seguir, tu IA quiere confirmar contigo</h4>
         ${o.preguntas.map((q, i) => `<label class="qa"><b>${esc(q.pregunta)}</b>${q.por_que ? `<span class="mut small">${esc(q.por_que)}</span>` : ''}<textarea data-tj-answer="${i}" rows="2" placeholder="Tu respuesta"></textarea></label>`).join('')}
         ${T.owner === uid() ? '<p><button type="button" class="act" data-tj="answer">Responder y rehacer el esquema</button> <button type="button" class="ask" data-tj="answer-skip">Seguir sin responder</button> <span class="mut" id="tj-answer-status" role="status"></span></p>' : '<p class="mut small">Quien creó el trabajo responde estas preguntas.</p>'}</div>` : ''}
