@@ -20,6 +20,7 @@ import * as HG from './guia-html.js';
 import * as voz from './voz.js';
 import { tape, experimental } from './wip.js';
 import { exportHTML, exportPDF, download, slug } from './exporta.js';
+import { kudosBox, kudosTally, ensureKudos } from './community.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -90,7 +91,7 @@ async function loadShared(id) {
   const docs = (await getDocs(collection(db, 'publicas', id, 'hitos')).catch(() => null))?.docs ?? [];
   const chapters = {};
   for (const h of docs) { try { chapters[h.id] = JSON.parse(await unpack(h.data().data)); } catch { /* unreadable */ } }
-  return shape({ id, owner: d.owner, ownerName: d.ownerName ?? '', title: d.title, course: d.course ?? '', deadline: d.deadline ?? '', prefs: { visibility: d.visibility }, statement: '', read: {}, readonly: true, shared: true, raw, chapters });
+  return shape({ id, owner: d.owner, ownerName: d.ownerName ?? '', title: d.title, course: d.course ?? '', deadline: d.deadline ?? '', prefs: { visibility: d.visibility, reacciones: d.reacciones !== false }, statement: '', read: {}, readonly: true, shared: true, raw, chapters });
 }
 // The book as the reader draws it: a guide in the «libro» format as it is; an older one converted.
 function shape(g) {
@@ -471,6 +472,28 @@ function topbar() {
         ${isHTML() ? '' : '<li><a href="#lb-final" data-es="go"><span class="lb-n">✓</span>Simulacro y tarjetas</a></li>'}</ol></aside>`;
 }
 
+/* ---------- reactions (his words, 2026-11-30: «si algo te gustó o te sirvió puedes mandar un corazoncito») ---------- */
+// At the end of a shared guide: a reader thanks it with the same four reactions as Guías; the owner sees how many it
+// got and chooses whether the number shows (in Guías' list and on the guide). Never on a private guide.
+const sharedNow = () => ['link', 'public'].includes(G?.prefs?.visibility);
+const countsShown = () => G?.prefs?.reacciones !== false;
+function reactionsHTML() {
+  if (!G || G.viewing || !sharedNow()) return '';
+  if (G.owner !== uid()) {
+    return `<section class="lb-reac no-export" aria-label="Reacciones"><h2>¿Te sirvió esta guía?</h2>
+      <p class="lb-mut">Agradécele a ${G.ownerName ? `<b class="no-i18n">${esc(G.ownerName)}</b>` : 'quien la escribió'} con una reacción. Puedes quitarla cuando quieras.</p>${kudosBox(G.id, { counts: countsShown() })}</section>`;
+  }
+  return `<section class="lb-reac no-export" aria-label="Reacciones"><h2>Lo que dicen quienes la leen</h2>${kudosTally(G.id)}
+      <label class="lb-reac-opt"><input type="checkbox" data-es="reac" ${countsShown() ? 'checked' : ''}> Mostrar cuántas reacciones tiene, en Guías y en la guía</label>
+      <p class="lb-mut">${countsShown() ? 'Los demás ven el número junto a cada reacción.' : 'Los demás pueden reaccionar, pero no ven el número; tú sí.'}</p></section>`;
+}
+function paintReactions() { const box = root()?.querySelector('.lb-reac'); if (box) box.outerHTML = reactionsHTML(); }
+async function setReactions(on) {
+  G.prefs = { ...G.prefs, reacciones: on };
+  await setDoc(tRef(G.id), { prefs: G.prefs, updated: serverTimestamp() }, { merge: true });
+  if (sharedNow()) await setDoc(doc(db, 'publicas', G.id), { reacciones: on, updated: serverTimestamp() }, { merge: true });
+}
+
 function paint() {
   if (!G) return;
   const r = root();
@@ -478,7 +501,7 @@ function paint() {
   figs.clear();
   if (!G.outline) { r.innerHTML = `<div class="lb-app" ${themeNow() ? `data-theme="${themeNow()}"` : ''} data-width="${widthNow()}" style="--lb-size:${16 + sizeNow()}px"><header class="lb-top">${backLink()}<span class="lb-title no-i18n">${esc(G.title)}</span><span class="lb-sp"></span></header><main class="lb-book">${unwritten()}</main></div>`; return; }
   prepareTerms();
-  r.innerHTML = `<div class="lb-app" ${themeNow() ? `data-theme="${themeNow()}"` : ''} data-width="${widthNow()}" style="--lb-size:${16 + sizeNow()}px">${topbar()}${isHTML() ? `<main class="lb-book lb-htmlbook no-i18n" data-modo="${esc(modoOf())}">${htmlBookHTML()}</main>` : `<main class="lb-book no-i18n">${viewingHTML()}${opening()}${G.outline.temas.map(topicHTML).join('')}${finalHTML()}</main>`}
+  r.innerHTML = `<div class="lb-app" ${themeNow() ? `data-theme="${themeNow()}"` : ''} data-width="${widthNow()}" style="--lb-size:${16 + sizeNow()}px">${topbar()}${isHTML() ? `<main class="lb-book lb-htmlbook no-i18n" data-modo="${esc(modoOf())}">${htmlBookHTML()}</main>` : `<main class="lb-book no-i18n">${viewingHTML()}${opening()}${G.outline.temas.map(topicHTML).join('')}${finalHTML()}</main>`}${reactionsHTML()}
     ${G.readonly ? '' : '<button type="button" class="lb-ask" data-es="ask-open">Pedir un cambio a tu IA</button>'}${G.readonly ? '' : askPanel()}${G.shared ? '' : historyHTML()}</div>`;
   position = where(); // never the place of the guide open before
   paintProgress();
@@ -1202,7 +1225,7 @@ function placeShare(r) {
 function sharePopHTML() {
   return `<div class="lb-sharepop" role="dialog" aria-label="Compartir la guía"><h3>¿Quién ve esta guía? <button type="button" class="lb-icon lb-min" data-es="share-close" aria-label="Cerrar">×</button></h3>
       ${Object.entries(VIS_INFO).map(([v, x]) => `<button type="button" class="lb-visopt ${visNow() === v ? 'on' : ''}" data-es="vis" data-v="${v}" aria-pressed="${visNow() === v}"><span class="lb-visic" aria-hidden="true">${x.icon}</span><b>${x.name}</b><small>${x.text}</small></button>`).join('')}
-      ${visNow() !== 'private' ? `<p class="lb-sharelink"><input readonly value="${esc(guideLink(G.id))}" aria-label="El enlace de la guía"><button type="button" class="lb-btn primary" data-es="copy" data-text="${esc(guideLink(G.id))}">Copiar el enlace</button></p><p class="lb-mut">Tu progreso y tu historial siguen siendo solo tuyos. Lo que cambies en la guía les llega a quienes la leen.</p>` : ''}
+      ${visNow() !== 'private' ? `<p class="lb-sharelink"><input readonly value="${esc(guideLink(G.id))}" aria-label="El enlace de la guía"><button type="button" class="lb-btn primary" data-es="copy" data-text="${esc(guideLink(G.id))}">Copiar el enlace</button></p><p class="lb-mut">Tu progreso y tu historial siguen siendo solo tuyos. Lo que cambies en la guía les llega a quienes la leen.</p><label class="lb-reac-opt"><input type="checkbox" data-es="reac" ${countsShown() ? 'checked' : ''}> Mostrar cuántas reacciones tiene, en Guías y en la guía</label>` : ''}
     </div>`;
 }
 async function setVisibility(vis) {
@@ -1214,7 +1237,7 @@ async function setVisibility(vis) {
   } else {
     if (!G.outline || G.legacy) throw new Error(G.legacy ? 'Primero pide a tu IA que la pase al formato nuevo («Pedir un cambio»).' : 'Primero tu IA tiene que escribir la guía.');
     const name = String(auth.currentUser?.displayName || (auth.currentUser?.email ?? '').split('@')[0] || 'Yo').slice(0, 40);
-    batch.set(pRef(), { title: String(G.title).slice(0, 160), course: String(G.course).slice(0, 120), kind: 'estudio', visibility: vis, owner: uid(), ownerName: name, outline: await pack({ ...G.outline, razonamiento: undefined }), template: isHTML() ? 'html' : 'libro', deadline: String(G.deadline).slice(0, 40), encoding: 'gzip', updated: serverTimestamp() });
+    batch.set(pRef(), { title: String(G.title).slice(0, 160), course: String(G.course).slice(0, 120), kind: 'estudio', visibility: vis, owner: uid(), ownerName: name, outline: await pack({ ...G.outline, razonamiento: undefined }), template: isHTML() ? 'html' : 'libro', deadline: String(G.deadline).slice(0, 40), reacciones: G.prefs?.reacciones !== false, encoding: 'gzip', updated: serverTimestamp() });
     for (const [id, t] of Object.entries(isHTML() ? HG.split(G.html) : G.topics)) batch.set(pRef('hitos', id), { data: await pack(t), encoding: 'gzip', updated: serverTimestamp() });
   }
   await batch.commit();
@@ -1504,7 +1527,8 @@ function wire(r) {
     if (kind === 'flip') { deck.flipped = !deck.flipped; $('[data-cards]', r).innerHTML = cardsHTML(); $('.lb-flip', r)?.focus(); return; }
     if (kind === 'card-ok' || kind === 'card-no') { if (kind === 'card-ok') deck.known += 1; else deck.list.push(deck.list[deck.i]); deck.i += 1; deck.flipped = false; $('[data-cards]', r).innerHTML = cardsHTML(); $('.lb-flip', r)?.focus(); return; }
     if (kind === 'cards-again') { deck = null; $('[data-cards]', r).innerHTML = cardsHTML(); return; }
-    if (kind === 'vis') { await busy(b, async () => { await setVisibility(b.dataset.v); const pop = !!$('.lb-sharepop', r); repaint(); if (pop) { $('.lb-top', r).insertAdjacentHTML('afterend', sharePopHTML()); placeShare(r); } ctx?.toast?.(b.dataset.v === 'private' ? 'Ahora solo la ves tú.' : b.dataset.v === 'link' ? 'Lista: la lee quien tenga el enlace. Cópialo arriba.' : 'Lista: aparece para todos en Studium.'); }); return; }
+    if (kind === 'vis') { await busy(b, async () => { await setVisibility(b.dataset.v); const pop = !!$('.lb-sharepop', r); repaint(); if (sharedNow()) ensureKudos().then(paintReactions); if (pop) { $('.lb-top', r).insertAdjacentHTML('afterend', sharePopHTML()); placeShare(r); } ctx?.toast?.(b.dataset.v === 'private' ? 'Ahora solo la ves tú.' : b.dataset.v === 'link' ? 'Lista: la lee quien tenga el enlace. Cópialo arriba.' : 'Lista: aparece para todos en Studium.'); }); return; }
+    if (kind === 'reac') { const on = b.checked; b.disabled = true; try { await setReactions(on); paintReactions(); for (const x of r.querySelectorAll('[data-es="reac"]')) x.checked = on; ctx?.toast?.(on ? 'Los demás verán cuántas reacciones tiene.' : 'El número queda oculto para los demás.'); } catch (e) { b.checked = !on; ctx?.toast?.(`No se pudo guardar: ${e?.message ?? e}`); } finally { b.disabled = false; } return; }
     if (kind === 'ask-open') { openAsk(r, 'change'); return; }
     if (kind === 'rest') { openAsk(r, 'rest'); return; }
     if (kind === 'bridge-check') { await busy(b, async () => { await ai.checkBridge(); await ai.bridgeFolders().catch(() => {}); for (const box of r.querySelectorAll('.lb-run')) box.outerHTML = runHTML(); }); return; }
@@ -1659,6 +1683,7 @@ export async function openEstudio(id) {
     loadLearned();
   }
   paint();
+  if (sharedNow()) ensureKudos().then(() => { if (G?.id === id) paintReactions(); });
   (scroller() ?? window).scrollTo?.({ top: 0 });
   let now = '';
   try { now = sessionStorage.getItem(WRITE_NOW); if (now === id) sessionStorage.removeItem(WRITE_NOW); } catch { /* none */ }

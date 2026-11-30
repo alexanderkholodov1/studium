@@ -6,7 +6,7 @@ import {
   sendPasswordResetEmail, signOut, applyActionCode, verifyPasswordResetCode, confirmPasswordReset,
 } from 'https://www.gstatic.com/firebasejs/12.8.0/firebase-auth.js';
 import { mailFrom } from './config.js';
-import { auth, loadAll, loadGuide, loadLibrary, markPresence } from './data.js';
+import { auth, loadAll, loadGuide, loadLibrary, loadSharedGuides, markPresence } from './data.js';
 import { settings, communityOf, communityLabel, flag } from './settings.js';
 import { keyOf, themeStyle, courseThemes } from './themes.js';
 import { LEVELS } from './prompts.js';
@@ -310,14 +310,14 @@ const leave = () => vault.signedOut().catch(() => {}).then(() => signOut(auth)).
 for (const id of ['#sign-out', '#verify-other', '#denied-out']) $(id).addEventListener('click', leave);
 
 /* ---------- data ---------- */
-const state = { catalog: [], contributions: [], sources: [], tips: [], library: [], graph: null, themes: new Map(), loaded: false };
+const state = { catalog: [], shared: [], contributions: [], sources: [], tips: [], library: [], graph: null, themes: new Map(), loaded: false };
 let loading = null;
 async function load(force = false) {
   if (state.loaded && !force) return state;
   loading ??= (async () => {
-    const [data, library] = await Promise.all([loadAll(auth.currentUser?.uid), loadLibrary(auth.currentUser?.uid).catch(() => []), loadCommunity(force)]);
+    const [data, library, shared] = await Promise.all([loadAll(auth.currentUser?.uid), loadLibrary(auth.currentUser?.uid).catch(() => []), loadSharedGuides(auth.currentUser?.uid).catch(() => []), loadCommunity(force)]);
     Object.assign(state, data, {
-      library,
+      library, shared,
       graph: buildGraph({ ...data, library }),
       themes: courseThemes([...data.catalog, ...data.contributions.filter((c) => c.kind !== 'curriculum')]),
       loaded: true,
@@ -382,18 +382,38 @@ function guideCard(g) {
     </div>
   </a>`;
 }
+// A study or trabajo guide its owner made public (publicas): opened in its own reader. The reactions show when the
+// owner lets them (and always to the owner).
+function sharedCard(g) {
+  const theme = state.themes.get(keyOf(g.course));
+  const date = day(g.date);
+  const soon = soonLabel(g.date);
+  const n = daysTo(g.date);
+  return `<a class="gcard" data-tilt="6" href="#/${g.kind === 'trabajo' ? 'trabajos' : 'estudio'}/${encodeURIComponent(g.id)}" style="${themeStyle(theme)}">
+    <div class="art" aria-hidden="true"></div>
+    ${soon ? `<span class="soon ${n <= 2 ? 'hot' : ''}">${esc(soon)}</span>` : ''}
+    ${date ? `<span class="when d" style="--d:34"><b>${date.getDate()}</b><small>${date.toLocaleDateString('es-EC', { month: 'short' }).replace('.', '')}</small></span>` : ''}
+    <div class="body d" style="--d:16">
+      <p class="course">${esc(g.course)}</p>
+      <h3>${esc(g.title)}</h3>
+      <div class="flags"><span class="kind">${g.kind === 'trabajo' ? 'Guía de un trabajo' : 'Guía de estudio'}</span>${g.mine ? '<span class="level private">Tuya</span>' : ''}</div>
+      ${g.by ? `<p class="made">Por <strong>${esc(g.by)}</strong></p>` : ''}
+      ${g.reacciones || g.mine ? kudosRow(g.id) : ''}
+    </div>
+  </a>`;
+}
 function renderCatalog() {
   const q = keyOf($('#q').value);
   const filter = document.querySelector('#g-filter input:checked')?.value ?? 'all';
   const progress = prefs.get().progress;
-  let list = state.catalog.filter((g) => !q || keyOf(JSON.stringify([g.course, g.title, g.professor, g.term, g.topics, g.concepts, g.code])).includes(q));
+  let list = [...state.catalog, ...(state.shared ?? [])].filter((g) => !q || keyOf(JSON.stringify([g.course, g.title, g.professor, g.term, g.topics, g.concepts, g.code, g.by])).includes(q));
   if (filter === 'soon') list = list.filter((g) => (daysTo(g.date) ?? -1) >= 0);
   if (filter === 'mine') list = list.filter((g) => g.mine);
   if (filter === 'done') list = list.filter((g) => progress[g.id] === 'done');
   // What is coming goes first, the closest at the top; then the rest, newest first.
   const rank = (g) => { const n = daysTo(g.date); return n !== null && n >= 0 ? n : 1e6 - (day(g.date)?.getTime() ?? 0) / 1e9; };
   list.sort((a, b) => rank(a) - rank(b));
-  $('#gallery').innerHTML = list.length ? list.map(guideCard).join('') : `<div class="empty glass">${state.catalog.length
+  $('#gallery').innerHTML = list.length ? list.map((g) => (g.shared ? sharedCard(g) : guideCard(g))).join('') : `<div class="empty glass">${state.catalog.length || state.shared?.length
     ? `<h2>Nada por aquí</h2><p>${filter === 'all' ? 'Prueba con otra materia, tema o profe.' : 'Cambia el filtro para ver más guías.'}</p>`
     : '<h2>Studium está empezando</h2><p>Aporta tus exámenes, deberes o apuntes: con ellos se arma el grafo y se crean las guías.</p><a class="button primary" href="#/estudiar/escritorio">Soltar material en Estudiar</a>'}</div>`;
   rise($('#gallery'));
@@ -712,7 +732,7 @@ ai.finishOpenRouter().then((message) => { if (message) toast(message); });
 
 addEventListener('hashchange', () => route());
 onAuthStateChanged(auth, async (user) => {
-  Object.assign(state, { catalog: [], contributions: [], tips: [], graph: null, loaded: false });
+  Object.assign(state, { catalog: [], shared: [], contributions: [], tips: [], graph: null, loaded: false });
   guides.clear();
   role.admin = false;
   if (user) {

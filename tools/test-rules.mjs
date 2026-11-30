@@ -781,9 +781,18 @@ try {
     expect('the owner makes it public', await commit(s.token, [stamped(`publicas/${tid}`, pub({ visibility: 'public' }), ['updated'])]), 200);
     expect('members list the public guides', await list(c.token, 'publicas', { fieldFilter: { field: { fieldPath: 'visibility' }, op: 'EQUAL', value: { stringValue: 'public' } } }), 200);
     expect('listing every copy (private ones too) is refused', await list(c.token, 'publicas'), 403);
+    // Reactions on a shared guide (his words, 2026-11-30): a reader thanks it; the owner cannot thank their own; the
+    // owner chooses whether the numbers show.
+    const reac = (who, kinds) => put(`kudos/${tid}__${who.uid}`, { guide: tid, kinds });
+    expect('a reader thanks a shared guide', await commit(c.token, [reac(c, ['gracias', 'entendi'])]), 200);
+    expect('the owner cannot thank their own shared guide', await commit(s.token, [reac(s, ['gracias'])]), 403);
+    expect('the owner hides the number of reactions', await commit(s.token, [stamped(`publicas/${tid}`, pub({ visibility: 'public', reacciones: false }), ['updated'])]), 200);
+    expect('…which is a yes or a no, nothing else', await commit(s.token, [stamped(`publicas/${tid}`, pub({ visibility: 'public', reacciones: 'muchas' }), ['updated'])]), 403);
+    expect('the reader takes back its thanks', await commit(c.token, [remove(`kudos/${tid}__${c.uid}`)]), 200);
     expect('a classmate cannot unshare it', await commit(c.token, [remove(`publicas/${tid}`)]), 403);
     expect('the owner makes it private again (chapters, then the copy)', await commit(s.token, [remove(`publicas/${tid}/hitos/H1`), remove(`publicas/${tid}`)]), 200);
     expect('once private, nobody outside reads it', await status(c.token, 'GET', `/publicas/${tid}`), 403);
+    expect('a guide no longer shared cannot be thanked', await commit(c.token, [reac(c, ['gracias'])]), 403);
     expect('the owner deletes the trabajo', await commit(s.token, [remove(`trabajos/${tid}`)]), 200);
   }
 

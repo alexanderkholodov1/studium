@@ -45,14 +45,39 @@ export function kudosRow(guideId) {
   const c = kudos.counts.get(guideId);
   if (!c) return '';
   const parts = KUDOS.filter((k) => c[k]).map((k) => `<span title="${esc(KUDO_INFO[k].name)}" style="color:${KUDO_INFO[k].color}"><svg><use href="#k-${k}"/></svg><b style="color:var(--ink-2)">${c[k]}</b></span>`);
-  return parts.length ? `<div class="kudos-row">${parts.join('')}</div>` : '';
+  return parts.length ? `<div class="kudos-row" aria-label="Reacciones de quienes la leyeron">${parts.join('')}</div>` : '';
+}
+// The reactions a guide can get, as buttons, for any page (Guías' reader, a study guide, a trabajo's shared guide).
+// «counts»: whether the numbers are shown next to each (the owner may hide them; a reader still reacts).
+function kudosButtons(guideId, counts = true) {
+  const c = kudos.counts.get(guideId) ?? {};
+  const mine = kudos.mine.get(guideId) ?? new Set();
+  return KUDOS.map((k) => `<button type="button" class="kudo" data-kudo="${k}" data-guide="${esc(guideId)}" aria-pressed="${mine.has(k)}" style="--k:${KUDO_INFO[k].color}" title="${esc(KUDO_INFO[k].name)}">
+    <svg aria-hidden="true"><use href="#k-${k}"/></svg><span>${esc(KUDO_INFO[k].name)}</span>${counts && c[k] ? `<b>${c[k]}</b>` : ''}</button>`).join('');
 }
 export function renderKudos(guideId) {
   const el = $('#guide-kudos');
+  if (el) el.innerHTML = kudosButtons(guideId);
+  for (const box of document.querySelectorAll('[data-kudos-for]')) if (box.dataset.kudosFor === guideId) box.innerHTML = kudosButtons(guideId, box.dataset.counts !== '0');
+}
+// A place for the reactions inside another page: filled now if the reactions are loaded, or as soon as they are.
+export function kudosBox(guideId, { counts = true } = {}) {
+  return `<div class="kudos" data-kudos-for="${esc(guideId)}" data-counts="${counts ? '1' : '0'}" role="group" aria-label="Reacciones">${kudos.loaded ? kudosButtons(guideId, counts) : ''}</div>`;
+}
+// What the owner sees of their own guide: how many reacted, by kind (never who).
+export function kudosTally(guideId) {
+  if (!kudos.loaded) return '<p class="kudos-none">Contando las reacciones…</p>';
   const c = kudos.counts.get(guideId) ?? {};
-  const mine = kudos.mine.get(guideId) ?? new Set();
-  el.innerHTML = KUDOS.map((k) => `<button class="kudo" data-kudo="${k}" data-guide="${esc(guideId)}" aria-pressed="${mine.has(k)}" style="--k:${KUDO_INFO[k].color}" title="${esc(KUDO_INFO[k].name)}">
-    <svg aria-hidden="true"><use href="#k-${k}"/></svg><span>${esc(KUDO_INFO[k].name)}</span>${c[k] ? `<b>${c[k]}</b>` : ''}</button>`).join('');
+  const got = KUDOS.filter((k) => c[k]);
+  if (!got.length) return '<p class="kudos-none">Todavía nadie reaccionó a esta guía.</p>';
+  return `<div class="kudos-row kudos-tally">${got.map((k) => `<span style="color:${KUDO_INFO[k].color}"><svg aria-hidden="true"><use href="#k-${k}"/></svg><b>${c[k]}</b> <small>${esc(KUDO_INFO[k].name)}</small></span>`).join('')}</div>`;
+}
+// The reactions alone, for pages that open before Guías was ever loaded (a study guide opened by its link).
+let kudosLoading = null;
+export function ensureKudos() {
+  if (kudos.loaded) return Promise.resolve();
+  kudosLoading ??= loadKudos(auth.currentUser?.uid).then((k) => { Object.assign(kudos, k, { loaded: true }); }).catch(() => {}).finally(() => { kudosLoading = null; });
+  return kudosLoading;
 }
 async function toggleKudo(button) {
   const { kudo, guide } = button.dataset;

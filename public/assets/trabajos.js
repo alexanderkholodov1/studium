@@ -29,6 +29,7 @@ import { escenaHTML, escenaShow, cleanEscena } from './escena.js';
 import { prefs } from './prefs.js';
 import { infoButton } from './docs.js';
 import { exportHTML, exportPDF } from './exporta.js';
+import { kudosBox, kudosTally, ensureKudos } from './community.js';
 
 // «Estudiar» keeps its guides where trabajos are kept (a trabajo whose prefs say kind «estudio», for one person), and
 // asks its questions here; since 2026-11-28 (his words: «Haz un motor nuevo para estudios, trabajos es muy distinto»)
@@ -171,7 +172,7 @@ async function loadPublic(tid) {
   for (const h of (await getDocs(collection(db, 'publicas', tid, 'hitos'))).docs) { try { hitos[h.id] = JSON.parse(await unpack(h.data().data)); } catch { /* skipped */ } }
   return {
     id: tid, viewer: uid(), readonly: true, title: d.title, course: d.course ?? '', deadline: d.deadline ?? '', owner: d.owner, ownerName: d.ownerName ?? '',
-    prefs: { kind: d.kind === 'estudio' ? 'estudio' : undefined, template: d.template, visibility: d.visibility },
+    prefs: { kind: d.kind === 'estudio' ? 'estudio' : undefined, template: d.template, visibility: d.visibility, reacciones: d.reacciones !== false },
     statement: d.statement ? await unpack(d.statement) : '', outline: JSON.parse(await unpack(d.outline)),
     members: [], taken: {}, hitos, avance: {}, ia: {}, parts: 1,
   };
@@ -181,7 +182,7 @@ async function publishCopy(vis) {
   const batch = writeBatch(db);
   batch.set(pRef(T.id), {
     title: String(T.title).slice(0, 160), course: String(T.course ?? '').slice(0, 120), kind: study() ? 'estudio' : 'trabajo', visibility: vis, owner: uid(),
-    ownerName: (await myName()).slice(0, 40), outline: await pack({ ...T.outline, razonamiento: undefined }), template: templateOf(), deadline: String(T.deadline ?? '').slice(0, 40),
+    ownerName: (await myName()).slice(0, 40), outline: await pack({ ...T.outline, razonamiento: undefined }), template: templateOf(), deadline: String(T.deadline ?? '').slice(0, 40), reacciones: T.prefs?.reacciones !== false,
     ...(study() ? {} : { statement: await fitStatement(T.statement ?? '') }), encoding: 'gzip', updated: serverTimestamp(),
   });
   for (const [hid, h] of Object.entries(T.hitos)) { const { by: _b, ai: _a, ...data } = h; batch.set(pRef(T.id, 'hitos', hid), { data: await pack(data), encoding: 'gzip', updated: serverTimestamp() }); }
@@ -244,6 +245,7 @@ function sharePanel() {
       ${s ? '' : `<p class="tj-warn small" data-share-warn ${now === 'private' ? 'hidden' : ''}>Antes de compartirla: si el trabajo todavía no se entrega, otros grupos podrían copiarlo; y si el enunciado pide que no se publique (por ejemplo, un repositorio privado), déjala privada.</p>`}
       <p class="mut small">Se comparte ${s ? 'la guía, sin tu material ni lo que marcaste' : 'la guía y el enunciado; nunca los miembros, el avance ni el registro de uso de IA'}. Quien la abre la lee sin poder cambiar nada. Cuando tu IA la ajusta, la copia compartida se actualiza sola.</p>
       <p class="tj-sharelink" ${now === 'private' ? 'hidden' : ''}><input readonly value="${esc(shareLink())}" aria-label="Enlace de la guía"> <button type="button" class="act" data-tj="share-copy">Copiar el enlace</button></p>
+      <label class="tj-reacopt"><input type="checkbox" name="reacciones" ${T.prefs?.reacciones !== false ? 'checked' : ''}> Mostrar cuántas reacciones tiene (corazones y demás), en Guías y en la guía</label>
       <p><button type="submit" class="act">Guardar</button> <span class="mut small" data-share-status role="status"></span></p>
       <div class="tj-sharewrite"><b>¿Quién puede cambiarla?</b>
         <p class="mut small">${(T.members ?? []).length > 1 ? `Tú y ${(T.members ?? []).length - 1} ${(T.members ?? []).length === 2 ? 'persona que invitaste' : 'personas que invitaste'}: pueden escribir sus capítulos y pedirle cambios a su IA; el esquema y quién la ve, solo tú.` : 'Solo tú. Quien la lee por el enlace o en Guías no puede cambiar nada; si quiere adaptarla a su manera, hace su propia copia («Hacer mi copia»), y la tuya no cambia.'}</p>
@@ -2313,6 +2315,20 @@ function studyClosing() {
       <details class="q"><summary class="qh">Ver todos los términos</summary><dl class="gloss">${T.outline.glosario.map((g) => `<dt>${esc(g.termino)}${g.siglas ? ` <small>(${esc(g.siglas)})</small>` : ''}</dt><dd>${inline(g.definicion)}</dd>`).join('')}</dl></details>`) : ''}
     </section>`;
 }
+// Reactions at the end of a shared trabajo guide (his words, 2026-11-30): a reader thanks it; the owner sees how many
+// and chooses, in «¿Quién ve esta guía?», whether the number shows.
+function reactionsHTML() {
+  if (!T?.outline || study() || visOf() === 'private') return '';
+  const counts = T.prefs?.reacciones !== false;
+  if (T.owner !== uid()) {
+    if (!T.readonly) return '';
+    return `<section class="sec tj-reac no-export" style="--c:var(--rose);--cs:var(--rose-s)"><h2><span class="n">♥</span>¿Te sirvió esta guía?</h2>
+      <p>Agradécele a ${T.ownerName ? `<b class="no-i18n">${esc(T.ownerName)}</b>` : 'quien la escribió'} con una reacción. Puedes quitarla cuando quieras.</p>${kudosBox(T.id, { counts })}</section>`;
+  }
+  return `<section class="sec tj-reac no-export" style="--c:var(--rose);--cs:var(--rose-s)"><h2><span class="n">♥</span>Lo que dicen quienes la leen</h2>${kudosTally(T.id)}
+      <p class="mut small">${counts ? 'Los demás ven el número junto a cada reacción.' : 'Los demás pueden reaccionar, pero no ven el número; tú sí.'} Lo cambias en «¿Quién ve esta guía?».</p></section>`;
+}
+function paintReactions() { const box = gRoot()?.querySelector('.tj-reac'); if (box) box.outerHTML = reactionsHTML(); }
 function closing() {
   if (study()) return studyClosing();
   if (T.readonly) {
@@ -2391,7 +2407,8 @@ function paint() {
   const why = together[0] ? T.hitos[together[0].hito].pasos.find((p) => p.id === together[0].id).reunion : '';
   MEET = { at: together[0]?.id ?? '', others: new Set(together.slice(1).map((s) => s.id)), html: T.outline && !study() ? reunionBlock(T, { repaint, ref: tRef, people: () => T?.members ?? [], why }) : '' };
   scenes.clear();
-  gRoot().innerHTML = `<div class="tjg-app ${T.readonly ? 'readonly' : ''}" data-template="${templateOf()}" ${theme ? `data-theme="${theme}"` : ''}>${topbar()}<div class="wrap">${hero()}${T.outline ? intro() + T.outline.hitos.map(chapter).join('') + closing() : noOutlineFor()}</div></div>`;
+  gRoot().innerHTML = `<div class="tjg-app ${T.readonly ? 'readonly' : ''}" data-template="${templateOf()}" ${theme ? `data-theme="${theme}"` : ''}>${topbar()}<div class="wrap">${hero()}${T.outline ? intro() + T.outline.hitos.map(chapter).join('') + closing() + reactionsHTML() : noOutlineFor()}</div></div>`;
+  if (!study() && T.outline && visOf() !== 'private') ensureKudos().then(paintReactions);
   markChapter();
   drawDiagrams();
   drawMath();
@@ -2618,7 +2635,10 @@ function wire(root) {
     if (form.matches('[data-share-form]')) {
       const vis = String(new FormData(form).get('vis') ?? 'private');
       const st = form.querySelector('[data-share-status]');
-      if (vis === visOf()) { form.closest('.tj-sharepop')?.remove(); return; }
+      const reac = !!form.querySelector('[name="reacciones"]')?.checked;
+      const reacChanged = reac !== (T.prefs?.reacciones !== false);
+      if (vis === visOf() && !reacChanged) { form.closest('.tj-sharepop')?.remove(); return; }
+      if (reacChanged) T.prefs = { ...(T.prefs ?? {}), reacciones: reac };
       await busy(button, async () => {
         st.textContent = vis === 'private' ? 'Quitando la copia compartida…' : 'Compartiendo…';
         await setVisibility(vis);

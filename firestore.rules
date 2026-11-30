@@ -294,7 +294,10 @@ service cloud.firestore {
     function kudo(id, d) {
       return d.keys().hasOnly(['guide', 'kinds', 'updated']) && d.keys().hasAll(['guide', 'kinds', 'updated'])
         && d.guide is string && d.guide.matches('[A-Za-z0-9-]{3,100}') && id == d.guide + '__' + request.auth.uid
-        && exists(at('catalog', d.guide))
+        // A guide of Guías, or a study or trabajo guide its owner shared (by link or with everyone), never one's own.
+        && (exists(at('catalog', d.guide))
+          || (exists(at('publicas', d.guide)) && get(at('publicas', d.guide)).data.visibility in ['link', 'public']
+            && get(at('publicas', d.guide)).data.owner != request.auth.uid))
         && picked(d.kinds, ['salvo', 'entendi', 'examen', 'gracias'], 4)
         && d.updated == request.time;
     }
@@ -699,7 +702,9 @@ service cloud.firestore {
     // address reads it; «public»: it is also listed in Guías.
     function publicaAt(tid) { return /databases/$(database)/documents/publicas/$(tid); }
     function publica(d) {
-      return d.keys().hasOnly(['title', 'course', 'kind', 'visibility', 'owner', 'ownerName', 'outline', 'statement', 'template', 'deadline', 'encoding', 'updated'])
+      // «reacciones»: whether the owner lets the number of reactions show (Guías' list and the guide; his words, 2026-11-30).
+      return d.keys().hasOnly(['title', 'course', 'kind', 'visibility', 'owner', 'ownerName', 'outline', 'statement', 'template', 'deadline', 'reacciones', 'encoding', 'updated'])
+        && (!('reacciones' in d) || d.reacciones is bool)
         && d.keys().hasAll(['title', 'kind', 'visibility', 'owner', 'outline', 'encoding', 'updated'])
         && text(d.title, 160) && optional(d, 'course', 120) && optional(d, 'ownerName', 40) && optional(d, 'deadline', 40) && optional(d, 'template', 20)
         && d.kind in ['estudio', 'trabajo'] && d.visibility in ['link', 'public'] && d.owner == request.auth.uid

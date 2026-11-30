@@ -4387,3 +4387,19 @@ a.lb-btn { text-decoration: none; display: inline-block; }
 .tj-export-menu button:hover { background: color-mix(in oklab, var(--blue) 10%, transparent); }
 .tj-collectprev { margin: 4px 0 8px; font-size: 13.5px; } .tj-collectprev summary { cursor: pointer; font-weight: 700; } .tj-collectprev ul { margin: 6px 0 0; padding-left: 18px; }
 .tj-collect-first { margin: 8px 0; }
+
+/* ---------- reactions on shared guides (2026-11-30): the same four as Guías, at the end of a study or trabajo guide ---------- */
+.lb-reac { box-sizing: border-box; width: calc(100% - 40px); max-width: 760px; margin: -100px auto 120px; padding: 20px 22px; border-radius: 18px; background: var(--lb-paper); box-shadow: inset 0 0 0 1px var(--lb-line); }
+.lb-reac h2 { margin: 0 0 6px; font: 800 22px var(--display); }
+.lb-reac .kudos { flex-wrap: wrap; margin-top: 12px; }
+.lb-app .kudo { background: color-mix(in oklab, var(--lb-ink) 6%, transparent); color: var(--lb-ink-2); }
+.lb-app .kudo:hover { color: var(--lb-ink); }
+.lb-app .kudo[aria-pressed="true"] { color: #fff; background: var(--k, var(--red)); }
+.lb-reac-opt { display: flex; align-items: center; gap: 8px; margin-top: 14px; font: 600 14px var(--body); cursor: pointer; }
+.lb-reac-opt input { width: 18px; height: 18px; accent-color: var(--lb-accent, var(--blue)); }
+.kudos-tally { gap: 16px; font-size: 15px; }
+.kudos-tally small { font: 600 13px var(--body); color: var(--lb-mut, var(--muted)); }
+.kudos-none { margin: 6px 0 0; color: var(--lb-mut, var(--muted)); }
+.tjg-app .tj-reac { margin: 48px auto 24px; }
+.gcard .kind { display: inline-block; padding: 2px 9px; border-radius: 999px; background: color-mix(in oklab, var(--blue) 14%, transparent); color: var(--ink-2); font: 700 12px var(--display); }
+.tj-reacopt { display: flex; align-items: center; gap: 8px; margin: 10px 0; font: 600 14px var(--body, inherit); cursor: pointer; }

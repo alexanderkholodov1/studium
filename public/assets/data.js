@@ -346,6 +346,19 @@ export async function saveSchedule(uid, schedule) {
   await setDoc(doc(db, 'schedules', uid), { mine: schedule.mine, options: schedule.options, active: schedule.active, term: schedule.term ?? '', ...(schedule.next ? { next: schedule.next } : {}), share: [], updated: serverTimestamp() });
 }
 
+/* ---------- study and trabajo guides their owners made public (publicas, firestore.rules) ---------- */
+// What Guías' list shows of them, never their content (that is read when one is opened). «reacciones»: whether the
+// owner lets the number of reactions show (his words, 2026-11-30).
+export async function loadSharedGuides(uid) {
+  const snap = await getDocs(query(collection(db, 'publicas'), where('visibility', '==', 'public')));
+  return snap.docs.map((d) => {
+    const x = d.data();
+    const day = String(x.deadline ?? '').slice(0, 10);
+    return { id: d.id, shared: true, kind: x.kind === 'trabajo' ? 'trabajo' : 'estudio', title: String(x.title ?? ''), course: String(x.course ?? ''), by: String(x.ownerName ?? ''),
+      date: /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : '', mine: !!uid && x.owner === uid, reacciones: x.reacciones !== false };
+  });
+}
+
 /* ---------- thanks: only positive reactions, one document per guide and account ---------- */
 export const KUDOS = ['salvo', 'entendi', 'examen', 'gracias'];
 export async function loadKudos(uid) {

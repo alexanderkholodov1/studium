@@ -40,8 +40,8 @@ try {
     const mine = await F.getDoc(F.doc(db, 'misTrabajos', u)); await F.setDoc(F.doc(db, 'misTrabajos', u), { ids: [...(mine.exists() ? mine.data().ids : []), ref.id].slice(-60), updated: F.serverTimestamp() });
     return ref.id;`);
   await B.js(`location.hash = '#/estudio/${gid}'; return 1;`);
-  await B.wait(`document.querySelector('.lb-share')`, 20000);
-  const btn = await B.js(`const b = document.querySelector('.lb-share'); const r = b.getBoundingClientRect(); return { t: b.innerText, seen: r.top < 60 && r.width > 60 }`);
+  await B.wait(`document.querySelector('.lb-share')?.offsetWidth > 60`, 20000);
+  const btn = await B.js(`const b = document.querySelector('.lb-share'); const r = b.getBoundingClientRect(); return { t: b.innerText, seen: r.top < 60 && r.width > 60, top: r.top, w: r.width }`);
   ok('the owner sees a «Compartir» button in the guide\'s top bar', /Compartir|Share/.test(btn.t) && btn.seen, JSON.stringify(btn));
   await click('.lb-share'); await W(300);
   const pop = await B.js(`const p = document.querySelector('.lb-sharepop'); return p ? [...p.querySelectorAll('.lb-visopt')].map((x) => x.innerText.replace(/\\s+/g, ' ')) : null`);
@@ -58,10 +58,20 @@ try {
   await W(800);
   const friend = await text();
   ok('another account opens the shared guide (his friend got «no existe»)', /TEXTO-ORIGINAL/.test(friend) && !/no existe/.test(friend) && !(await B.js(`return !!document.querySelector('.lb-share, .lb-ask')`)), friend.slice(0, 160));
+  // Reactions (his words, 2026-11-30: «un corazoncito, o estrella… y en la página de guías eso se debe reflejar»).
+  await B.wait(`document.querySelector('.lb-reac [data-kudo="gracias"]')`, 10000).catch(() => {});
+  await click('.lb-reac [data-kudo="gracias"]'); await W(1500);
+  const reac = await B.js(`const F = await import('https://www.gstatic.com/firebasejs/12.8.0/firebase-firestore-lite.js'); const { db, auth } = await import('/studium/assets/data.js'); const d = await F.getDoc(F.doc(db, 'kudos', '${gid}__' + auth.currentUser.uid)); return { pressed: document.querySelector('.lb-reac [data-kudo="gracias"]')?.getAttribute('aria-pressed'), kinds: d.exists() ? d.data().kinds : null }`);
+  ok('the friend thanks the guide with the heart at its end, and it is saved', reac.pressed === 'true' && reac.kinds?.includes('gracias'), JSON.stringify(reac));
   await B.shot('compartir-amiga');
   await B.js(`location.hash = '#/estudiar'; return 1;`);
   await B.wait(`document.querySelector('.es-others, .es-empty')`, 20000).catch(() => {}); await W(1200);
   ok('…and finds it among the guides of other students', await B.js(`return [...document.querySelectorAll('.es-other')].some((a) => a.textContent.includes('Guía para compartir'))`), '');
+  await B.js(`location.hash = '#/guias'; return 1;`);
+  await B.wait(`document.querySelector('#gallery .gcard')`, 20000).catch(() => {}); await W(800);
+  const card = await B.js(`const a = [...document.querySelectorAll('#gallery .gcard')].find((x) => x.getAttribute('href')?.endsWith('${gid}')); return a ? { text: a.innerText.replace(/\\s+/g, ' '), heart: a.querySelector('.kudos-row use[href="#k-gracias"]')?.closest('span')?.innerText ?? '' } : null`);
+  ok('…the shared guide is listed in Guías, with its heart counted', card && /Guía de estudio/.test(card.text) && card.heart.trim() === '1', JSON.stringify(card));
+  await B.shot('compartir-guias');
   await B.js(`location.hash = '#/'; return 1;`); await W(3000);
   const news = await B.js(`const t = document.querySelector('#dash [data-tile="news"]'); return (t?.innerText ?? '') + ' AREA ' + (t?.style.gridArea ?? '') + ' H ' + (t?.querySelector('.tile-body')?.clientHeight ?? 0)`);
   ok('…and in «Lo nuevo en tu comunidad», with who shared it', /Guía para compartir/.test(news) && /Guía de estudio/.test(news), news.replace(/\s+/g, ' ').slice(0, 200));
@@ -69,6 +79,12 @@ try {
   await signIn(A);
   await B.js(`location.hash = '#/estudio/${gid}'; return 1;`);
   await B.wait(`document.querySelector('.lb-share')`, 20000);
+  await B.wait(`/1/.test(document.querySelector('.lb-reac .kudos-tally')?.innerText ?? '')`, 10000).catch(() => {});
+  const tally = await B.js(`return document.querySelector('.lb-reac')?.innerText.replace(/\\s+/g, ' ') ?? ''`);
+  ok('the owner sees how many reacted, and the choice to show the number', /1 Gracias/.test(tally) && /Mostrar cuántas reacciones/.test(tally), tally.slice(0, 160));
+  await click('.lb-reac [data-es="reac"]'); await W(1500);
+  const hidden = await B.js(`const F = await import('https://www.gstatic.com/firebasejs/12.8.0/firebase-firestore-lite.js'); const { db, auth } = await import('/studium/assets/data.js'); const d = await F.getDoc(F.doc(db, 'publicas', '${gid}')); return d.data()?.reacciones`);
+  ok('…unchecked, the shared copy says the number is hidden', hidden === false, String(hidden));
   await B.js(`const V = await import('/studium/assets/versiones.js'); return 1;`);
   // A saved change through the engine: going back is a version (the same code path as any change).
   await B.js(`document.querySelector('.lb-more').open = true; document.querySelector('.lb-menu [data-es="hist-open"]').click(); return 1;`); await W(400);
@@ -82,8 +98,8 @@ try {
   const menu = await B.js(`return [...document.querySelectorAll('[data-tj="vis-set"][data-id="${gid}"]')].map((b) => b.textContent)`);
   ok('the ⋯ of the list sets who sees it, the current one marked', menu.length === 3 && menu.some((x) => /Todo Studium ✓/.test(x)), JSON.stringify(menu));
   await B.js(`document.querySelector('[data-tj="vis-set"][data-id="${gid}"][data-v="link"]').click(); return 1;`); await W(2500);
-  const after = await B.js(`const F = await import('https://www.gstatic.com/firebasejs/12.8.0/firebase-firestore-lite.js'); const { db } = await import('/studium/assets/data.js'); const d = await F.getDoc(F.doc(db, 'publicas', '${gid}')); const { gunzip } = await import('/studium/assets/data.js'); const h = await F.getDoc(F.doc(db, 'publicas', '${gid}', 'hitos', 'T1')); return { vis: d.data()?.visibility, text: h.exists() ? await gunzip(h.data().data.toUint8Array()) : '' }`);
-  ok('…set from the list to «Con el enlace», the copy is written again, with the latest text', after.vis === 'link' && /TEXTO-CAMBIADO/.test(after.text), JSON.stringify({ vis: after.vis, t: after.text.slice(0, 60) }));
+  const after = await B.js(`const F = await import('https://www.gstatic.com/firebasejs/12.8.0/firebase-firestore-lite.js'); const { db } = await import('/studium/assets/data.js'); const d = await F.getDoc(F.doc(db, 'publicas', '${gid}')); const { gunzip } = await import('/studium/assets/data.js'); const h = await F.getDoc(F.doc(db, 'publicas', '${gid}', 'hitos', 'T1')); return { vis: d.data()?.visibility, reac: d.data()?.reacciones, text: h.exists() ? await gunzip(h.data().data.toUint8Array()) : '' }`);
+  ok('…set from the list to «Con el enlace», the copy is written again, with the latest text', after.vis === 'link' && after.reac === false && /TEXTO-CAMBIADO/.test(after.text), JSON.stringify({ vis: after.vis, reac: after.reac, t: after.text.slice(0, 60) }));
   await B.js(`document.querySelector('[data-tj="vis-set"][data-id="${gid}"][data-v="private"]').click(); return 1;`); await W(2500);
   await signIn(B2);
   await B.js(`location.hash = '#/estudio/${gid}'; return 1;`); await W(3500);

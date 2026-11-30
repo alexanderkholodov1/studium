@@ -1771,3 +1771,23 @@ Object.assign(EN, {
  "Crear el trabajo y escribir la guía después": "Create the assignment and write the guide later"
 });
 PATTERNS.push([/^(\d+) (persona|personas)$/, (m, n) => n + (n === "1" ? " person" : " people")]);
+// reactions on shared guides (2026-11-30)
+Object.assign(EN, {
+ "¿Te sirvió esta guía?": "Did this guide help you?",
+ "Agradécele a": "Thank",
+ "con una reacción. Puedes quitarla cuando quieras.": "with a reaction. You can take it back any time.",
+ "Agradécele a quien la escribió con una reacción. Puedes quitarla cuando quieras.": "Thank whoever wrote it with a reaction. You can take it back any time.",
+ "Lo que dicen quienes la leen": "What its readers say",
+ "Mostrar cuántas reacciones tiene, en Guías y en la guía": "Show how many reactions it has, in Guides and on the guide",
+ "Mostrar cuántas reacciones tiene (corazones y demás), en Guías y en la guía": "Show how many reactions it has (hearts and the rest), in Guides and on the guide",
+ "Los demás ven el número junto a cada reacción.": "Others see the number next to each reaction.",
+ "Los demás pueden reaccionar, pero no ven el número; tú sí.": "Others can react but do not see the number; you do.",
+ "Los demás ven el número junto a cada reacción. Lo cambias en «¿Quién ve esta guía?».": "Others see the number next to each reaction. You change it in «Who sees this guide?».",
+ "Los demás pueden reaccionar, pero no ven el número; tú sí. Lo cambias en «¿Quién ve esta guía?».": "Others can react but do not see the number; you do. You change it in «Who sees this guide?».",
+ "Todavía nadie reaccionó a esta guía.": "Nobody has reacted to this guide yet.",
+ "Contando las reacciones…": "Counting the reactions…",
+ "Guía de estudio": "Study guide",
+ "Guía de un trabajo": "Assignment guide",
+ "Los demás verán cuántas reacciones tiene.": "Others will see how many reactions it has.",
+ "El número queda oculto para los demás.": "The number is hidden from others.",
+});
