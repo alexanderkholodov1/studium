@@ -372,11 +372,22 @@ export async function loadTips() {
   const snap = await getDocs(collection(db, 'tips'));
   return snap.docs.map((d) => ({ id: d.id, ...d.data(), updated: millis(d.data().updated) }));
 }
+// What students tell of a class, on its own or with its professor (community.js «Clases»).
+export async function loadClases() {
+  const snap = await getDocs(collection(db, 'clases'));
+  return snap.docs.map((d) => ({ id: d.id, ...d.data(), updated: millis(d.data().updated) }));
+}
+export async function setClase(uid, op) {
+  const ref = doc(db, 'clases', `${op.ck}__${op.prof || 'x'}__${uid}`);
+  const said = op.tags?.length || op.rec || Object.keys(op.notas ?? {}).length || op.comment;
+  if (!said) { await deleteDoc(ref); return; }
+  await setDoc(ref, { ck: op.ck, course: op.course, ...(op.prof ? { prof: op.prof, professor: op.professor } : {}), ...(op.term ? { term: op.term } : {}), ...(op.tags?.length ? { tags: op.tags } : {}), ...(op.rec ? { rec: op.rec } : {}), ...(Object.keys(op.notas ?? {}).length ? { notas: op.notas } : {}), ...(op.comment ? { comment: op.comment } : {}), ...(op.firma ? { firma: op.firma } : {}), updated: serverTimestamp() });
+}
 export async function setTip(uid, tip) {
   const ref = doc(db, 'tips', `${tip.prof}__${uid}`);
   const said = tip.tags?.length || tip.rec || Object.keys(tip.notas ?? {}).length || tip.comment;
   if (said) {
-    await setDoc(ref, { prof: tip.prof, professor: tip.professor, ...(tip.course ? { course: tip.course } : {}), ...(tip.term ? { term: tip.term } : {}), ...(tip.tags?.length ? { tags: tip.tags } : {}), ...(tip.rec ? { rec: tip.rec } : {}), ...(Object.keys(tip.notas ?? {}).length ? { notas: tip.notas } : {}), ...(tip.comment ? { comment: tip.comment } : {}), updated: serverTimestamp() });
+    await setDoc(ref, { prof: tip.prof, professor: tip.professor, ...(tip.course ? { course: tip.course } : {}), ...(tip.term ? { term: tip.term } : {}), ...(tip.tags?.length ? { tags: tip.tags } : {}), ...(tip.rec ? { rec: tip.rec } : {}), ...(Object.keys(tip.notas ?? {}).length ? { notas: tip.notas } : {}), ...(tip.comment ? { comment: tip.comment } : {}), ...(tip.firma ? { firma: tip.firma } : {}), updated: serverTimestamp() });
   } else await deleteDoc(ref);
 }
 

@@ -4,7 +4,7 @@
 
 export const EN = {
   // navigation and shell
-  'Inicio': 'Home', 'Guías': 'Guides', 'Grafo': 'Map', 'Biblioteca': 'Library', 'Profes': 'Professors', 'Aportar': 'Contribute',
+  'Inicio': 'Home', 'Guías': 'Guides', 'Grafo': 'Map', 'Biblioteca': 'Library', 'Profes': 'Professors', 'Clases': 'Classes', 'Aportar': 'Contribute',
   'Qué es': 'What it is', 'Acerca': 'About', 'Acerca de Studium': 'About Studium', 'Entrar': 'Sign in', 'Ajustes': 'Settings',
   'Mis aportes': 'My contributions', 'Fuentes y agradecimientos': 'Sources and thanks', 'Fuentes': 'Sources', 'Salir': 'Sign out',
   'Tu cuenta': 'Your account', 'Sonidos': 'Sounds', 'Cambiar entre día y noche': 'Switch between day and night', 'Día o noche': 'Day or night',

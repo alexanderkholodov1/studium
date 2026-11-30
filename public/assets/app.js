@@ -549,7 +549,9 @@ async function route() {
       'guia-estudiante': ['student', 'Guía del estudiante', () => renderStudentGuide(arg[0])],
       grafo: arg[0] === 'documentos' ? ['library', 'Documentos', renderLibrary] : ['map', 'Grafo', () => openMap(arg.join('/'))],
       fuentes: ['sources', 'Fuentes', renderSources],
-      profes: ['profes', 'Profes', renderProfes],
+      // «Clases» (his words, 2026-11-29): classes and professors as students tell them; #/profes still opens it.
+      clases: ['profes', 'Clases', () => renderProfes(arg)],
+      profes: ['profes', 'Clases', () => renderProfes(['profes'])],
       ajustes: ['settings', 'Ajustes', renderSettings],
       acerca: ['about', 'Acerca', null],
       novedades: ['news', 'Novedades', () => renderNews($('#news'))],

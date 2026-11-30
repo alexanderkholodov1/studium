@@ -501,12 +501,31 @@ try {
   expect('a comment over 600 characters is refused', await commit(s.token, [put(`tips/${prof}__${s.uid}`, tip({ comment: 'x'.repeat(601) }))]), 403);
   expect('admin removes an opinion that crosses the line', await commit(accounts.admin.token, [remove(`tips/${prof}__${s.uid}`)]), 200);
   expect('student shares it again', await commit(s.token, [put(`tips/${prof}__${s.uid}`, tip())]), 200);
+  // A class on its own, and a class with its professor (his words, 2026-11-29: «Clases», with variability).
+  const ck = `cosmos-${tag}`.toLowerCase();
+  const clase = (extra = {}) => ({ ck, course: 'Cosmos', rec: 'si', notas: { interes: 5, disfrute: 5, depende: 5 }, tags: ['salidas', 'cambia-profe'], ...extra });
+  expect('student tells of a class on its own', await commit(s.token, [put(`clases/${ck}__x__${s.uid}`, clase())]), 200);
+  expect('…and of the same class with its professor, professor tags and marks included', await commit(s.token, [put(`clases/${ck}__${prof}__${s.uid}`, clase({ prof, professor: 'Docente de Prueba', tags: ['salidas', 'explica-claro'], notas: { disfrute: 4, claridad: 5, depende: 4 }, comment: 'Cada profe la da distinta; con este hay salidas de campo.' }))]), 200);
+  expect('classmate reads the opinions of classes', await list(c.token, 'clases'), 200);
+  expect('a class opinion stored under another professor\'s id is refused', await commit(s.token, [put(`clases/${ck}__otro-profe__${s.uid}`, clase({ prof, professor: 'Docente de Prueba' }))]), 403);
+  expect('a class opinion in the name of another account is refused', await commit(c.token, [put(`clases/${ck}__x__${s.uid}`, clase())]), 403);
+  expect('a class mark outside 1 to 5 is refused', await commit(s.token, [put(`clases/${ck}__x__${s.uid}`, clase({ notas: { depende: 0 } }))]), 403);
+  expect('a class tag that is not one of the fixed ones is refused', await commit(s.token, [put(`clases/${ck}__x__${s.uid}`, clase({ tags: ['pésima'] }))]), 403);
+  expect('a class comment with a link is refused', await commit(s.token, [put(`clases/${ck}__x__${s.uid}`, clase({ comment: 'https://x.com' }))]), 403);
+  expect('classmate cannot delete another\'s class opinion', await commit(c.token, [remove(`clases/${ck}__x__${s.uid}`)]), 403);
+  expect('otherDomain cannot read the class opinions', await list(accounts.otherDomain.token, 'clases'), 403);
+  expect('student takes back its class opinion', await commit(s.token, [remove(`clases/${ck}__x__${s.uid}`)]), 200);
   expect('a professor name with a link is refused', await commit(s.token, [put(`tips/${prof}__${s.uid}`, tip({ professor: 'https://example.com' }))]), 403);
   expect('a tip in the name of another account is refused', await commit(c.token, [put(`tips/${prof}__${s.uid}`, tip())]), 403);
   expect('classmate cannot delete the tip of another account', await commit(c.token, [remove(`tips/${prof}__${s.uid}`)]), 403);
   expect('otherDomain cannot share a tip', await commit(accounts.otherDomain.token, [put(`tips/${prof}__${accounts.otherDomain.uid}`, tip())]), 403);
   expect('student takes back its tip', await commit(s.token, [remove(`tips/${prof}__${s.uid}`)]), 200);
   expect('student saves its language and avatar color', await commit(s.token, [put(`profiles/${s.uid}`, profile({ lang: 'en', avatar: 'red', name: 'Nombre de Prueba' }))]), 200);
+  // Signing an opinion (anonymous by default): only with one's own public name.
+  expect('an opinion signed with its own public name is accepted', await commit(s.token, [put(`tips/${prof}__${s.uid}`, tip({ firma: 'Nombre de Prueba', notas: { silabo: 4, ayuda: 5, flexible: 2 } }))]), 200);
+  expect('an opinion signed with another person name is refused', await commit(s.token, [put(`tips/${prof}__${s.uid}`, tip({ firma: 'Otra Persona' }))]), 403);
+  expect('a class opinion signed with its own public name is accepted', await commit(s.token, [put(`clases/${ck}__x__${s.uid}`, clase({ firma: 'Nombre de Prueba' }))]), 200);
+  expect('a mark nobody defined is refused', await commit(s.token, [put(`tips/${prof}__${s.uid}`, tip({ notas: { belleza: 5 } }))]), 403);
   expect('a profile with an unknown avatar color is refused', await commit(s.token, [put(`profiles/${s.uid}`, profile({ avatar: 'purple' }))]), 403);
   const home = { deadlines: [{ id: 'd1', text: 'Entrega del proyecto', date: '2026-12-01', course: 'Redes' }], tiles: ['deadlines', 'notes:l', 'goals'],
     notes: 'El aula del examen es la 204.', links: [{ id: 'l1', label: 'Aula virtual', url: 'https://example.org' }], focus: { study: 50, rest: 10 }, bubbles: true };

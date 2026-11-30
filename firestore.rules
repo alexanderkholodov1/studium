@@ -304,8 +304,24 @@ service cloud.firestore {
     // 2026-11-29: «contar» was only fixed positive tags, «ESTÁ MAL»): whether they recommend them, five marks from 1 to
     // 5, tags (also critical ones) and an anonymous comment without links, e-mails or phone numbers. Never signed.
     function score(v) { return v is int && v >= 1 && v <= 5; }
+    // Anonymous by default (his words, 2026-11-16: «de preferencia anónimo, pero podrías dejar con tu nombre»): a
+    // signature can only be the person's own public name, as their profile has it.
+    function firma(d) {
+      return !('firma' in d) || (d.firma is string && d.firma.size() >= 2 && d.firma.size() <= 60
+        && exists(/databases/$(database)/documents/profiles/$(request.auth.uid))
+        && d.firma == get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.get('name', ''));
+    }
+    // The marks of a professor (like the university's own evaluation, wider: his words, 2026-11-16) and of a class.
+    function marks(n) {
+      return n is map && n.keys().hasOnly(['claridad', 'examenes', 'carga', 'justicia', 'trato', 'silabo', 'ayuda', 'flexible', 'interes', 'disfrute', 'dificultad', 'utilidad', 'depende'])
+        && (!('claridad' in n) || score(n.claridad)) && (!('examenes' in n) || score(n.examenes)) && (!('carga' in n) || score(n.carga))
+        && (!('justicia' in n) || score(n.justicia)) && (!('trato' in n) || score(n.trato)) && (!('silabo' in n) || score(n.silabo))
+        && (!('ayuda' in n) || score(n.ayuda)) && (!('flexible' in n) || score(n.flexible)) && (!('interes' in n) || score(n.interes))
+        && (!('disfrute' in n) || score(n.disfrute)) && (!('dificultad' in n) || score(n.dificultad)) && (!('utilidad' in n) || score(n.utilidad))
+        && (!('depende' in n) || score(n.depende));
+    }
     function tip(id, d) {
-      return d.keys().hasOnly(['prof', 'professor', 'course', 'term', 'tags', 'rec', 'notas', 'comment', 'updated']) && d.keys().hasAll(['prof', 'professor', 'updated'])
+      return d.keys().hasOnly(['prof', 'professor', 'course', 'term', 'tags', 'rec', 'notas', 'comment', 'firma', 'updated']) && d.keys().hasAll(['prof', 'professor', 'updated']) && firma(d)
         && d.prof is string && d.prof.matches('[a-z0-9-]{2,90}') && id == d.prof + '__' + request.auth.uid
         && name(d.professor, 80) && (!('course' in d) || name(d.course, 80)) && optional(d, 'term', 30)
         && (!('tags' in d) || (d.tags is list && d.tags.size() <= 40 && d.tags.toSet().size() == d.tags.size() && d.tags.hasOnly(['explica-claro', 'ejemplos', 'practico', 'teorico', 'responde', 'tutorias',
@@ -315,14 +331,40 @@ service cloud.firestore {
           'ideal-teoria', 'ideal-practica', 'ideal-autonomo', 'ideal-guiado',
           'explica-poco', 'examen-distinto', 'califica-duro', 'responde-poco', 'desorganizado', 'reglas-cambian', 'poco-material', 'notas-tarde'])))
         && (!('rec' in d) || d.rec in ['si', 'depende', 'no'])
-        && (!('notas' in d) || (d.notas is map && d.notas.keys().hasOnly(['claridad', 'examenes', 'carga', 'justicia', 'trato'])
-          && (!('claridad' in d.notas) || score(d.notas.claridad)) && (!('examenes' in d.notas) || score(d.notas.examenes))
-          && (!('carga' in d.notas) || score(d.notas.carga)) && (!('justicia' in d.notas) || score(d.notas.justicia))
-          && (!('trato' in d.notas) || score(d.notas.trato))))
+        && (!('notas' in d) || marks(d.notas))
         && (!('comment' in d) || (d.comment is string && d.comment.size() >= 1 && d.comment.size() <= 600
           && !d.comment.matches('(?si).*(https?://|www[.]|[a-z0-9._%+-]+@[a-z0-9.-]+[.][a-z]{2,}|[0-9][0-9 .-]{7,}[0-9]).*')))
         && (('tags' in d && d.tags.size() > 0) || 'rec' in d || ('notas' in d && d.notas.size() > 0) || 'comment' in d)
         && d.updated == request.time;
+    }
+    // What a student tells of a class (his words, 2026-11-29: «opinar de una clase por sí misma» and «en conjunto» with
+    // its professor): for choosing Humanidades, Sociales, Artes… whether they recommend it, marks from 1 to 5 (among
+    // them how much it depends on who gives it), tags of the class and, when a professor is named, the professor's too,
+    // an anonymous comment. One per student, class and professor: id = course key + '__' + professor key or 'x' + '__' + uid.
+    function claseOp(id, d) {
+      return d.keys().hasOnly(['ck', 'course', 'prof', 'professor', 'term', 'tags', 'rec', 'notas', 'comment', 'firma', 'updated']) && d.keys().hasAll(['ck', 'course', 'updated']) && firma(d)
+        && d.ck is string && d.ck.matches('[a-z0-9-]{2,90}') && name(d.course, 80)
+        && (('prof' in d && d.prof is string && d.prof.matches('[a-z0-9-]{2,90}') && name(d.professor, 80) && id == d.ck + '__' + d.prof + '__' + request.auth.uid)
+          || (!('prof' in d) && !('professor' in d) && id == d.ck + '__x__' + request.auth.uid))
+        && optional(d, 'term', 30)
+        && (!('tags' in d) || (d.tags is list && d.tags.size() <= 50 && d.tags.toSet().size() == d.tags.size() && d.tags.hasOnly([
+          'salidas', 'proyectos-creativos', 'lecturas', 'debates', 'practica', 'aprendes', 'relajada', 'exigente-clase', 'por-gusto', 'cambia-profe', 'siempre-igual', 'mucho-trabajo', 'poco-trabajo', 'aburrida', 'te-cambia',
+          'explica-claro', 'ejemplos', 'practico', 'teorico', 'responde', 'tutorias',
+          'examen-deberes', 'examen-clase', 'examenes-largos', 'procedimiento', 'formato', 'participacion', 'proyectos',
+          'puntos-extra', 'recuperar', 'reclamos', 'material', 'asistencia', 'puntual', 'sin-formulas', 'leer-antes', 'ritmo', 'exigente',
+          'ideal-teoria', 'ideal-practica', 'ideal-autonomo', 'ideal-guiado',
+          'explica-poco', 'examen-distinto', 'califica-duro', 'responde-poco', 'desorganizado', 'reglas-cambian', 'poco-material', 'notas-tarde'])))
+        && (!('rec' in d) || d.rec in ['si', 'depende', 'no'])
+        && (!('notas' in d) || marks(d.notas))
+        && (!('comment' in d) || (d.comment is string && d.comment.size() >= 1 && d.comment.size() <= 600
+          && !d.comment.matches('(?si).*(https?://|www[.]|[a-z0-9._%+-]+@[a-z0-9.-]+[.][a-z]{2,}|[0-9][0-9 .-]{7,}[0-9]).*')))
+        && (('tags' in d && d.tags.size() > 0) || 'rec' in d || ('notas' in d && d.notas.size() > 0) || 'comment' in d)
+        && d.updated == request.time;
+    }
+    match /clases/{id} {
+      allow read: if member();
+      allow create, update: if student() && claseOp(id, request.resource.data);
+      allow delete: if (student() && id.matches('.*__' + request.auth.uid)) || admin();
     }
     match /tips/{id} {
       allow read: if member();
