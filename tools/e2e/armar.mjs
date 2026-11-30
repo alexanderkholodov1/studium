@@ -128,6 +128,22 @@ try {
       if (/[áéíóúñ¿]|\\b(de|tu|tus|las|los|para|que|con|por|del|una|sin|cupos|secciones|materias)\\b/i.test(t.replace(/«[^»]*»|Leer|Copiar para Studium|Agregar clases|Actualizar Cursos/g, '')) && !/^[A-Z]{3,4}[- ]\\d{4}/.test(t)) out.push(t.slice(0, 90)); }
     (await import('/studium/assets/i18n.js')).setLang('es'); return out;`);
   ok('in English, nothing of the panel is left in Spanish (but the catalog’s names)', left.length === 0, left.join(' | '));
+  // His words (2026-11-29): preparing enrollment lets you upload the final schedule of the NEXT semester, kept apart
+  // until it begins, then it becomes «Mi horario».
+  const nextBtn = await B.js(`location.hash = '#/'; await new Promise((r) => setTimeout(r, 600)); (await import('/studium/assets/schedule.js')).prepareEnrollment(); await new Promise((r) => setTimeout(r, 1800)); return document.querySelector('#horario [data-next-upload]')?.textContent ?? ''`);
+  ok('preparing enrollment offers to upload the final schedule of the next semester', /Ya me inscribí: subir mi horario final del/.test(nextBtn), nextBtn);
+  await B.js(`document.querySelector('#horario [data-next-upload]').click(); return 1;`); await W(500);
+  const dlg = await B.js(`return document.querySelector('#sched-dialog')?.open ? document.querySelector('#sched-dialog h2').textContent + ' | ' + document.querySelector('#sched-dialog .muted').textContent : ''`);
+  ok('…its dialog says it is kept apart and becomes «Mi horario» when that semester begins', /Mi horario final del/.test(dlg) && /pasa a ser «Mi horario» cuando empiece/.test(dlg), dlg.slice(0, 160));
+  await B.js(`document.querySelector('#sched-dialog').close(); return 1;`);
+  const cls = { id: 'n1', name: 'CLASE-DEL-PROXIMO', code: 'HUM 1001', credits: 3, color: 'blue', slots: [{ d: 0, s: 600, e: 690 }] };
+  const promoted = await B.js(`const { saveSchedule, auth } = await import('/studium/assets/data.js'); await saveSchedule(auth.currentUser.uid, { mine: { id: 'mine', name: 'Mi horario', classes: [] }, options: [{ id: 'o1', name: 'Borrador 1', classes: [] }], active: 0, term: '', next: { id: 'next', name: 'x', classes: [${JSON.stringify(cls)}], term: '202610' } });
+    location.hash = '#/'; await new Promise((r) => setTimeout(r, 300)); location.reload(); return 1;`).catch(() => 1);
+  await W(3000);
+  await B.wait(`document.querySelector('#nav')?.dataset.mode === 'member'`, 20000).catch(() => {});
+  await B.js(`location.hash = '#/horario'; return 1;`); await W(2500);
+  const mine = await B.js(`const { loadSchedule, auth } = await import('/studium/assets/data.js'); const d = await loadSchedule(auth.currentUser.uid); return { mine: d.mine?.classes?.map((c) => c.name) ?? [], next: d.next ?? null, term: d.term }`);
+  ok('a next-semester schedule whose semester has begun becomes «Mi horario» on its own', JSON.stringify(mine.mine) === '["CLASE-DEL-PROXIMO"]' && !mine.next && mine.term === '202610', JSON.stringify(mine));
 } catch (e) { results.push(`FAIL ${e.message}`); }
 console.log(results.join('\n'));
 console.log(B.logs.filter((l) => !/favicon|ERR_CONNECTION_REFUSED|41730/.test(l)).slice(0, 10).join('\n'));

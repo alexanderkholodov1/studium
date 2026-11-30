@@ -62,7 +62,28 @@ export function clean(raw) {
     options: options.length ? options : [blankDraft()],
     active: Math.max(0, Math.min(Math.max(0, options.length - 1), Number(raw?.active) || 0)),
     term: /^\d{6}$/.test(raw?.term ?? '') ? raw.term : '',
+    // The final schedule of the NEXT semester, once enrolled (his words, 2026-11-29): kept apart until that semester
+    // begins, then it becomes «Mi horario».
+    next: raw?.next?.classes?.length ? { ...cleanList(raw.next, 0, 'Mi horario del próximo semestre'), id: 'next', term: /^\d{6}$/.test(raw.next.term ?? '') ? raw.next.term : '' } : null,
   };
+}
+// The semester after a given one: 10 (first) → 20 (second) → 30 (summer) → the next year's first.
+export function nextTerm(code) {
+  const m = String(code ?? '').match(/^(\d{4})(\d)0$/);
+  if (!m) { const t = TERMS[0]; return t ? nextTerm(t.code) : ''; }
+  const y = Number(m[1]); const p = Number(m[2]);
+  return p >= 3 ? `${y + 1}10` : `${y}${p + 1}0`;
+}
+// When the next semester's classes have begun (its official dates known), its schedule becomes «Mi horario».
+function promoteNext() {
+  const n = state.next;
+  if (!n?.classes.length) return false;
+  const t = TERMS.find((x) => x.code === n.term);
+  if (!t || iso(new Date()) < t.classes[0]) return false;
+  state.mine = { id: 'mine', name: 'Mi horario', classes: n.classes };
+  state.term = n.term;
+  state.next = null;
+  return true;
 }
 export function conflicts(classes) {
   const out = [];
@@ -122,6 +143,7 @@ async function load() {
   try { const doc = uid ? await loadSchedule(uid) : null; state = clean(doc ?? {}); where = 'account'; } catch {
     state = clean(local() ?? {}); where = 'device';
   }
+  if (promoteNext()) save();
 }
 function local() { try { return JSON.parse(localStorage.getItem(localKey()) ?? 'null'); } catch { return null; } }
 let saveTimer = 0;
@@ -168,9 +190,19 @@ export async function myClasses() {
 }
 // «Mi horario» in the home page: the week, or one card to put it. Editing happens in its page.
 let homeEl = null;
+let homeWide = null;
+// The tile is drawn wide (the whole week) or narrow (one day) by its own width, measured when it really has one: the
+// first paint may come before the grid has sized it (his report, 2026-11-29: «Hoy… Domingo: sin clases», half the
+// screen, and the week only two minutes later). It is drawn again whenever it crosses that width.
+const sizer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
+  if (!homeEl?.isConnected || !homeEl.clientWidth) return;
+  const wide = homeEl.clientWidth >= 640;
+  if (wide !== homeWide) paintHome();
+});
 export async function renderHomeSchedule(el) {
   homeEl = el;
   if (!el) return;
+  sizer?.disconnect(); sizer?.observe(el);
   const uid = auth.currentUser?.uid ?? null;
   if (loadedFor !== uid) { await load(); loadedFor = uid; }
   paintHome();
@@ -181,7 +213,17 @@ function todayList(o) {
   const list = o.classes.flatMap((c) => c.slots.filter((s) => s.d === t.d).map((s) => ({ c, s }))).sort((a, b) => a.s.s - b.s.s);
   const next = list.find(({ s }) => s.s > t.m);
   const day = DAYS[t.d] ?? 'Domingo';
-  if (!list.length) return `<p class="hs-free">${day}: sin clases. ${t.d >= 5 ? 'Disfruta el fin de semana.' : 'Un buen día para adelantar.'}</p>`;
+  // No classes today (a weekend, a free day): the schedule stays, with the next day that has classes (his words,
+  // 2026-11-29: «NO LO QUITES POR SER DOMINGO, QUÍTALO SOLO SI YA SE ACABÓ EL SEMESTRE»).
+  if (!list.length) {
+    for (let k = 1; k <= 7; k += 1) {
+      const d = (t.d + k) % 7;
+      const next = o.classes.flatMap((c) => c.slots.filter((s) => s.d === d).map((s) => ({ c, s }))).sort((a, b) => a.s.s - b.s.s);
+      if (!next.length) continue;
+      return `<p class="hs-free">${day}: sin clases. Lo que sigue, el ${(DAYS[d] ?? '').toLowerCase()}:</p><ol class="hs-today">${next.map(({ c, s }) => `<li style="--c:var(--${c.color})"><time>${hhmm(s.s)}<small>${hhmm(s.e)}</small></time><span><b>${esc(label(c))}</b><small>${esc([c.room, c.prof].filter(Boolean).join(' · '))}</small></span></li>`).join('')}</ol>`;
+    }
+    return `<p class="hs-free">${day}: sin clases.</p>`;
+  }
   return `<ol class="hs-today">${list.map(({ c, s }) => {
     const now = s.s <= t.m && t.m < s.e; const past = s.e <= t.m;
     return `<li class="${now ? 'now' : past ? 'past' : ''}" style="--c:var(--${c.color})"><time>${hhmm(s.s)}<small>${hhmm(s.e)}</small></time>
@@ -202,14 +244,17 @@ function paintHome() {
   if (!homeEl) return;
   const o = state.mine;
   homeEl.classList.add('sched');
+  // Before the grid gives the tile its width, wait for it (the observer above draws it then).
+  if (!homeEl.clientWidth && sizer) { homeWide = null; return; }
   const wide = homeEl.clientWidth >= 640;
+  homeWide = wide;
   const live = classesThisWeek();
   homeEl.innerHTML = o.classes.length ? (wide ? `
     <div class="hs-head"><h2>Mi horario</h2><span class="muted">${credits(o.classes)} de ${INCLUDED} créditos${state.term ? ` · ${esc(termName(state.term))}` : ''}</span>
       <div class="hs-actions"><a class="button ghost small" href="#/malla">Mi malla</a><a class="button ghost small" href="#/horario">Editar</a><button class="sched-special small" data-hs-prep>Preparar mi inscripción</button></div></div>
-    ${live ? '' : noClassesNote()}${week(o, true)}` : `
+    ${dayStatus().kind === 'after' ? noClassesNote() : `${live ? '' : noClassesNote()}${week(o, true)}`}` : `
     <div class="hs-head"><h2>Hoy</h2><a class="link" href="#/horario">La semana</a></div>
-    ${dayStatus().kind === 'classes' ? todayList(o) : noClassesNote()}`)
+    ${dayStatus().kind === 'after' ? noClassesNote() : `${dayStatus().kind === 'classes' ? '' : noClassesNote()}${todayList(o)}`}`)
     : `<div class="hs-empty glass">
       <span class="sg-icon c-blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="15" rx="2.5"/><path d="M4 10h16M9 3v4M15 3v4"/></svg></span>
       <div><h2>Tu horario, aquí</h2><p>Una captura de Banner, una foto o tu Excel: lo subes una vez y cada día ves qué clase sigue.</p></div>
@@ -354,7 +399,17 @@ function pastePanel() {
     <button class="button primary" data-paste-add>Agregar</button>
     <p class="sched-ways"><a class="link" href="${OFFER_URL}" target="_blank" rel="noopener">Abrir la Oferta de cursos ↗</a> · <button class="link" data-add>agregar a mano</button> · <button class="link" data-import>desde una captura o un archivo</button></p>
     ${note ? `<p class="sched-note">${note}</p>` : ''}
+    ${nextHTML()}
   </div>`;
+}
+// Preparing enrollment ends with the final schedule of the next semester: uploaded here, kept apart until it begins.
+function nextHTML() {
+  if (mode !== 'prep') return '';
+  const n = state.next;
+  const name = termName(n?.term || nextTerm(state.term)) || 'próximo semestre';
+  return n ? `<div class="sched-next"><p><b>Tu horario final del ${esc(name)} está guardado</b> (${n.classes.length} ${n.classes.length === 1 ? 'clase' : 'clases'}: ${esc(n.classes.slice(0, 4).map((c) => c.name).join(', '))}${n.classes.length > 4 ? '…' : ''}). Pasa a ser «Mi horario» cuando empiece ese semestre.</p>
+      <p class="sched-ways"><button class="link" data-next-upload>Volver a subirlo</button> · <button class="link" data-next-now>Usarlo ya como Mi horario</button> · <button class="link danger" data-next-drop>Quitarlo</button></p></div>`
+    : `<p class="sched-next"><button class="button ghost small" data-next-upload>Ya me inscribí: subir mi horario final del ${esc(name)}</button></p>`;
 }
 function pickerPanel() {
   if (!catalog.length) return '';
@@ -878,6 +933,7 @@ function mountTranscribe(box) {
     }
     if (e.target.closest('[data-use-found]') && found) {
       if (target === 'mine') state.mine.classes = found.options[0].classes;
+      else if (target === 'next') { state.next = { id: 'next', name: 'Mi horario del próximo semestre', classes: found.options[0].classes, term: nextTerm(state.term) }; }
       else {
         const empty = state.options.length === 1 && !state.options[0].classes.length;
         const incoming = found.options.slice(0, Math.max(1, MAX_OPTIONS - (empty ? 0 : state.options.length)));
@@ -892,8 +948,8 @@ function mountTranscribe(box) {
 }
 function transcribeDialog(target) {
   const dlg = $('#sched-dialog');
-  dlg.innerHTML = `<form method="dialog" class="sched-form wide"><h2>${target === 'mine' ? 'Volver a subir mi horario' : 'Un borrador desde una captura o un archivo'}</h2>
-    ${target === 'mine' ? '<p class="muted">Reemplaza las clases de «Mi horario» cuando lo uses.</p>' : ''}
+  dlg.innerHTML = `<form method="dialog" class="sched-form wide"><h2>${target === 'mine' ? 'Volver a subir mi horario' : target === 'next' ? `Mi horario final del ${esc(termName(nextTerm(state.term)) || 'próximo semestre')}` : 'Un borrador desde una captura o un archivo'}</h2>
+    ${target === 'mine' ? '<p class="muted">Reemplaza las clases de «Mi horario» cuando lo uses.</p>' : target === 'next' ? '<p class="muted">Ya te inscribiste: sube la captura de Banner (o tu Excel) con las clases que te quedaron. Se guarda aparte y pasa a ser «Mi horario» cuando empiece ese semestre; tu horario de ahora no cambia.</p>' : ''}
     ${transcribeBox(target)}<div class="actions"><button class="button ghost" value="cancel" formnovalidate>Cerrar</button></div></form>`;
   mountTranscribe($('[data-transcribe]', dlg));
   dlg.showModal();
@@ -1059,6 +1115,13 @@ export function mountSchedule() {
     prefs.set({ deadlines: [...prefs.get().deadlines, ev] });
     monthAt = new Date(Number(ev.date.slice(0, 4)), Number(ev.date.slice(5, 7)) - 1, 1);
     sfx.tick?.(); paint(); $('#sched-month', root)?.scrollIntoView({ block: 'nearest' });
+  });
+  // The next semester's final schedule, from preparing enrollment.
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest?.('#horario')) return;
+    if (e.target.closest('[data-next-upload]')) { transcribeDialog('next'); return; }
+    if (e.target.closest('[data-next-now]') && state.next) { state.mine = { id: 'mine', name: 'Mi horario', classes: state.next.classes }; state.term = state.next.term; state.next = null; mode = 'mine'; save(); refresh(); return; }
+    if (e.target.closest('[data-next-drop]')) { state.next = null; save(); refresh(); }
   });
   // The home's «Mi horario»: upload, go prepare enrollment, or open the page to edit.
   document.addEventListener('click', (e) => {

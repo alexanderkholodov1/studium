@@ -343,7 +343,7 @@ export async function loadSchedule(uid) {
   return data;
 }
 export async function saveSchedule(uid, schedule) {
-  await setDoc(doc(db, 'schedules', uid), { mine: schedule.mine, options: schedule.options, active: schedule.active, term: schedule.term ?? '', share: [], updated: serverTimestamp() });
+  await setDoc(doc(db, 'schedules', uid), { mine: schedule.mine, options: schedule.options, active: schedule.active, term: schedule.term ?? '', ...(schedule.next ? { next: schedule.next } : {}), share: [], updated: serverTimestamp() });
 }
 
 /* ---------- thanks: only positive reactions, one document per guide and account ---------- */

@@ -29,11 +29,12 @@ export const SIZES = {
 // and the pendientes. Tiles that do a similar job are not all there by default: one of Pendientes / Metas / Bloc de
 // notas, and one of Tu próximo examen / Fechas y entregas; the others are one tap away in «Personalizar», each with
 // what it does that the rest do not.
+// His words, 2026-11-29: «EL HORARIO NO DEBE IR ARRIBA POR PREDETERMINADO» (it replaces the order of 2026-11-23): first
+// the next exam, the pendientes and what you opened last; the week of classes right below.
 export const DEFAULT = [
-  ['schedule', 0, 0, 8, 9], ['countdown', 8, 0, 4, 5], ['todos', 8, 5, 4, 6],
-  ['timer', 0, 9, 4, 3], ['recent', 4, 9, 4, 3], ['links', 8, 11, 4, 3],
-  ['news', 0, 12, 8, 3], ['explore', 8, 12, 4, 4],
-  ['shelf', 0, 16, 8, 5], ['decor', 8, 16, 4, 5],
+  ['countdown', 0, 0, 4, 5], ['todos', 4, 0, 4, 5], ['recent', 8, 0, 4, 3], ['timer', 8, 3, 4, 2],
+  ['schedule', 0, 5, 8, 9], ['explore', 8, 5, 4, 4], ['links', 8, 9, 4, 3],
+  ['news', 0, 14, 8, 3], ['shelf', 0, 17, 8, 5], ['decor', 8, 12, 4, 5],
 ].map(([id, x, y, w, h]) => ({ id, x, y, w, h }));
 
 const clampItem = (it) => {

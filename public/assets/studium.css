@@ -4282,3 +4282,6 @@ canvas.prop { display: block; }
 .lb-sharelink { display: flex; gap: 8px; margin: 8px 0 4px; }
 .lb-sharelink input { flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid var(--lb-line); border-radius: 10px; background: transparent; color: var(--lb-ink); font: 13px var(--body); }
 .tj-menu-list button.on { font-weight: 800; }
+
+.sched-next { margin: 12px 0 0; padding: 12px 14px; border: 1px dashed var(--line); border-radius: 14px; }
+.sched-next p { margin: 0 0 6px; }
