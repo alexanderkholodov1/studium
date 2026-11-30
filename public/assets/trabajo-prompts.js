@@ -130,11 +130,19 @@ ${JSON.stringify(outline && { ...outline, enunciado_textual: undefined, razonami
 // The whole guide in one go, for an AI that works in a folder (the bridge): it reads the material once and writes the
 // outline and then each chapter as its own file in «salida», in order, so the page shows each one as it lands. Much
 // faster than one request per chapter, which read everything again each time.
+// A part of one prompt carried into another, between two marks. A mark that is not found is an error, never an empty
+// part: on 2026-11-30 «Para cada paso:» had become «Para cada paso (…):», and every whole guide and every adjustment of
+// a trabajo reached the AI with its chapter format empty, so the AI made up its own and the page dropped it.
+function between(text, from, to) {
+  const a = text.indexOf(from); const b = a < 0 ? -1 : text.indexOf(to, a);
+  if (a < 0 || b < 0) throw new Error(`Studium armó mal las instrucciones (no encontró «${a < 0 ? from : to}»).`);
+  return text.slice(a, b);
+}
 export function wholePrompt({ parts, course, deadline, prefs }) {
   const outline = outlinePrompt({ parts, course, deadline, prefs });
   const chapter = milestonePrompt({ milestone: { id: 'H1', titulo: 'cada hito' }, outline: null, prefs: {} });
   const A = outline.slice(outline.indexOf('Tarea:') + 'Tarea:'.length).replace('lee el enunciado y la rúbrica y devuelve el ESQUEMA de la guía (todavía sin el contenido de cada paso).', '').trim();
-  const B = chapter.slice(chapter.indexOf('Para cada paso:'), chapter.indexOf('\n\nEl esquema de la guía:'));
+  const B = between(chapter, 'Para cada paso', '\n\nEl esquema de la guía:');
   return `${COMMON().replace(/\n- Responde SOLO con un bloque [^\n]*$/, '')}
 
 Tarea: escribe la guía COMPLETA, de una vez, en archivos JSON dentro de la carpeta «salida» (la que te indica Studium):
@@ -158,7 +166,7 @@ export function adjustPrompt({ outline, chapters, changes, prefs, files, phase =
   const outlineFmt = outlinePrompt({ parts: 1, course: '', deadline: '', prefs: {} });
   const A = outlineFmt.slice(outlineFmt.indexOf('Formato exacto:')).trim();
   const chapterFmt = milestonePrompt({ milestone: { id: 'H1', titulo: 'cada hito' }, outline: null, prefs: {} });
-  const B = chapterFmt.slice(chapterFmt.indexOf('Para cada paso:'), chapterFmt.indexOf('\n\nEl esquema de la guía:'));
+  const B = between(chapterFmt, 'Para cada paso', '\n\nEl esquema de la guía:');
   const fence = '```';
   // «Pedir un cambio a tu IA» for the whole guide: each observation is generalized to every part (guia-criterios.js).
   const whole = changes.some((c) => c.kind === 'todo');
@@ -202,8 +210,10 @@ ${chapters.map((h) => `- El hito ${h.id}: ${JSON.stringify(h)}`).join('\n')}`;
 export const TUTOR = `Eres un tutor paciente dentro de Studium. Un estudiante universitario no entiende una parte de su trabajo de curso. Explícasela de forma breve y concreta, con otra intuición o un ejemplo si ayuda, en su idioma. No cambies la solución: ayúdale a entenderla. Termina con una pregunta corta para que compruebe que lo entendió. Texto simple; fórmulas en LaTeX entre $; \`código\` entre comillas invertidas.`;
 
 /* ---------- reading what came back ---------- */
-const str = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
-const list = (v, max) => (Array.isArray(v) ? v.slice(0, max) : []);
+// No caps on what the AI writes (his rule, 2026-11-29: «NO DEBE TENER LIMITACIONES ALGUNAS»): the numbers stay as
+// documentation of what is expected, nothing is cut. Only the database's own size per document limits a chapter.
+const str = (v) => (typeof v === 'string' ? v : '');
+const list = (v) => (Array.isArray(v) ? v : []);
 const ID = /^[A-Z]{1,2}\d{1,3}(\.\d{1,3})?$/;
 
 export function parseJSON(text) {
@@ -255,7 +265,9 @@ function cleanWalk(r) {
 }
 export function cleanMilestone(m, milestone) {
   const known = new Set(milestone.pasos.map((p) => p.id));
-  const pasos = list(m?.pasos, 40).filter((p) => known.has(p?.id)).map((p) => ({
+  // A step written in another shape (an AI that got no format, 2026-11-30: «titulo», «texto», «comprobar») keeps its
+  // content: its text is the theory, its title the objective, what to check is what to expect.
+  const pasos = list(m?.pasos, 40).filter((p) => known.has(p?.id)).map((p) => ({ ...p, objetivo: p.objetivo ?? p.titulo, teoria: p.teoria ?? p.texto ?? p.contenido, esperado: p.esperado ?? (typeof p.comprobar === 'string' ? p.comprobar : undefined), comprueba: p.comprueba ?? (Array.isArray(p.comprobar) ? p.comprobar : undefined) })).map((p) => ({
     id: p.id, objetivo: str(p?.objetivo, 600), clave: str(p?.clave, 400), tu_turno: list(p?.tu_turno, 16).map((x) => str(x, 600)).filter(Boolean), teoria: str(p?.teoria, 8000), diagrama: str(p?.diagrama, 12000).replace(/^```(?:mermaid)?\s*|```\s*$/g, '').trim(),
     codigo: list(p?.codigo, 12).map((c) => ({
       archivo: str(c?.archivo, 200), proposito: str(c?.proposito, 400),
