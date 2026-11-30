@@ -1183,6 +1183,13 @@ const VIS_INFO = {
   public: { name: 'Todo Studium', icon: '🌐', text: 'Aparece para todos en Estudiar → «De otros estudiantes» y en Guías.' },
 };
 const visNow = () => (VIS_INFO[G?.prefs?.visibility] ? G.prefs.visibility : 'private');
+// The window opens right under the «Compartir» button.
+function placeShare(r) {
+  const b = $('.lb-share', r); const p = $('.lb-sharepop', r);
+  if (!b || !p) return;
+  const x = b.getBoundingClientRect();
+  p.style.left = `${Math.max(12, Math.min(innerWidth - p.offsetWidth - 12, x.left))}px`; p.style.right = 'auto'; p.style.top = `${x.bottom + 8}px`;
+}
 function sharePopHTML() {
   return `<div class="lb-sharepop" role="dialog" aria-label="Compartir la guía"><h3>¿Quién ve esta guía? <button type="button" class="lb-icon lb-min" data-es="share-close" aria-label="Cerrar">×</button></h3>
       ${Object.entries(VIS_INFO).map(([v, x]) => `<button type="button" class="lb-visopt ${visNow() === v ? 'on' : ''}" data-es="vis" data-v="${v}" aria-pressed="${visNow() === v}"><span class="lb-visic" aria-hidden="true">${x.icon}</span><b>${x.name}</b><small>${x.text}</small></button>`).join('')}
@@ -1487,7 +1494,7 @@ function wire(r) {
     if (kind === 'flip') { deck.flipped = !deck.flipped; $('[data-cards]', r).innerHTML = cardsHTML(); $('.lb-flip', r)?.focus(); return; }
     if (kind === 'card-ok' || kind === 'card-no') { if (kind === 'card-ok') deck.known += 1; else deck.list.push(deck.list[deck.i]); deck.i += 1; deck.flipped = false; $('[data-cards]', r).innerHTML = cardsHTML(); $('.lb-flip', r)?.focus(); return; }
     if (kind === 'cards-again') { deck = null; $('[data-cards]', r).innerHTML = cardsHTML(); return; }
-    if (kind === 'vis') { await busy(b, async () => { await setVisibility(b.dataset.v); const pop = !!$('.lb-sharepop', r); repaint(); if (pop) $('.lb-top', r).insertAdjacentHTML('afterend', sharePopHTML()); ctx?.toast?.(b.dataset.v === 'private' ? 'Ahora solo la ves tú.' : b.dataset.v === 'link' ? 'Lista: la lee quien tenga el enlace. Cópialo arriba.' : 'Lista: aparece para todos en Studium.'); }); return; }
+    if (kind === 'vis') { await busy(b, async () => { await setVisibility(b.dataset.v); const pop = !!$('.lb-sharepop', r); repaint(); if (pop) { $('.lb-top', r).insertAdjacentHTML('afterend', sharePopHTML()); placeShare(r); } ctx?.toast?.(b.dataset.v === 'private' ? 'Ahora solo la ves tú.' : b.dataset.v === 'link' ? 'Lista: la lee quien tenga el enlace. Cópialo arriba.' : 'Lista: aparece para todos en Studium.'); }); return; }
     if (kind === 'ask-open') { openAsk(r, 'change'); return; }
     if (kind === 'rest') { openAsk(r, 'rest'); return; }
     if (kind === 'bridge-check') { await busy(b, async () => { await ai.checkBridge(); await ai.bridgeFolders().catch(() => {}); for (const box of r.querySelectorAll('.lb-run')) box.outerHTML = runHTML(); }); return; }
@@ -1497,7 +1504,7 @@ function wire(r) {
     if (kind === 'collect') { stopped = false; await busy(b, async () => { const got = await collect(boxOf(b)); if (!got) return; repaint(); ctx?.toast?.(`Aplicado lo que escribió tu IA${got.learned ? `; anotó ${got.learned} ${got.learned === 1 ? 'aprendizaje' : 'aprendizajes'}` : ''}.`); }); return; }
     if (kind === 'collect-forget') { keepLocal(PENDING, G.id, null); repaint(); return; }
     if (kind === 'stop') { stopped = true; ctl?.abort(); return; }
-    if (kind === 'share-open') { const p = $('.lb-sharepop', r); if (p) { p.remove(); return; } $('.lb-top', r).insertAdjacentHTML('afterend', sharePopHTML()); return; }
+    if (kind === 'share-open') { const p = $('.lb-sharepop', r); if (p) { p.remove(); return; } $('.lb-top', r).insertAdjacentHTML('afterend', sharePopHTML()); placeShare(r); return; }
     if (kind === 'share-close') { $('.lb-sharepop', r)?.remove(); return; }
     if (kind === 'listen') { if (L$) listenClose(); else listenOpen(); return; }
     if (kind === 'listen-close') { listenClose(); return; }
