@@ -4429,6 +4429,10 @@ a.lb-btn { text-decoration: none; display: inline-block; }
 .lb-tplrow { flex-wrap: wrap; }
 .lb-tplrow .lb-chip.mine { border-style: dashed; }
 
+/* «Lo entendí» at the end of each step (2026-11-30). */
+.lb-stepgot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 14px 0 0; font-size: 14px; }
+.lb-stepgot.on span { color: var(--lb-good); font-weight: 700; }
+.lb-btn.small { padding: 6px 12px; font-size: 13.5px; }
 /* «Lo hice» on a step of a trabajo's book. */
 .lb-done { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin: 4px 0 10px; font: 600 14px var(--body); }
 .lb-done label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }

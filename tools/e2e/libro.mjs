@@ -79,7 +79,7 @@ try {
   ok('the opening: title, the thread and the list of topics', open1.h1 === 'Examen de prueba' && /Ese orden/.test(open1.hilo) && open1.map.length === 2 && /Colas/.test(open1.map[0]), JSON.stringify(open1).slice(0, 300));
   ok('«Ojo con», what to know, the material and how the AI read it are folded', open1.folds.length === 4 && open1.folds.every((x) => x === false), JSON.stringify(open1.folds));
   ok('the topics are in a side panel, closed until asked for', open1.side === true);
-  ok('the bar starts empty: nothing understood yet', open1.bar && open1.n.includes('0/2 entendidos'), open1.n);
+  ok('the bar starts empty: nothing understood yet', open1.bar && open1.n.includes('0/3 entendidos'), open1.n);
   const all = await text();
   ok('no «objetivo», «tu turno», «¿lo entendiste?» nor «al correrlo verás»', !/Tu turno|Ahora tú|¿Lo entendiste\?|Al correrlo|Al terminar este tema/.test(all));
   await click('.lb-top [data-es="side"]'); await W(300);
@@ -96,10 +96,14 @@ try {
   ok('the bar follows the reading, and goes back when you go back', p1 > 30 && p0 === 0, JSON.stringify({ p1, p0 }));
   await B.js(`document.getElementById('lb-final').scrollIntoView({ block: 'start' }); return 1;`); await W(900);
   const jump = { pos: await B.js(`return parseFloat(document.querySelector('.lb-progress').style.getPropertyValue('--lb-pos')) || 0`), got: await B.js(`return parseFloat(document.querySelector('.lb-progress').style.getPropertyValue('--lb-got')) || 0`), n: await B.js(`return document.querySelector('.lb-progress-n').textContent`) };
-  ok('jumping to the end fills how far you got, never what you understood', jump.pos === 100 && jump.got === 0 && jump.n.includes('0/2'), JSON.stringify(jump));
+  ok('jumping to the end fills how far you got, never what you understood', jump.pos === 100 && jump.got === 0 && jump.n.includes('0/3'), JSON.stringify(jump));
+  // Step by step (his words, 2026-11-30): «Lo entendí» at the end of each section counts that section.
+  await B.js(`document.querySelector('[data-step-got="T1.1"] [data-es="got-s"]').click(); return 1;`); await W(1200);
+  const s1 = { n: await B.js(`return document.querySelector('.lb-progress-n').textContent`), step: await B.js(`return document.querySelector('[data-step-got="T1.1"]')?.innerText ?? ''`), box: await B.js(`return document.querySelector('#lb-T1 .lb-got')?.innerText ?? ''`), saved: await B.js(`const F = await import('https://www.gstatic.com/firebasejs/12.8.0/firebase-firestore-lite.js'); const { db, auth } = await import('/studium/assets/data.js'); await new Promise((r) => setTimeout(r, 900)); const d = await F.getDoc(F.doc(db, 'trabajos', '${gid}', 'avance', auth.currentUser.uid)); return d.exists() ? d.data().steps?.['T1.1']?.u ?? null : null`) };
+  ok('«Lo entendí» at the end of a section counts that section, says so, and is saved', s1.n.includes('1/3') && /Entendiste 1\.1/.test(s1.step) && /1 de 2 secciones/.test(s1.box) && s1.saved === true, JSON.stringify(s1));
   await B.js(`document.querySelector('#lb-T1 .lb-got [data-es="got"]').click(); return 1;`); await W(1500);
   const g1 = { got: await B.js(`return parseFloat(document.querySelector('.lb-progress').style.getPropertyValue('--lb-got')) || 0`), n: await B.js(`return document.querySelector('.lb-progress-n').textContent`), box: await B.js(`return document.querySelector('#lb-T1 .lb-got')?.innerText ?? ''`) };
-  ok('«Lo entendí» at the end of a topic adds it (more than linearly)', g1.got > 50 && g1.n.includes('1/2') && /Entendiste el tema 1/.test(g1.box), JSON.stringify(g1));
+  ok('«Entendí todo el tema» marks the rest of its sections (the bar fills more than linearly)', g1.got > 50 && g1.n.includes('2/3') && /Entendiste el tema 1/.test(g1.box), JSON.stringify(g1));
   const saved = await B.js(`const F = await import('https://www.gstatic.com/firebasejs/12.8.0/firebase-firestore-lite.js'); const { db, auth } = await import('/studium/assets/data.js'); const d = await F.getDoc(F.doc(db, 'trabajos', '${gid}', 'avance', auth.currentUser.uid)); return d.exists() ? d.data().steps : {}`);
   ok('what you understood is saved', saved.T1?.u === true, JSON.stringify(saved));
 

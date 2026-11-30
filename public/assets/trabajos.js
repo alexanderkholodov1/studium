@@ -2629,7 +2629,8 @@ export function groupHTML(outline, { reunion = true } = {}) {
     <div class="progress">${T.members.map((m) => {
       const L = partOf(m.uid);
       const a = T.avance[m.uid] ?? {};
-      const pU = pct(temas.filter((t) => a[t]?.u).length, temas.length);
+      // Understood step by step (his words, 2026-11-30); a topic marked whole counts its steps.
+      const pU = pct(sections.filter((x) => a[x.id]?.u || a[x.tema]?.u).length, sections.length);
       const own = sections.filter((x) => x.parte === L);
       const pOwn = pct(own.filter((x) => a[x.id]?.d).length, own.length);
       return `<div class="prow">${avatar(L)}<b>${esc(m.name)}</b><span>${L ? `hizo ${pOwn}% de su parte` : 'sin parte'}</span>${bar(pOwn, L ? colorOf(L) : 'var(--muted)')}<span>entiende ${pU}% de la guía</span>${bar(pU, 'var(--blue)')}</div>`;

@@ -184,9 +184,20 @@ function countdown(d) {
 // the most, and each one makes the bar pulse.
 const sections = () => (G?.outline?.temas ?? []).flatMap((t) => (G.topics[t.id] ? t.secciones.filter((s) => G.topics[t.id].secciones.some((x) => x.id === s.id)) : []).map((s) => ({ ...s, tema: t.id })));
 const written = () => (G?.outline?.temas ?? []).filter((t) => G.topics[t.id]);
-const isGot = (tema) => !!G?.read?.[tema]?.u;
+// «Lo entendí» step by step (his words, 2026-11-30: «claro que sí debería ser paso por paso, y en Estudios también»):
+// each section (a step) is marked by the person; a topic is understood when all its steps are (or when it was marked
+// whole, as before). A section's mark is kept under its id, or under its old id in an older guide, so earlier marks count.
+const keyOf = (t, s) => t?.secciones?.find((x) => x.id === s.id)?.old || s.id;
+const stepsOf = (t) => (G?.topics?.[t.id]?.secciones ?? []).map((s) => keyOf(t, s));
+const isStep = (key, tema) => !!G?.read?.[key]?.u || !!G?.read?.[tema]?.u;
+const isGot = (tema) => { if (G?.read?.[tema]?.u) return true; const t = G?.outline?.temas?.find((x) => x.id === tema); const k = t ? stepsOf(t) : []; return !isHTML() && k.length > 0 && k.every((x) => G.read?.[x]?.u); };
 const shown = (p) => (p <= 0 ? 0 : p >= 1 ? 1 : 1 - (1 - p) ** 1.8);
-function understood() { const all = written(); const n = all.filter((t) => isGot(t.id)).length; return { n, of: all.length, p: all.length ? n / all.length : 0 }; }
+function understood() {
+  if (isHTML()) { const all = written(); const n = all.filter((t) => isGot(t.id)).length; return { n, of: all.length, p: all.length ? n / all.length : 0, unit: 'temas' }; }
+  const all = written().flatMap((t) => stepsOf(t).map((k) => [k, t.id]));
+  const n = all.filter(([k, t]) => isStep(k, t)).length;
+  return { n, of: all.length, p: all.length ? n / all.length : 0, unit: isTrabajo() ? 'pasos' : 'secciones' };
+}
 const progress = understood;
 // How far you are: the last section whose top passed the upper third of the screen, among all the content.
 let position = 0;
@@ -202,15 +213,31 @@ function where() {
   return k < 0 ? 0 : (k + 1) / all.length;
 }
 let saveTimer = null;
-async function setGot(tema, on) {
-  // In a trabajo, the group's copy of your marks («Lo hice», commits) is the latest: start from it, and give it back.
-  if (isTrabajo() && myRead()) G.read = myRead();
-  G.read = { ...G.read, [tema]: { ...(G.read[tema] ?? {}), u: on } };
+// Marks: a whole topic (its steps with it), or one step. Saved together, a moment after the last click.
+function saveRead() {
   if (isTrabajo()) setMyRead(G.read);
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => setDoc(tRef(G.id, 'avance', uid()), { steps: G.read, updated: serverTimestamp() }).catch((e) => console.warn('avance', e)), 600);
+}
+const markOne = (key, on) => { G.read = { ...G.read, [key]: { ...(G.read[key] ?? {}), u: on } }; };
+async function setGot(tema, on) {
+  // In a trabajo, the group's copy of your marks («Lo hice», commits) is the latest: start from it, and give it back.
+  if (isTrabajo() && myRead()) G.read = myRead();
+  markOne(tema, on);
+  const t = G.outline.temas.find((x) => x.id === tema);
+  if (t && !isHTML()) for (const k of stepsOf(t)) markOne(k, on);
+  saveRead();
   paintProgress(on);
   if (on) cheer(tema);
+}
+async function setStep(key, tema, on) {
+  if (isTrabajo() && myRead()) G.read = myRead();
+  const was = isGot(tema);
+  markOne(key, on);
+  if (!on) markOne(tema, false); // the topic is no longer whole
+  saveRead();
+  paintProgress(on);
+  if (on && !was && isGot(tema)) cheer(tema);
 }
 function paintProgress(pulse = false) {
   const u = understood();
@@ -218,7 +245,7 @@ function paintProgress(pulse = false) {
   if (!bar) return;
   bar.style.setProperty('--lb-pos', `${(position * 100).toFixed(1)}%`);
   bar.style.setProperty('--lb-got', `${(shown(u.p) * 100).toFixed(1)}%`);
-  bar.title = `Vas por el ${Math.round(position * 100)} % de la guía · entendiste ${u.n} de ${u.of} temas`;
+  bar.title = `Vas por el ${Math.round(position * 100)} % de la guía · entendiste ${u.n} de ${u.of} ${u.unit}`;
   const n = $('.lb-progress-n', root());
   if (n) n.innerHTML = u.of ? `<b>${u.n}/${u.of}</b> entendidos` : '';
   if (pulse) { bar.classList.remove('pulse'); void bar.offsetWidth; bar.classList.add('pulse'); }
@@ -255,13 +282,24 @@ function watchReading() {
   sc.addEventListener('scroll', follow, { passive: true });
   follow();
 }
-// «Lo entendí»: at the end of each topic, said by the person (never guessed from scrolling).
+// «Lo entendí»: at the end of each step, and of each topic for all its steps at once; said by the person (never guessed
+// from scrolling).
 function gotHTML(t, i) {
   if (!canMark()) return '';
   const on = isGot(t.id);
-  return `<div class="lb-got ${on ? 'on' : ''}">${on
+  const k = stepsOf(t);
+  const n = k.filter((x) => isStep(x, t.id)).length;
+  return `<div class="lb-got ${on ? 'on' : ''}" data-got-t="${esc(t.id)}">${on
     ? `<span><b>✓ Entendiste el tema ${i + 1}.</b></span><button type="button" class="lb-link" data-es="got" data-t="${esc(t.id)}" data-v="0">deshacer</button>`
-    : `<span>¿Entendiste «${esc(t.titulo)}»?</span><button type="button" class="lb-btn ok" data-es="got" data-t="${esc(t.id)}" data-v="1">Lo entendí</button>`}</div>`;
+    : `<span>¿Entendiste «${esc(t.titulo)}»?${k.length > 1 ? ` <small class="lb-mut">${n} de ${k.length} ${isTrabajo() ? 'pasos' : 'secciones'}</small>` : ''}</span><button type="button" class="lb-btn ok" data-es="got" data-t="${esc(t.id)}" data-v="1">${k.length > 1 ? 'Entendí todo el tema' : 'Lo entendí'}</button>`}</div>`;
+}
+function stepGotHTML(t, s, num) {
+  if (!canMark() || isHTML()) return '';
+  const key = keyOf(t, s);
+  const on = isStep(key, t.id);
+  return `<p class="lb-stepgot ${on ? 'on' : ''}" data-step-got="${esc(key)}">${on
+    ? `<span>✓ Entendiste ${num}</span><button type="button" class="lb-link" data-es="got-s" data-k="${esc(key)}" data-t="${esc(t.id)}" data-n="${esc(num)}" data-v="0">deshacer</button>`
+    : `<button type="button" class="lb-btn ok small" data-es="got-s" data-k="${esc(key)}" data-t="${esc(t.id)}" data-n="${esc(num)}" data-v="1">Lo entendí</button><span class="lb-mut">${isTrabajo() ? 'este paso' : 'esta sección'}, ${num}</span>`}</p>`;
 }
 
 /* ---------- the blocks ---------- */
@@ -392,6 +430,7 @@ function topicHTML(t, i) {
         ${isTrabajo() && def.parte && groupOf(G.id) ? doneHTML(def.old || s.id, def.parte) : ''}
         ${def.reunion ? (s.id === firstMeet() && groupOf(G.id) ? meetHTML(def.reunion) : `<p class="lb-meet"><b>Este paso se hace juntos:</b> ${inline(def.reunion)} <a href="#cap-reunion" data-es="go">Ver cuándo se reúnen</a></p>`) : ''}
         ${s.bloques.map((b, j) => blockHTML(b, `${s.id}:${j}`)).join('')}
+        ${stepGotHTML(t, s, `${i + 1}.${k + 1}`)}
         </article>`; }).join('')}
       ${gotHTML(t, i)}
       ${G.rest && G.rest.modelo === t.id && !t.anterior ? pendingRestHTML() : ''}
@@ -1589,7 +1628,15 @@ function wire(r) {
     if (kind === 'side') { const s = $('.lb-side', r); s.hidden = !s.hidden; return; }
     if (kind === 'theme') { try { localStorage.setItem(THEME, b.dataset.v); } catch { /* this time */ } restyle(); return; }
     if (kind === 'width') { try { localStorage.setItem(WIDTH, b.dataset.v); } catch { /* this time */ } restyle(); return; }
-    if (kind === 'got') { await setGot(b.dataset.t, b.dataset.v === '1'); const box = b.closest('.lb-got'); const t = G.outline.temas.find((x) => x.id === b.dataset.t); if (box && t) box.outerHTML = gotHTML(t, G.outline.temas.indexOf(t)); return; }
+    if (kind === 'got' || kind === 'got-s') {
+      const t = G.outline.temas.find((x) => x.id === b.dataset.t);
+      if (kind === 'got') await setGot(b.dataset.t, b.dataset.v === '1'); else await setStep(b.dataset.k, b.dataset.t, b.dataset.v === '1');
+      // Repaint the marks of that topic in place (no jump on the page).
+      const box = r.querySelector(`[data-got-t="${CSS.escape(b.dataset.t)}"]`) ?? b.closest('.lb-got');
+      if (box && t) box.outerHTML = gotHTML(t, G.outline.temas.indexOf(t));
+      if (t) for (const s of G.topics[t.id]?.secciones ?? []) { const p = r.querySelector(`[data-step-got="${CSS.escape(keyOf(t, s))}"]`); const n = p?.querySelector('[data-n]')?.dataset.n; if (p && n) p.outerHTML = stepGotHTML(t, s, n); }
+      return;
+    }
     if (kind === 'size') { try { localStorage.setItem(SIZE, String(Math.max(-2, Math.min(4, sizeNow() + Number(b.dataset.v))))); } catch { /* this time */ } restyle(); return; }
     if (kind === 'copy') { navigator.clipboard.writeText(b.dataset.text).then(() => ctx?.toast?.('Copiado.'), () => {}); return; }
     if (kind === 'pick' && q) {
