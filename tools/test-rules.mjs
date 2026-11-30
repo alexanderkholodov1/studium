@@ -491,7 +491,8 @@ try {
   expect('otherDomain cannot list the tips', await list(accounts.otherDomain.token, 'tips'), 403);
   expect('a tag that is not one of the fixed ones is refused', await commit(s.token, [put(`tips/${prof}__${s.uid}`, tip({ tags: ['es pésimo'] }))]), 403);
   expect('a critical opinion, with marks and a comment, is accepted', await commit(s.token, [put(`tips/${prof}__${s.uid}`, tip({ tags: ['explica-poco', 'califica-duro'], rec: 'no', notas: { claridad: 2, examenes: 1, carga: 4, justicia: 2, trato: 3 }, comment: 'No lo recomiendo: los exámenes no se parecen a lo visto en clase.', term: '202610' }))]), 200);
-  expect('only a recommendation is enough', await commit(s.token, [put(`tips/${prof}__${s.uid}`, { prof, professor: 'Docente de Prueba', rec: 'depende' })]), 200);
+  expect('only a recommendation is enough (with an empty list of tags)', await commit(s.token, [put(`tips/${prof}__${s.uid}`, { prof, professor: 'Docente de Prueba', tags: [], rec: 'depende' })]), 200);
+  expect('an opinion without the list of tags is refused (production reads it unguarded)', await commit(s.token, [put(`tips/${prof}__${s.uid}`, { prof, professor: 'Docente de Prueba', rec: 'depende' })]), 403);
   expect('an opinion that says nothing is refused', await commit(s.token, [put(`tips/${prof}__${s.uid}`, { prof, professor: 'Docente de Prueba', tags: [] })]), 403);
   expect('a mark outside 1 to 5 is refused', await commit(s.token, [put(`tips/${prof}__${s.uid}`, tip({ notas: { claridad: 9 } }))]), 403);
   expect('an unknown recommendation is refused', await commit(s.token, [put(`tips/${prof}__${s.uid}`, tip({ rec: 'jamás' }))]), 403);

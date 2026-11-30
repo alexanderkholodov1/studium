@@ -387,7 +387,7 @@ export async function setTip(uid, tip) {
   const ref = doc(db, 'tips', `${tip.prof}__${uid}`);
   const said = tip.tags?.length || tip.rec || Object.keys(tip.notas ?? {}).length || tip.comment;
   if (said) {
-    await setDoc(ref, { prof: tip.prof, professor: tip.professor, ...(tip.course ? { course: tip.course } : {}), ...(tip.term ? { term: tip.term } : {}), ...(tip.tags?.length ? { tags: tip.tags } : {}), ...(tip.rec ? { rec: tip.rec } : {}), ...(Object.keys(tip.notas ?? {}).length ? { notas: tip.notas } : {}), ...(tip.comment ? { comment: tip.comment } : {}), ...(tip.firma ? { firma: tip.firma } : {}), updated: serverTimestamp() });
+    await setDoc(ref, { prof: tip.prof, professor: tip.professor, ...(tip.course ? { course: tip.course } : {}), ...(tip.term ? { term: tip.term } : {}), tags: tip.tags ?? [], /* always a list: production 0.5.3 loops over it unguarded, and shares this database */ ...(tip.rec ? { rec: tip.rec } : {}), ...(Object.keys(tip.notas ?? {}).length ? { notas: tip.notas } : {}), ...(tip.comment ? { comment: tip.comment } : {}), ...(tip.firma ? { firma: tip.firma } : {}), updated: serverTimestamp() });
   } else await deleteDoc(ref);
 }
 

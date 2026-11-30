@@ -38,7 +38,10 @@ const SECTIONS = {
     { sel: '#map-canvas', text: 'Arrastra para moverte, rueda para acercarte y toca un nodo para ver lo que tiene.' },
     { sel: '#map-info-open', text: 'Qué significa cada color y cada línea.' },
   ],
-  'view-horario': [{ sel: '#horario', text: 'Tu semana por bloques. Súbela una vez desde una captura, una foto o tu Excel, y aquí la ves cada día.' }],
+  'view-horario': [
+    { sel: '#horario', text: 'Tu semana por bloques. Súbela una vez desde una captura, una foto o tu Excel, y aquí la ves cada día.' },
+    { sel: '#horario', text: 'Con «Preparar mi inscripción» armas borradores, o «Ármalo por mí» te propone horarios sin choques. Cuando ya te inscribiste, subes tu horario final del próximo semestre: pasa a ser tu horario cuando empiece.' },
+  ],
   'view-malla': [{ sel: '#malla', text: 'Tu malla: lo que aprobaste, lo que puedes tomar ahora y lo que te falta para abrir cada materia.' }],
   'view-student': [{ sel: '#student-guide', text: 'La Guía del estudiante: las reglas y trámites de la universidad, en corto, con su página del manual.' }],
   'view-profes': [
@@ -54,9 +57,11 @@ const SECTIONS = {
   ],
   'view-comunidad': [{ sel: '#cm-body', text: 'Lo que piden y ofrecen los demás. Todo entre miembros, con buena onda.' }],
   'view-estudio': [
-    { sel: '#eg-body [data-tj="study-new"]', text: 'Estudiar funciona como Trabajos: empiezas una guía, respondes unas pocas preguntas y tu IA la escribe.' },
-    { sel: '#eg-body .tj-cards', text: 'Tus guías: ábrelas para estudiar tema por tema. El ⋯ de cada una la elimina; quién la ve se cambia dentro de la guía.' },
-    { sel: '#eg-body .tj-more-links', text: 'Tu escritorio guarda todo el material de tus materias; las guías de la comunidad, lo que otros compartieron.' },
+    { sel: '#eg-body [data-tj="study-new"]', text: 'Empiezas una guía, respondes unas pocas preguntas y tu IA la escribe. O, en la primera pantalla, traes tu propia guía hecha en HTML: Studium la abre completa, sin gastar IA.' },
+    { sel: '#eg-body .es-list', text: 'Tus guías. El ⋯ de cada una elige quién la ve (solo tú, con el enlace o todo Studium) y copia su enlace.' },
+    { sel: '#eg-body .es-list', text: 'Dentro de cada guía, arriba: «Compartir», 🎧 para escucharla (experimental), y en ⋯ el «Historial de versiones», para ver y volver a cualquier versión sin borrar nada.' },
+    { sel: '#eg-body .es-others', text: 'Las guías que otros estudiantes compartieron con todo Studium.' },
+    { sel: '#eg-body .tj-more-links', text: 'Tu escritorio guarda todo el material de tus materias; las guías de la comunidad, lo que otros publicaron.' },
   ],
   'view-contribute': [
     { sel: '#pane-estudia:not([hidden]) [data-es-drop]', text: 'Tu escritorio: todo lo de tus materias en un solo lugar. Suelta aquí lo que tengas, archivos, carpetas enteras o fotos del cuaderno, sin llenar nada.' },
@@ -73,6 +78,8 @@ const SECTIONS = {
   'view-settings': [
     { sel: '#settings', text: 'Tus ajustes: tu nombre, tu carrera, tu ambiente, los sonidos y más.' },
     { sel: '#set-ai', text: 'Tu IA: conectas la que tengas (también gratis) y eliges cuál usar para cada cosa.' },
+    { sel: '#set-vision', text: 'Accesibilidad: si distingues mal algunos colores, Studium los corrige en toda la página, también en las gráficas de tus guías.' },
+    { sel: '#set-voz', text: 'La voz con la que Studium te lee tus guías, y su velocidad. Pruébala aquí.' },
     { sel: '#set-secrets', text: 'Tus secretos: los que encontraste, lo que dejó cada uno y cómo me visto.' },
   ],
 };

@@ -327,7 +327,8 @@ service cloud.firestore {
         && (!('depende' in n) || score(n.depende));
     }
     function tip(id, d) {
-      return d.keys().hasOnly(['prof', 'professor', 'course', 'term', 'tags', 'rec', 'notas', 'comment', 'firma', 'updated']) && d.keys().hasAll(['prof', 'professor', 'updated']) && firma(d)
+      return d.keys().hasOnly(['prof', 'professor', 'course', 'term', 'tags', 'rec', 'notas', 'comment', 'firma', 'updated']) && d.keys().hasAll(['prof', 'professor', 'tags', 'updated']) && firma(d)
+        // «tags» is always there, a list even if empty: production 0.5.3 reads this collection and loops over it unguarded.
         && d.prof is string && d.prof.matches('[a-z0-9-]{2,90}') && id == d.prof + '__' + request.auth.uid
         && name(d.professor, 80) && (!('course' in d) || name(d.course, 80)) && optional(d, 'term', 30)
         && (!('tags' in d) || (d.tags is list && d.tags.size() <= 40 && d.tags.toSet().size() == d.tags.size() && d.tags.hasOnly(['explica-claro', 'ejemplos', 'practico', 'teorico', 'responde', 'tutorias',

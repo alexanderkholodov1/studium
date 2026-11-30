@@ -1163,6 +1163,7 @@ function viewingHTML() {
   if (!v) return '';
   return `<div class="lb-viewing" role="status"><p><b>Estás viendo la versión ${v.n}</b> (${esc(when(v.at))}): ${esc(v.etiqueta)}. Así era la guía entonces; la actual no cambia mientras la miras.${canBring() ? ' Si te gusta un tema de aquí, «Traer este tema» lo lleva a la versión actual sin tocar lo demás.' : ''}</p>
     ${v.nota ? `<details><summary>Lo que pediste en esa versión</summary><blockquote>${esc(v.nota)}</blockquote></details>` : ''}
+    ${isHTML() && v.id !== G.head?.id && !G.live?.readonly ? tape('En una guía en HTML todavía no se puede traer un solo tema de otra versión: se vuelve a la versión entera.') : ''}
     <p class="lb-btns">${v.id !== G.head?.id && !G.live?.readonly ? '<button type="button" class="lb-btn primary" data-es="hist-back" data-v="' + esc(v.id) + '">Volver a esta versión</button>' : ''}<button type="button" class="lb-btn" data-es="hist-leave">Volver a la actual</button><button type="button" class="lb-btn" data-es="hist-open">Historial</button></p><div data-live></div></div>`;
 }
 

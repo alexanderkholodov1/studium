@@ -127,6 +127,12 @@ try {
   const docOk = await B.js(`location.hash = '#/como-funciona/historial'; await new Promise((r) => setTimeout(r, 1500)); return document.querySelector('#doc-historial')?.open ?? false`);
   ok('…«Cómo funciona» opens the page of that part', docOk);
   await B.js(`location.hash = '#/'; return 1;`); await W(1500);
+  await B.js(`[...document.querySelectorAll('#home-news [data-news-tour]')].find((b) => b.dataset.href === '#/ajustes').click(); return 1;`); await W(3500);
+  const tour = await B.js(`return { hash: location.hash, card: [...document.querySelectorAll('.tour-card')].map((c) => c.innerText).join(' | ') }`);
+  ok('…«Que Specter me lo muestre» opens the section and Specter shows the new part', tour.hash === '#/ajustes' && tour.card.length > 0, JSON.stringify(tour).slice(0, 200));
+  const steps = await B.js(`const out = []; for (let i = 0; i < 6; i += 1) { const c = document.querySelector('.tour-card'); if (!c) break; out.push(c.innerText.slice(0, 80)); const n = [...c.querySelectorAll('button')].find((b) => /Siguiente|Next|Listo|Done/.test(b.textContent)); if (!n) break; n.click(); await new Promise((r) => setTimeout(r, 400)); } return out;`);
+  ok('…including the color modes', steps.some((x) => /colores/.test(x)), JSON.stringify(steps));
+  await B.js(`document.querySelector('.tour-card [data-tour-close], .tour-card button')?.click(); location.hash = '#/'; return 1;`); await W(1800);
   await B.js(`document.querySelector('#home-news [data-news-dismiss]').click(); return 1;`); await W(1500);
   const gone = await B.js(`const { prefs } = await import('/studium/assets/prefs.js'); return { card: !!document.querySelector('#home-news .news-card'), pref: prefs.get().newsSeen }`);
   await B.js(`location.reload(); return 1;`).catch(() => {}); await W(3500);

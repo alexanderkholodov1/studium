@@ -4304,3 +4304,4 @@ canvas.prop { display: block; }
 .news-hl-main { display: grid; gap: 2px; color: var(--ink); text-decoration: none; }
 .news-hl-main span { color: var(--ink-2); font-size: 14px; }
 .news-hl-more { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; }
+.wip-chip { display: inline-flex; align-items: center; padding: 4px 10px; border-radius: 999px; background: repeating-linear-gradient(-45deg, #ffc400 0 10px, #1a1300 10px 20px); color: #fff6cc; font: 700 12px var(--body); text-shadow: 0 1px 2px #000; white-space: nowrap; }
