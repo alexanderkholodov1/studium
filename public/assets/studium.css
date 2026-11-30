@@ -4294,14 +4294,32 @@ canvas.prop { display: block; }
 .map-wip-x { position: absolute; top: 18px; right: 8px; width: 30px; height: 30px; border: 0; border-radius: 50%; background: rgba(255, 255, 255, .15); color: #fff6cc; font-size: 18px; cursor: pointer; }
 .tj-graph-wip { margin-top: 14px; }
 
-/* What is new, on Inicio (news.js) */
-.news-card { margin: 0 0 18px; padding: 18px 20px; border-radius: 22px; border: 2px solid color-mix(in oklab, var(--blue) 40%, var(--line)); }
-.news-card-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; }
-.news-card-head h2 { flex: 1; margin: 0; font: 800 22px var(--display); }
-.news-card-head .kicker { flex-basis: 100%; margin: 0; }
-.news-hl { list-style: none; margin: 12px 0 8px; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; }
-.news-hl li { display: grid; gap: 4px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 14px; }
-.news-hl-main { display: grid; gap: 2px; color: var(--ink); text-decoration: none; }
-.news-hl-main span { color: var(--ink-2); font-size: 14px; }
-.news-hl-more { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; }
 .wip-chip { display: inline-flex; align-items: center; padding: 4px 10px; border-radius: 999px; background: repeating-linear-gradient(-45deg, #ffc400 0 10px, #1a1300 10px 20px); color: #fff6cc; font: 700 12px var(--body); text-shadow: 0 1px 2px #000; white-space: nowrap; }
+
+/* What is new: a window of its own and of another color (news.js) */
+.news-window { width: min(760px, calc(100vw - 24px)); max-height: calc(100vh - 32px); padding: 0; border: 0; border-radius: 26px; overflow: auto; color: #fff; background: radial-gradient(120% 90% at 0% 0%, #5b3df5 0%, #2c1f8f 55%, #170f4d 100%); box-shadow: 0 40px 90px -30px rgba(23, 15, 77, .8); }
+.news-window::backdrop { background: rgba(10, 8, 30, .55); backdrop-filter: blur(3px); }
+.nw-head { position: relative; padding: 26px 28px 8px; }
+.nw-kicker { margin: 0; color: #ffd84d; font: 800 13px var(--display); letter-spacing: .08em; text-transform: uppercase; }
+.nw-head h2 { margin: 6px 40px 6px 0; font: 800 clamp(24px, 3.4vw, 32px)/1.15 var(--display); }
+.nw-lede { margin: 0; color: rgba(255, 255, 255, .8); }
+.nw-x { position: absolute; top: 18px; right: 18px; width: 40px; height: 40px; border: 0; border-radius: 50%; background: rgba(255, 255, 255, .14); color: #fff; font-size: 22px; cursor: pointer; }
+.nw-list { list-style: none; margin: 0; padding: 14px 20px; display: grid; gap: 10px; }
+.nw-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 14px 16px; border-radius: 18px; background: rgba(255, 255, 255, .09); border: 1px solid rgba(255, 255, 255, .14); }
+.nw-list li > div:first-child { display: grid; gap: 2px; flex: 1 1 260px; }
+.nw-list b { font: 800 17px var(--display); }
+.nw-list span { color: rgba(255, 255, 255, .78); font-size: 14.5px; }
+.nw-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.nw-go { padding: 11px 18px; border: 0; border-radius: 14px; background: #ffd84d; color: #241a00; font: 800 15px var(--display); cursor: pointer; box-shadow: inset 0 -4px 0 rgba(0, 0, 0, .18); }
+.nw-go:hover { background: #ffe57f; }
+.nw-doc { color: #fff; font-weight: 700; font-size: 14px; }
+.nw-foot { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 14px 20px 18px; background: linear-gradient(180deg, rgba(23, 15, 77, 0), #170f4d 40%); }
+.nw-foot span { flex: 1; }
+.nw-all { color: #fff; font-size: 14px; }
+.nw-later, .nw-dismiss { padding: 12px 22px; border-radius: 14px; font: 800 15px var(--display); cursor: pointer; }
+.nw-later { border: 1px solid rgba(255, 255, 255, .4); background: transparent; color: #fff; }
+.nw-dismiss { border: 0; background: #fff; color: #170f4d; }
+
+/* A class's name is never cut in the middle of a word on the week: up to two lines (his report, 2026-11-29). */
+.sched-class b { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.15; overflow-wrap: anywhere; }
+.sched-sheet.compact .sched-class b { display: -webkit-box; white-space: normal; }

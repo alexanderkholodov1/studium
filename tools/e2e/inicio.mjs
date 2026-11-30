@@ -38,11 +38,13 @@ try {
   await B.wait(`document.querySelector('#dash [data-tile="schedule"] .sched-sheet')`, 20000);
   await W(1200);
   const s = await B.js(`const t = document.querySelector('#dash [data-tile="schedule"]'); const r = t.getBoundingClientRect(); const sheet = t.querySelector('.sched-sheet'); const body = t.querySelector('.tile-body');
-    return { w: Math.round(r.width), h: Math.round(r.height), top: Math.round(r.top + scrollY), days: t.querySelectorAll('.sched-head b').length, classes: t.querySelectorAll('.sched-class').length, now: !!t.querySelector('.sched-now'), over: body.scrollHeight - body.clientHeight, rowh: getComputedStyle(sheet).getPropertyValue('--rowh') }`);
+    return { w: Math.round(r.width), h: Math.round(r.height), top: Math.round(r.top + scrollY), days: t.querySelectorAll('.sched-head b').length, classes: t.querySelectorAll('.sched-class').length, now: !!t.querySelector('.sched-now'), over: body.scrollHeight - body.clientHeight, rowh: getComputedStyle(sheet).getPropertyValue('--rowh'), from: t.querySelector('.sched-hours b')?.textContent ?? '', to: [...t.querySelectorAll('.sched-hours small')].pop()?.textContent ?? '' }`);
   ok('the default Inicio shows the whole week (wide, every day, every class)', s.w > 700 && s.days >= 5 && s.classes === 6, JSON.stringify(s));
-  // «Now» is drawn only inside the hours the week shows (a test run at night or on Sunday has none to see).
+  // «Now» is drawn only inside the hours the week shows, which on Inicio are only the hours the person uses (a test run
+  // at night, on a Sunday or before the first class has none to see).
   const clock = new Date(); const minute = clock.getHours() * 60 + clock.getMinutes();
-  const inside = clock.getDay() >= 1 && clock.getDay() <= 5 && minute > 7 * 60 && minute < 17 * 60;
+  const hm = (x) => { const [h, m] = String(x).split(':').map(Number); return h * 60 + m; };
+  const inside = clock.getDay() >= 1 && clock.getDay() <= 5 && minute > hm(s.from) && minute < hm(s.to);
   ok('…with «now» on it (when now is inside the week shown)', s.now || !inside, JSON.stringify({ ...s, inside }));
   ok('…fitted to its tile (nothing cut)', s.over <= 2, JSON.stringify(s));
   const tiles = await B.js(`return [...document.querySelectorAll('#dash [data-tile]')].map((t) => t.dataset.tile)`);
@@ -118,27 +120,33 @@ try {
   await B.shot('06-mes');
   const ics = await B.js(`let got = ''; const orig = URL.createObjectURL; URL.createObjectURL = (b) => { b.text().then((t) => { window.__ics = t; }); return orig.call(URL, b); }; document.querySelector('[data-ics]').click(); await new Promise((r) => setTimeout(r, 500)); URL.createObjectURL = orig; return window.__ics ?? ''`);
   ok('«Descargar .ics» has the exam with its hour and the holidays', /BEGIN:VCALENDAR/.test(ics) && /SUMMARY:Examen final de Redes/.test(ics) && /DTSTART:20261214T090000/.test(ics) && /Sin clases: Fundación de Quito/.test(ics), ics.slice(0, 120).replace(/\r\n/g, ' | '));
-  // What is new, on Inicio (his words, 2026-11-29): a card for whoever has not seen this version's news, each part
-  // with its section, how it works and a tour; dismissed, not again for this version, also after reloading.
-  await B.js(`localStorage.removeItem('studium-news-seen'); const { prefs } = await import('/studium/assets/prefs.js'); prefs.set({ newsSeen: '' }); location.hash = '#/'; return 1;`); await W(2000);
-  const card = await B.js(`const c = document.querySelector('#home-news .news-card'); return c ? { head: c.querySelector('h2').textContent, kicker: c.querySelector('.kicker').textContent, n: c.querySelectorAll('.news-hl li').length, tours: c.querySelectorAll('[data-news-tour]').length, docs: [...c.querySelectorAll('a[href^="#/como-funciona/"]')].map((a) => a.getAttribute('href')), above: c.getBoundingClientRect().top < document.querySelector('#dash').getBoundingClientRect().top } : null`);
-  ok('Inicio shows the news of this version as a card above the tiles, each with its section, a tour and how it works', card && /Novedades de Studium 0\.6\.0/.test(card.kicker) && card.n >= 6 && card.tours >= 3 && card.docs.includes('#/como-funciona/clases') && card.above, JSON.stringify(card));
+  // What is new (his words, 2026-11-29): a window of its own and of another color, not part of Inicio; each new part
+  // with a big button to review it (its section, and Specter shows it) and «Leer cómo funciona»; «Descartar» hides it
+  // for this version on every device, «Más tarde» lets it come back on the next visit.
+  await B.js(`localStorage.removeItem('studium-news-seen'); sessionStorage.removeItem('studium-news-later'); const { prefs } = await import('/studium/assets/prefs.js'); prefs.set({ newsSeen: '' }); location.hash = '#/ajustes'; await new Promise((r) => setTimeout(r, 400)); location.hash = '#/'; return 1;`); await W(2500);
+  const win = await B.js(`const d = document.querySelector('dialog.news-window'); if (!d) return null; return { open: d.open, kicker: d.querySelector('.nw-kicker').textContent, items: d.querySelectorAll('.nw-list li').length, big: [...d.querySelectorAll('.nw-list li')].every((li) => li.querySelector('.nw-go')), docs: [...d.querySelectorAll('.nw-doc')].map((a) => a.getAttribute('href')), dismiss: d.querySelector('[data-nw-dismiss]')?.textContent, later: d.querySelector('.nw-later')?.textContent, bg: getComputedStyle(d).backgroundImage.slice(0, 30), inHome: !!d.closest('#view-home') }`);
+  ok('What is new opens in a window of its own and of another color, not inside Inicio', win?.open && /Novedades · Studium 0\.6\.0/.test(win.kicker) && /gradient/.test(win.bg) && !win.inHome, JSON.stringify(win));
+  ok('…each new part with a big «Revisarlo con Specter» button, and «Leer cómo funciona» where there is a page', win?.items >= 6 && win.big && win.docs.includes('#/como-funciona/clases'), JSON.stringify(win?.docs));
+  ok('…and at the end «Más tarde» and «Descartar»', win?.dismiss === 'Descartar' && win?.later === 'Más tarde', JSON.stringify({ d: win?.dismiss, l: win?.later }));
   await B.shot('08-novedades');
-  const docOk = await B.js(`location.hash = '#/como-funciona/historial'; await new Promise((r) => setTimeout(r, 1500)); return document.querySelector('#doc-historial')?.open ?? false`);
-  ok('…«Cómo funciona» opens the page of that part', docOk);
-  await B.js(`location.hash = '#/'; return 1;`); await W(1500);
-  await B.js(`[...document.querySelectorAll('#home-news [data-news-tour]')].find((b) => b.dataset.href === '#/ajustes').click(); return 1;`); await W(3500);
-  const tour = await B.js(`return { hash: location.hash, card: [...document.querySelectorAll('.tour-card')].map((c) => c.innerText).join(' | ') }`);
-  ok('…«Que Specter me lo muestre» opens the section and Specter shows the new part', tour.hash === '#/ajustes' && tour.card.length > 0, JSON.stringify(tour).slice(0, 200));
+  await B.js(`[...document.querySelectorAll('dialog.news-window .nw-go')].find((b) => b.dataset.href === '#/ajustes').click(); return 1;`); await W(3500);
+  const tour = await B.js(`return { hash: location.hash, win: !!document.querySelector('dialog.news-window[open]'), card: [...document.querySelectorAll('.tour-card')].map((c) => c.innerText).join(' | ') }`);
+  ok('…«Revisarlo con Specter» closes the window, opens the section and Specter shows it', tour.hash === '#/ajustes' && !tour.win && tour.card.length > 0, JSON.stringify(tour).slice(0, 200));
   const steps = await B.js(`const out = []; for (let i = 0; i < 6; i += 1) { const c = document.querySelector('.tour-card'); if (!c) break; out.push(c.innerText.slice(0, 80)); const n = [...c.querySelectorAll('button')].find((b) => /Siguiente|Next|Listo|Done/.test(b.textContent)); if (!n) break; n.click(); await new Promise((r) => setTimeout(r, 400)); } return out;`);
   ok('…including the color modes', steps.some((x) => /colores/.test(x)), JSON.stringify(steps));
-  await B.js(`document.querySelector('.tour-card [data-tour-close], .tour-card button')?.click(); location.hash = '#/'; return 1;`); await W(1800);
-  await B.js(`document.querySelector('#home-news [data-news-dismiss]').click(); return 1;`); await W(1500);
-  const gone = await B.js(`const { prefs } = await import('/studium/assets/prefs.js'); return { card: !!document.querySelector('#home-news .news-card'), pref: prefs.get().newsSeen }`);
-  await B.js(`location.reload(); return 1;`).catch(() => {}); await W(3500);
-  await B.wait(`document.querySelector('#nav')?.dataset.mode === 'member'`, 20000).catch(() => {}); await W(1500);
-  const after = await B.js(`return !!document.querySelector('#home-news .news-card')`);
-  ok('«Ya lo vi»: gone, kept in the account, and not back after reloading', !gone.card && gone.pref === '0.6.0' && !after, JSON.stringify({ ...gone, after }));
+  await B.js(`[...document.querySelectorAll('.tour-card button')].find((b) => /Salir|Exit/.test(b.textContent))?.click(); return 1;`); await W(500);
+  // Not dismissed: it comes back on the next visit (a new tab), not in this one.
+  await B.js(`location.hash = '#/'; return 1;`); await W(1800);
+  const sameTab = await B.js(`return !!document.querySelector('dialog.news-window[open]')`);
+  await B.js(`sessionStorage.removeItem('studium-news-later'); location.hash = '#/ajustes'; await new Promise((r) => setTimeout(r, 300)); location.hash = '#/'; return 1;`); await W(2500);
+  const nextVisit = await B.js(`return !!document.querySelector('dialog.news-window[open]')`);
+  ok('…reviewed but not dismissed: not again in this tab, back on the next visit', !sameTab && nextVisit, JSON.stringify({ sameTab, nextVisit }));
+  await B.js(`document.querySelector('dialog.news-window [data-nw-dismiss]').click(); return 1;`); await W(1500);
+  const gone = await B.js(`const { prefs } = await import('/studium/assets/prefs.js'); return { win: !!document.querySelector('dialog.news-window[open]'), pref: prefs.get().newsSeen }`);
+  await B.js(`sessionStorage.removeItem('studium-news-later'); location.reload(); return 1;`).catch(() => {}); await W(3500);
+  await B.wait(`document.querySelector('#nav')?.dataset.mode === 'member'`, 20000).catch(() => {}); await W(2000);
+  const after = await B.js(`return !!document.querySelector('dialog.news-window[open]')`);
+  ok('«Descartar»: gone, kept in the account, and not back for this version after reloading', !gone.win && gone.pref === '0.6.0' && !after, JSON.stringify({ ...gone, after }));
   // Inicio: the next exam prepares it
   await B.js(`location.hash = '#/';`); await W(1500);
   const cd = await B.js(`return document.querySelector('#dash [data-tile="countdown"]')?.innerText ?? ''`);

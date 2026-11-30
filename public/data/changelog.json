@@ -48,7 +48,6 @@
           "title": "Guías de estudio como un libro",
           "text": "Con historial de versiones, y tu IA las cambia con tus palabras.",
           "href": "#/estudiar",
-          "tour": "view-trabajos",
           "doc": "historial"
         },
         {
@@ -73,7 +72,6 @@
           "title": "Clases",
           "text": "Cómo es cada clase y cada profe, contado por estudiantes.",
           "href": "#/clases",
-          "tour": "view-profes",
           "doc": "clases"
         },
         {
@@ -84,14 +82,12 @@
         {
           "title": "Tu semestre",
           "text": "Mi horario, Ármalo por mí, Mi malla con tu CAPP.",
-          "href": "#/horario",
-          "tour": "view-horario"
+          "href": "#/horario"
         },
         {
           "title": "Accesibilidad",
           "text": "Modos de color en Ajustes.",
           "href": "#/ajustes",
-          "tour": "view-settings",
           "doc": "accesibilidad"
         }
       ]

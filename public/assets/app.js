@@ -32,7 +32,7 @@ import { setLang, t } from './i18n.js';
 import { mountHints } from './hints.js';
 import { mountEggs } from './eggs.js';
 import { mountTour, offerTour, startTour } from './tour.js';
-import { renderNews, newsCard, newsWith } from './news.js';
+import { renderNews, newsWindow, newsWith } from './news.js';
 import { renderDocs } from './docs.js';
 import { VERSION } from './config.js';
 import { watchUpdates } from './update.js';
@@ -576,7 +576,7 @@ async function route() {
       // The logo: the public page, also for members, who reach their own space from «Inicio».
       bienvenida: ['landing', 'Qué es', null],
       admin: ['admin', 'Admin', () => renderAdmin(arg[0])],
-      '': ['home', 'Inicio', () => { renderHome(); newsWith(prefs); newsCard($('#home-news')); offerTour(); }],
+      '': ['home', 'Inicio', () => { renderHome(); newsWith(prefs); newsWindow(); offerTour(); }],
     };
     // «Estudia»: drop anything, sorted in sight; the desk of each course; a guide or the graph from what was dropped.
     // «Lo que subiste» (what was published, to change who sees it or delete it) is reached from «Estudiar».

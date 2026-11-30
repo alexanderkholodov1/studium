@@ -296,18 +296,19 @@ function rowOf(t) {
 }
 // «Ahora»: the column of today (Monday is 0), and the minute of the day.
 const today = () => { const d = new Date(); return { d: (d.getDay() + 6) % 7, m: d.getHours() * 60 + d.getMinutes() }; };
-const nowLine = (rows) => { const t = today(); const r = rowOf(t.m); return r <= 0 || r >= rows ? '' : `<div class="sched-now" style="--top:${r}" aria-hidden="true"><span>${hhmm(t.m)}</span></div>`; };
+const nowLine = (rows, first = 0) => { const t = today(); const r = rowOf(t.m) - first; return r <= 0 || r >= rows ? '' : `<div class="sched-now" style="--top:${r}" aria-hidden="true"><span>${hhmm(t.m)}</span></div>`; };
 // Every minute the line moves and the class in progress changes, without drawing the week again.
 setInterval(() => {
   const t = today();
   if (homeEl?.isConnected && homeEl.querySelector('.hs-today, .hs-free')) paintHome();
   for (const sheet of document.querySelectorAll('.sched-sheet')) {
     const rows = Number(getComputedStyle(sheet).getPropertyValue('--rows')) || BLOCKS.length;
+    const first = Number(getComputedStyle(sheet).getPropertyValue('--first')) || 0;
     for (const day of sheet.querySelectorAll('.sched-day')) {
       const isToday = Number(day.dataset.day) === t.d;
       day.classList.toggle('today', isToday);
       day.querySelector('.sched-now')?.remove();
-      if (isToday) day.insertAdjacentHTML('afterbegin', nowLine(rows));
+      if (isToday) day.insertAdjacentHTML('afterbegin', nowLine(rows, first));
       for (const b of day.querySelectorAll('.sched-class[data-span]')) { const [s, e] = b.dataset.span.split('-').map(Number); b.classList.toggle('now', isToday && s <= t.m && t.m < e); }
     }
   }
@@ -336,17 +337,25 @@ function week(o, compact = false) {
   const clash = conflicts(o.classes);
   const days = o.classes.some((c) => c.slots.some((s) => s.d === 5)) || todos.some((x) => x.d === 5) ? 6 : 5;
   const late = Math.max(0, ...o.classes.flatMap((c) => c.slots.map((s) => Math.ceil(rowOf(s.e)) - BLOCKS.length)), ...todos.map((x) => Math.ceil(rowOf(x.e)) - BLOCKS.length));
-  const rows = BLOCKS.length + late;
+  let rows = BLOCKS.length + late;
+  // On Inicio only the hours the person uses are shown (his report, 2026-11-29: the week looked broken, with empty rows
+  // at 7:00, 8:30 and 17:30 squeezing the classes into blocks whose names were cut).
+  let first = 0;
+  const spans = [...o.classes.flatMap((c) => c.slots.filter((s) => s.d < days).map((s) => [rowOf(s.s), rowOf(s.e)])), ...todos.map((x) => [rowOf(x.s), rowOf(x.e)])];
+  if (compact && spans.length) {
+    first = Math.max(0, Math.floor(Math.min(...spans.map((x) => x[0]))));
+    rows = Math.max(1, Math.ceil(Math.max(...spans.map((x) => x[1]))) - first);
+  }
   const inClash = (c, d, s) => clash.some((x) => x.d === d && x.s < s.e && x.e > s.s && (x.a === c || x.b === c));
-  return `<div class="sched-sheet${compact ? ' compact' : ''}" style="--days:${days};--rows:${rows}">
+  return `<div class="sched-sheet${compact ? ' compact' : ''}" style="--days:${days};--rows:${rows};--first:${first}">
     <div class="sched-head"><span></span>${DAYS.slice(0, days).map((d, i) => `<b class="${i === t.d ? 'today' : ''}"><span class="long">${d}</span><span class="short">${SHORT[i]}</span></b>`).join('')}</div>
     <div class="sched-grid">
-      <div class="sched-hours">${Array.from({ length: rows }, (_, i) => { const b = BLOCKS[i]; return `<span style="--r:${i}">${b ? `<b>${hhmm(b.s)}</b><small>${hhmm(b.e)}</small>` : ''}</span>`; }).join('')}</div>
-      ${DAYS.slice(0, days).map((_, d) => `<div class="sched-day${d === t.d ? ' today' : ''}${off[d] && live ? ' off' : ''}" data-day="${d}">${d === t.d ? nowLine(rows) : ''}
+      <div class="sched-hours">${Array.from({ length: rows }, (_, k) => { const b = BLOCKS[k + first]; return `<span style="--r:${k}">${b ? `<b>${hhmm(b.s)}</b><small>${hhmm(b.e)}</small>` : ''}</span>`; }).join('')}</div>
+      ${DAYS.slice(0, days).map((_, d) => `<div class="sched-day${d === t.d ? ' today' : ''}${off[d] && live ? ' off' : ''}" data-day="${d}">${d === t.d ? nowLine(rows, first) : ''}
         ${off[d] && live ? `<span class="sched-off" title="${esc(offName(off[d]))}">${esc(offName(off[d]))}</span>` : ''}
-        ${todos.filter((x) => x.d === d).map((x) => `<a class="sched-todo${x.done ? ' done' : ''}" href="#/" title="Pendiente: ${esc(x.text)} · ${hhmm(x.s)}–${hhmm(x.e)}" style="--top:${rowOf(x.s)};--bottom:${rowOf(x.e)}"><b>${esc(x.text)}</b><small>${hhmm(x.s)}</small></a>`).join('')}
+        ${todos.filter((x) => x.d === d).map((x) => `<a class="sched-todo${x.done ? ' done' : ''}" href="#/" title="Pendiente: ${esc(x.text)} · ${hhmm(x.s)}–${hhmm(x.e)}" style="--top:${rowOf(x.s) - first};--bottom:${rowOf(x.e) - first}"><b>${esc(x.text)}</b><small>${hhmm(x.s)}</small></a>`).join('')}
         ${(off[d] && live ? [] : lanes(o.classes, d)).map(({ c, s, lane, of }) => `<button class="sched-class c-${c.color}${inClash(c, d, s) ? ' clashing' : ''}${of > 1 ? ' narrow' : ''}${d === t.d && s.s <= t.m && t.m < s.e ? ' now' : ''}" data-span="${s.s}-${s.e}" draggable="${mode === 'prep'}" data-drag="${c.id}" data-edit="${c.id}"
-          style="--top:${rowOf(s.s)};--bottom:${rowOf(s.e)};--lane:${lane};--of:${of}" title="${esc(which(c))}${c.nrc ? ` · NRC ${esc(c.nrc)}` : ''} · ${hhmm(s.s)}–${hhmm(s.e)}">
+          style="--top:${rowOf(s.s) - first};--bottom:${rowOf(s.e) - first};--lane:${lane};--of:${of}" title="${esc(which(c))}${c.nrc ? ` · NRC ${esc(c.nrc)}` : ''} · ${hhmm(s.s)}–${hhmm(s.e)}">
           <b>${esc(label(c))}</b><i class="code">${esc(shortLabel(c))}</i><small>${c.room ? esc(c.room) : `${hhmm(s.s)}–${hhmm(s.e)}`}</small></button>`).join('')}
       </div>`).join('')}
     </div></div>`;

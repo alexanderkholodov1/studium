@@ -32,9 +32,9 @@ export const SIZES = {
 // His words, 2026-11-29: «EL HORARIO NO DEBE IR ARRIBA POR PREDETERMINADO» (it replaces the order of 2026-11-23): first
 // the next exam, the pendientes and what you opened last; the week of classes right below.
 export const DEFAULT = [
-  ['countdown', 0, 0, 4, 5], ['todos', 4, 0, 4, 5], ['recent', 8, 0, 4, 3], ['timer', 8, 3, 4, 2],
-  ['schedule', 0, 5, 8, 9], ['explore', 8, 5, 4, 4], ['links', 8, 9, 4, 3],
-  ['news', 0, 14, 8, 4], ['shelf', 0, 18, 8, 5], ['decor', 8, 12, 4, 5],
+  ['countdown', 0, 0, 4, 5], ['todos', 4, 0, 4, 5], ['recent', 8, 0, 4, 3], ['timer', 8, 3, 4, 3],
+  ['schedule', 0, 5, 8, 9], ['explore', 8, 6, 4, 4], ['links', 8, 10, 4, 3],
+  ['news', 0, 14, 8, 4], ['decor', 8, 13, 4, 5], ['shelf', 0, 18, 8, 5],
 ].map(([id, x, y, w, h]) => ({ id, x, y, w, h }));
 
 const clampItem = (it) => {

@@ -56,6 +56,10 @@ const SECTIONS = {
     { sel: '#docs', text: 'Los documentos de tu comunidad.' },
   ],
   'view-comunidad': [{ sel: '#cm-body', text: 'Lo que piden y ofrecen los demás. Todo entre miembros, con buena onda.' }],
+  'view-trabajos': [
+    { sel: '#view-trabajos [data-tj="new"]', text: 'Un trabajo en grupo: traes el enunciado y la rúbrica, y tu IA escribe una guía de solución con el reparto por persona y cada paso explicado.' },
+    { sel: '#view-trabajos .tj-cards, #view-trabajos .es-list', text: 'Tus trabajos: invitas a tu grupo (tus amigos de Studium o con un enlace), marcan lo que hicieron y ven juntos cuándo reunirse.' },
+  ],
   'view-estudio': [
     { sel: '#eg-body [data-tj="study-new"]', text: 'Empiezas una guía, respondes unas pocas preguntas y tu IA la escribe. O, en la primera pantalla, traes tu propia guía hecha en HTML: Studium la abre completa, sin gastar IA.' },
     { sel: '#eg-body .es-list', text: 'Tus guías. El ⋯ de cada una elige quién la ve (solo tú, con el enlace o todo Studium) y copia su enlace.' },

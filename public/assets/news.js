@@ -30,30 +30,44 @@ export async function renderNews(el) {
   }
 }
 
-// What is new in this version, on Inicio (his words, 2026-11-29): a card, not a window, for whoever has not seen this
-// version's news yet; each new part with where it is, how it works («Cómo funciona») and a short tour by Specter.
-// Dismissed, it does not come back for this version (in the account, so on every device), only with the next one.
-// A beta build counts as its version (0.6.0-beta.4-… is 0.6.0).
+// What is new in this version, in a window of its own and of another color (his words, 2026-11-29: as part of Inicio
+// «no se entiende nada de qué es a primera vista»), for whoever has not dismissed this version's news. Each new part
+// with a big button to review it (its section, and Specter shows it) and one to read how it works. «Descartar» hides it
+// for this version on every device (profile newsSeen); it comes back with the next version. Closed without dismissing
+// («Más tarde», ×, Esc), it shows again on the next visit (not again in this tab). A beta build counts as its version.
 export const baseVersion = (v = VERSION) => String(v).replace(/-.*$/, '');
-const seenNow = () => { try { return [localStorage.getItem(SEEN) ?? '', prefsNow?.().newsSeen ?? ''].includes(baseVersion()); } catch { return false; } };
+const LATER = 'studium-news-later';
 let prefsNow = null;
 let setPref = null;
+const seenNow = () => { try { return [localStorage.getItem(SEEN) ?? '', prefsNow?.().newsSeen ?? ''].includes(baseVersion()); } catch { return false; } };
+const laterNow = () => { try { return sessionStorage.getItem(LATER) === baseVersion(); } catch { return false; } };
 export function newsWith(prefs) { prefsNow = () => prefs.get(); setPref = (v) => prefs.set({ newsSeen: v }); }
-export async function newsCard(el) {
-  if (!el) return;
-  el.innerHTML = '';
-  if (seenNow()) return;
+export async function newsWindow({ force = false } = {}) {
+  if (!force && (seenNow() || laterNow() || document.querySelector('dialog.news-window'))) return;
   try {
     const { versions } = await load();
     const v = versions.find((x) => x.version === baseVersion());
-    if (!v?.highlights?.length || seenNow()) return;
-    el.innerHTML = `<section class="news-card glass" aria-label="Novedades de la versión ${esc(v.version)}">
-        <div class="news-card-head"><p class="kicker">Novedades de Studium ${esc(v.version)}</p><h2>${esc(v.title || 'Lo nuevo')}</h2>
-          <button type="button" class="link" data-news-dismiss>Ya lo vi</button></div>
-        <ul class="news-hl">${v.highlights.map((h) => `<li><a class="news-hl-main" href="${esc(h.href)}"><b>${esc(h.title)}</b><span>${esc(h.text)}</span></a>
-          <span class="news-hl-more">${h.tour ? `<button type="button" class="link" data-news-tour="${esc(h.tour)}" data-href="${esc(h.href)}">Que Specter me lo muestre</button>` : ''}${h.doc ? `<a class="link" href="#/como-funciona/${esc(h.doc)}">Cómo funciona</a>` : ''}</span></li>`).join('')}</ul>
-        <p class="fine"><a class="link" href="#/novedades">Todo lo nuevo de la ${esc(v.version)}</a> · <a class="link" href="#/como-funciona">Cómo funciona Studium</a></p>
-      </section>`;
-    el.querySelector('[data-news-dismiss]').onclick = () => { try { localStorage.setItem(SEEN, baseVersion()); } catch { /* the account keeps it */ } setPref?.(baseVersion()); el.innerHTML = ''; };
+    if (!v?.highlights?.length || (!force && seenNow())) return;
+    const d = document.createElement('dialog');
+    d.className = 'news-window';
+    d.setAttribute('aria-labelledby', 'news-window-title');
+    d.innerHTML = `<div class="nw-head"><p class="nw-kicker">Novedades · Studium ${esc(v.version)}</p><h2 id="news-window-title">${esc(v.title || 'Lo nuevo')}</h2>
+        <p class="nw-lede">Esto es lo nuevo desde tu última visita. Revisa cada parte: Studium te lleva a ella y Specter te la muestra.</p>
+        <button type="button" class="nw-x" data-nw-later aria-label="Cerrar; me lo recuerdas después">×</button></div>
+      <ul class="nw-list">${v.highlights.map((h) => `<li><div><b>${esc(h.title)}</b><span>${esc(h.text)}</span></div>
+        <div class="nw-acts"><button type="button" class="nw-go" data-news-tour="1" data-href="${esc(h.href)}">Revisarlo con Specter →</button>${h.doc ? `<a class="nw-doc" href="#/como-funciona/${esc(h.doc)}">Leer cómo funciona</a>` : ''}</div></li>`).join('')}</ul>
+      <div class="nw-foot"><a class="nw-all" href="#/novedades">Todo lo nuevo de la ${esc(v.version)}</a><span></span>
+        <button type="button" class="nw-later" data-nw-later>Más tarde</button><button type="button" class="nw-dismiss" data-nw-dismiss>Descartar</button></div>`;
+    document.body.append(d);
+    const later = () => { try { sessionStorage.setItem(LATER, baseVersion()); } catch { /* this time */ } };
+    d.addEventListener('click', (e) => {
+      if (e.target.closest('[data-nw-dismiss]')) { try { localStorage.setItem(SEEN, baseVersion()); } catch { /* the account keeps it */ } setPref?.(baseVersion()); d.close(); return; }
+      if (e.target.closest('[data-nw-later]') || e.target === d) { later(); d.close(); return; }
+      // Going to review a part: the window closes for now and comes back on the next visit until it is dismissed.
+      if (e.target.closest('[data-news-tour], a')) { later(); d.close(); }
+    });
+    d.addEventListener('cancel', later);
+    d.addEventListener('close', () => d.remove());
+    d.showModal();
   } catch { /* the page works without it */ }
 }
