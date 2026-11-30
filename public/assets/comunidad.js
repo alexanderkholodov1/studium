@@ -12,9 +12,9 @@ const $ = (s, r = document) => r.querySelector(s);
 export const IDEAS = [
   { id: 'amigos', title: 'Amigos y avatares', text: 'Agrega a tus compañeros, mira qué estudian y date una cara propia.' },
   { id: 'grupos', title: 'Grupos de estudio', text: 'Un grupo por materia o por examen, con sus guías, su material y su chat.' },
-  { id: 'horario', title: 'Horario compartido', text: 'Compara tu horario con tus amigos y encuentren las horas libres en común.' },
+  { id: 'horario', title: 'Horario compartido', text: 'Compara tu horario con tus amigos y encuentren las horas libres en común.', ya: { href: '#/trabajos', say: 'Ya empezó: «¿Cuándo nos reunimos?», en cada trabajo en grupo' } },
   { id: 'musica', title: 'Música para estudiar juntos', text: 'Una sala con la misma música para todos, mientras cada uno estudia.' },
-  { id: 'postits', title: 'Post-its de los profes', text: 'Notas cortas sobre cada profe y cada materia, dejadas por quienes ya pasaron.' },
+  { id: 'postits', title: 'Post-its de los profes', text: 'Notas cortas sobre cada profe y cada materia, dejadas por quienes ya pasaron.', ya: { href: '#/clases', say: 'Ya está, en Clases' } },
   { id: 'juego', title: 'Un juego para repasar', text: 'Repasa los conceptos de tu grafo jugando, solo o contra tus amigos.' },
   { id: 'logros', title: 'Logros y graduación', text: 'Cada materia aprobada se celebra, hasta el día de tu graduación.' },
   { id: 'campus', title: 'Tu campus y la universidad', text: 'Aulas, el Learning Center, la biblioteca, los Leos: lo que nadie te explica el primer día.' },
@@ -34,6 +34,7 @@ async function load() {
 const waiting = (n) => (n === 0 ? 'Sé el primero en pedirlo' : n === 1 ? '1 persona lo espera' : `${n.toLocaleString('es')} personas lo esperan`);
 const card = (i) => `<article class="cm-idea ${mine.has(i.id) ? 'wanted' : ''}" data-idea="${esc(i.id)}">
     <h3>${esc(i.title)}</h3><p>${esc(i.text)}</p>
+    ${i.ya ? `<p class="cm-ya"><a href="${esc(i.ya.href)}">✓ ${esc(i.ya.say)}</a></p>` : ''}
     <div class="cm-foot"><button type="button" class="cm-want" aria-pressed="${mine.has(i.id)}">${mine.has(i.id) ? '✓ Lo quiero' : 'Yo quiero'}</button><span class="cm-count">${esc(waiting(counts[i.id] ?? 0))}</span></div>
   </article>`;
 

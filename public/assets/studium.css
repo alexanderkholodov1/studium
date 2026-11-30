@@ -4285,3 +4285,5 @@ canvas.prop { display: block; }
 
 .sched-next { margin: 12px 0 0; padding: 12px 14px; border: 1px dashed var(--line); border-radius: 14px; }
 .sched-next p { margin: 0 0 6px; }
+.cm-ya { margin: 6px 0 0; font-weight: 700; }
+.cm-ya a { color: var(--ok); }

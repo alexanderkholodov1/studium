@@ -526,6 +526,8 @@ try {
   expect('an opinion signed with another person name is refused', await commit(s.token, [put(`tips/${prof}__${s.uid}`, tip({ firma: 'Otra Persona' }))]), 403);
   expect('a class opinion signed with its own public name is accepted', await commit(s.token, [put(`clases/${ck}__x__${s.uid}`, clase({ firma: 'Nombre de Prueba' }))]), 200);
   expect('a mark nobody defined is refused', await commit(s.token, [put(`tips/${prof}__${s.uid}`, tip({ notas: { belleza: 5 } }))]), 403);
+  expect('student saves how it sees colors', await commit(s.token, [put(`profiles/${s.uid}`, profile({ vision: 'deutan' }))]), 200);
+  expect('an unknown way of seeing colors is refused', await commit(s.token, [put(`profiles/${s.uid}`, profile({ vision: 'rayos-x' }))]), 403);
   expect('a profile with an unknown avatar color is refused', await commit(s.token, [put(`profiles/${s.uid}`, profile({ avatar: 'purple' }))]), 403);
   const home = { deadlines: [{ id: 'd1', text: 'Entrega del proyecto', date: '2026-12-01', course: 'Redes' }], tiles: ['deadlines', 'notes:l', 'goals'],
     notes: 'El aula del examen es la 204.', links: [{ id: 'l1', label: 'Aula virtual', url: 'https://example.org' }], focus: { study: 50, rest: 10 }, bubbles: true };

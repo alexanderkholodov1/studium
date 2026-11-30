@@ -160,7 +160,7 @@ service cloud.firestore {
     // The person's own space.
     function profile(d) {
       return d.keys().hasOnly(['nickname', 'name', 'career', 'semester', 'mode', 'ambience', 'sound', 'theme', 'lang', 'avatar',
-          'goals', 'progress', 'deadlines', 'todos', 'plan', 'tiles', 'notes', 'links', 'focus', 'bubbles', 'courses', 'interests', 'known', 'malla', 'passed', 'planner', 'updated'])
+          'goals', 'progress', 'deadlines', 'todos', 'plan', 'tiles', 'notes', 'links', 'focus', 'bubbles', 'courses', 'interests', 'known', 'malla', 'passed', 'planner', 'vision', 'updated'])
         && optional(d, 'nickname', 40) && optional(d, 'name', 60) && optional(d, 'career', 80)
         && (!('lang' in d) || d.lang in ['es', 'en'])
         && (!('avatar' in d) || d.avatar in ['blue', 'red', 'teal', 'butter', 'sky', 'peach'])
@@ -170,6 +170,8 @@ service cloud.firestore {
         && (!('sound' in d) || d.sound is bool)
         && (!('bubbles' in d) || d.bubbles is bool)
         && (!('theme' in d) || d.theme in ['auto', 'light', 'dark'])
+        // How the person sees colors (prefs.js VISIONS).
+        && (!('vision' in d) || d.vision in ['', 'deutan', 'protan', 'tritan', 'gris'])
         && (!('goals' in d) || (d.goals is list && d.goals.size() <= 60))
         && (!('progress' in d) || (d.progress is map && d.progress.size() <= 300))
         // The home page: the person's own dates, which tiles it shows, a notepad, quick links and the focus timer.

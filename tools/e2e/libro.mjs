@@ -478,6 +478,9 @@ try {
   const vis = await B.js(`return { v: document.documentElement.dataset.vision ?? '', f: getComputedStyle(document.documentElement).filter, svg: !!document.getElementById('st-vision-deutan') }`);
   ok('Ajustes: a mode for seeing colors differently corrects the whole page', vis.v === 'deutan' && /url/.test(vis.f) && vis.svg, JSON.stringify(vis));
   await B.shot('14-ajustes-colores');
+  await W(1500);
+  const savedVision = await B.js(`const F = await import('https://www.gstatic.com/firebasejs/12.8.0/firebase-firestore-lite.js'); const { db, auth } = await import('/studium/assets/data.js'); return (await F.getDoc(F.doc(db, 'profiles', auth.currentUser.uid))).data()?.vision ?? null`);
+  ok('…and it is saved in the account (the database accepts it: every preference of the profile is saved)', savedVision === 'deutan', String(savedVision));
   await B.js(`document.querySelector('#set-vision input[value=""]').click(); return 1;`); await W(300);
   const vozSet = await B.js(`const s = document.getElementById('set-voz'); return { xp: !!s.querySelector('.xp-badge'), tape: !!s.querySelector('.wip-tape'), off: [...s.querySelectorAll('.set-off input')].every((i) => i.disabled), store: !!document.querySelector('#set-audio-store .wip-tape') }`);
   ok('…the voice: this device\'s, experimental; Gemini, a local voice and podcasts taped and disabled; where podcasts are kept, taped', vozSet.xp && vozSet.tape && vozSet.off && vozSet.store && !(await B.js(`return document.documentElement.dataset.vision ?? ''`)), JSON.stringify(vozSet));
