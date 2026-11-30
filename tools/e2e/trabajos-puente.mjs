@@ -25,7 +25,8 @@ const esquema = {
   ],
 };
 const H0 = { id: 'H0', pasos: [{ id: 'H0.1', objetivo: 'Ubicar la tabla de procesos', clave: 'CLAVE-H0', teoria: 'TEORIA-H0 ' + 'x'.repeat(9000), tu_turno: ['Abrir proc.c'], comprueba: [{ pregunta: '¿Dónde está?', respuesta: 'En proc.c' }], defensa: [] }] };
-const H1 = { id: 'H1', pasos: [{ id: 'H1.1', objetivo: 'Sumar el pase', teoria: 'TEORIA-H1', tu_turno: ['Editar sched'] }, { id: 'H1.2', objetivo: 'La zancada', teoria: 'TEORIA-H1B', tu_turno: ['Calcular'] }] };
+// Code blocks inside its strings (his chapters of 2026-11-30 broke on «```c»): the chapter must still be read.
+const H1 = { id: 'H1', pasos: [{ id: 'H1.1', objetivo: 'Sumar el pase', teoria: 'TEORIA-H1\n\n```c\nint pass = 0;\n```\n\nY en la terminal:\n```\ncd /work\n```', tu_turno: ['Editar sched'] }, { id: 'H1.2', objetivo: 'La zancada', teoria: 'TEORIA-H1B', tu_turno: ['Calcular'] }] };
 // The shape an AI made up when it got no chapter format: its content must survive.
 const H2 = { id: 'H2', pasos: [{ id: 'H2.1', titulo: 'Los boletos', parte: 'B', texto: 'TEXTO-INVENTADO-H2', comprobar: 'COMPROBAR-H2' }] };
 
@@ -77,6 +78,7 @@ try {
   ok('every chapter the AI wrote is in the guide', ['cap-H0', 'cap-H1', 'cap-H2'].every((c) => page.caps.includes(c)), page.caps.join(','));
   ok('…with nothing said missing', !/Faltan|Falta un capítulo/.test(page.text), page.text.match(/Falta[^\n]*/)?.[0] ?? '');
   ok('…its content whole, nothing cut (a theory of 9 000 characters)', page.text.includes('TEORIA-H0') && (page.text.match(/x{100,}/)?.[0].length ?? 0) >= 9000, `${page.text.match(/x{100,}/)?.[0].length ?? 0}`);
+  ok('…a chapter with code blocks inside its text is read whole', page.text.includes('int pass = 0') && page.text.includes('cd /work'));
   ok('…and a chapter written in another shape keeps its text and what to check', page.text.includes('TEXTO-INVENTADO-H2') && page.text.includes('COMPROBAR-H2'));
   // Taking it out, with the citation of AI use at the end (asked when it was created).
   const exported = await B.js(`let got = null; const orig = URL.createObjectURL; URL.createObjectURL = (b) => { got = b; return orig.call(URL, b); }; const click = HTMLAnchorElement.prototype.click; HTMLAnchorElement.prototype.click = function () {};

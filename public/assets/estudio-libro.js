@@ -1,3 +1,4 @@
+import { parseJSON } from './json-ia.js';
 // The study engine's format and instructions (his words, 2026-11-28: a study guide is not a trabajo's guide; a new
 // engine for it). A study guide reads like a good book: by topic and concept, with one thread from the first page to
 // the last; the student's material (classes, homework, labs, past exams) is only its source and its examples, never its
@@ -184,14 +185,7 @@ const A = (v) => (Array.isArray(v) ? v : []);
 const shown = (b, motivo) => ({ tipo: 'aviso', motivo, original: (() => { try { return JSON.stringify(b, null, 2); } catch { return String(b); } })() });
 const ID = (v, rx) => (typeof v === 'string' && rx.test(v.trim()) ? v.trim() : '');
 
-export function parseJSON(text) {
-  const t = String(text ?? '');
-  const fenced = t.match(/```(?:json)?\s*([\s\S]*?)```/);
-  const body = (fenced ? fenced[1] : t).trim();
-  const start = body.search(/[[{]/);
-  if (start < 0) throw new Error('Tu IA no devolvió JSON.');
-  return JSON.parse(body.slice(start, Math.max(body.lastIndexOf('}'), body.lastIndexOf(']')) + 1));
-}
+export { parseJSON } from './json-ia.js';
 
 function cleanQuestion(q) {
   const forma = ['opciones', 'completar', 'desarrollo'].includes(q?.forma) ? q.forma : (A(q?.opciones).length ? 'opciones' : 'desarrollo');

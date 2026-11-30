@@ -1,3 +1,4 @@
+import { parseJSON } from './json-ia.js';
 // «Trabajos»: the instructions a person's own AI receives to turn an assignment (its statement and rubric) into a
 // solution guide that a group can follow line by line, and the checks Studium runs on what comes back. The guide is
 // data, never markup: Studium draws it, so nothing an AI writes runs on the page.
@@ -216,12 +217,7 @@ const str = (v) => (typeof v === 'string' ? v : '');
 const list = (v) => (Array.isArray(v) ? v : []);
 const ID = /^[A-Z]{1,2}\d{1,3}(\.\d{1,3})?$/;
 
-export function parseJSON(text) {
-  const raw = String(text ?? '');
-  const fenced = raw.match(/```(?:json)?\s*([\s\S]*?)```/);
-  const body = fenced ? fenced[1] : raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1);
-  return JSON.parse(body);
-}
+export { parseJSON } from './json-ia.js';
 
 // Only the fields Studium knows, with their lengths capped: anything else the AI adds is dropped.
 export function cleanOutline(o, parts) {
