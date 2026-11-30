@@ -418,8 +418,8 @@
     <div><p class="kicker red" id="profes-where"></p><h1>Profes</h1></div>
     <label class="search glass"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="m16 16 4.5 4.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg><input id="p-q" type="search" placeholder="Busca un profe o una materia" aria-label="Buscar profes"></label>
   </div>
-  <p class="lede-small">Lo que te hubiera gustado saber antes de inscribirte: cómo enseña, cómo evalúa, qué suma y qué hay que tener en cuenta. Aquí no hay notas ni comentarios, solo datos útiles y siempre en positivo.</p>
-  <div class="actions" style="margin:20px 0 26px"><button class="button primary red" id="tip-new">Contar lo que sé de un profe</button></div>
+  <p class="lede-small">Lo que te hubiera gustado saber antes de inscribirte: si lo recomiendan, cómo enseña, cómo evalúa y qué hay que tener en cuenta, lo bueno y lo que no tanto. Lo cuentan otros estudiantes, sin firmar; habla de sus clases, nunca de su vida personal.</p>
+  <div class="actions" style="margin:20px 0 26px"><button class="button primary red" id="tip-new">Contar cómo es un profe</button></div>
   <div class="profs" id="profs"></div>
 </main>
 <!-- The link of a password-reset e-mail opens Studium itself, which asks for the new password here -->
@@ -435,14 +435,14 @@
 
 <dialog class="sheet-dialog" id="tip-dialog">
   <form id="tip-form" method="dialog">
-    <h2 id="tip-title">Lo que sabes de un profe</h2>
+    <h2 id="tip-title">Cuenta cómo es un profe</h2>
     <div class="grid">
       <label class="field"><span>Profe</span><input name="professor" list="tip-profs" maxlength="80" required autocomplete="off"></label>
       <label class="field"><span>Materia (opcional)</span><input name="course" list="tip-courses" maxlength="80" autocomplete="off"></label>
     </div>
     <datalist id="tip-profs"></datalist><datalist id="tip-courses"></datalist>
     <div class="tagpick" id="tip-tags"></div>
-    <div class="promise"><svg><use href="#i-shield"/></svg><span>Nadie ve quién dejó cada dato: solo se muestra cuántos estudiantes marcaron lo mismo. Puedes cambiarlo o quitarlo cuando quieras.</span></div>
+    <div class="promise"><svg><use href="#i-shield"/></svg><span>Nadie ve quién lo contó: se muestra cuántos estudiantes dijeron lo mismo y los comentarios sin nombre. Habla de cómo enseña y evalúa, no de su vida personal. Puedes cambiarlo o quitarlo cuando quieras.</span></div>
     <p class="msg" id="tip-msg" role="alert"></p>
     <div class="actions"><button class="button primary red" id="tip-save" value="save">Guardar</button><button class="button ghost" value="cancel" formnovalidate>Cancelar</button><button class="link" id="tip-remove" type="button" hidden>Quitar lo mío</button></div>
   </form>
@@ -484,10 +484,6 @@
     <p class="msg" id="doc-msg" role="alert"></p>
     <div class="actions"><button class="button primary" id="doc-save" type="button">Compartir</button><button class="button ghost" value="cancel" formnovalidate>Cancelar</button></div>
   </form>
-</dialog>
-<dialog class="sheet-dialog" id="bank-dialog">
-  <form method="dialog"><h2 id="bank-title">Banco de preguntas</h2><p class="hint" id="bank-hint"></p><div id="bank-body"></div>
-    <div class="actions"><button class="button ghost" value="close">Cerrar</button></div></form>
 </dialog>
 <dialog class="sheet-dialog wide" id="edit-dialog">
   <form id="edit-form" method="dialog">

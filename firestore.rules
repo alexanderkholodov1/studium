@@ -300,15 +300,28 @@ service cloud.firestore {
 
     // A professor's name or a course: text without digits, addresses or markup.
     function name(value, max) { return text(value, max) && value.size() >= 3 && !value.matches('.*[0-9@/<>{}].*'); }
+    // What a student tells of a professor's teaching (his rule, 2026-11-19: opinions about teaching may be critical;
+    // 2026-11-29: «contar» was only fixed positive tags, «ESTÁ MAL»): whether they recommend them, five marks from 1 to
+    // 5, tags (also critical ones) and an anonymous comment without links, e-mails or phone numbers. Never signed.
+    function score(v) { return v is int && v >= 1 && v <= 5; }
     function tip(id, d) {
-      return d.keys().hasOnly(['prof', 'professor', 'course', 'tags', 'updated']) && d.keys().hasAll(['prof', 'professor', 'tags', 'updated'])
+      return d.keys().hasOnly(['prof', 'professor', 'course', 'term', 'tags', 'rec', 'notas', 'comment', 'updated']) && d.keys().hasAll(['prof', 'professor', 'updated'])
         && d.prof is string && d.prof.matches('[a-z0-9-]{2,90}') && id == d.prof + '__' + request.auth.uid
-        && name(d.professor, 80) && (!('course' in d) || name(d.course, 80))
-        && picked(d.tags, ['explica-claro', 'ejemplos', 'practico', 'teorico', 'responde', 'tutorias',
+        && name(d.professor, 80) && (!('course' in d) || name(d.course, 80)) && optional(d, 'term', 30)
+        && (!('tags' in d) || (d.tags is list && d.tags.size() <= 40 && d.tags.toSet().size() == d.tags.size() && d.tags.hasOnly(['explica-claro', 'ejemplos', 'practico', 'teorico', 'responde', 'tutorias',
           'examen-deberes', 'examen-clase', 'examenes-largos', 'procedimiento', 'formato', 'participacion', 'proyectos',
           'puntos-extra', 'recuperar', 'reclamos', 'material',
           'asistencia', 'puntual', 'sin-formulas', 'leer-antes', 'ritmo', 'exigente',
-          'ideal-teoria', 'ideal-practica', 'ideal-autonomo', 'ideal-guiado'], 27)
+          'ideal-teoria', 'ideal-practica', 'ideal-autonomo', 'ideal-guiado',
+          'explica-poco', 'examen-distinto', 'califica-duro', 'responde-poco', 'desorganizado', 'reglas-cambian', 'poco-material', 'notas-tarde'])))
+        && (!('rec' in d) || d.rec in ['si', 'depende', 'no'])
+        && (!('notas' in d) || (d.notas is map && d.notas.keys().hasOnly(['claridad', 'examenes', 'carga', 'justicia', 'trato'])
+          && (!('claridad' in d.notas) || score(d.notas.claridad)) && (!('examenes' in d.notas) || score(d.notas.examenes))
+          && (!('carga' in d.notas) || score(d.notas.carga)) && (!('justicia' in d.notas) || score(d.notas.justicia))
+          && (!('trato' in d.notas) || score(d.notas.trato))))
+        && (!('comment' in d) || (d.comment is string && d.comment.size() >= 1 && d.comment.size() <= 600
+          && !d.comment.matches('(?si).*(https?://|www[.]|[a-z0-9._%+-]+@[a-z0-9.-]+[.][a-z]{2,}|[0-9][0-9 .-]{7,}[0-9]).*')))
+        && (('tags' in d && d.tags.size() > 0) || 'rec' in d || ('notas' in d && d.notas.size() > 0) || 'comment' in d)
         && d.updated == request.time;
     }
     match /tips/{id} {

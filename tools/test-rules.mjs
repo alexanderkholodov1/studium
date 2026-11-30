@@ -483,14 +483,24 @@ try {
   expect('student cannot delete the thanks of another account', await commit(s.token, [remove(`kudos/${adminGuide}__${c.uid}`)]), 403);
   expect('classmate takes back its thanks', await commit(c.token, [remove(`kudos/${adminGuide}__${c.uid}`)]), 200);
 
-  // What students know about a professor: fixed constructive tags, no free text
+  // What students tell of a professor's teaching: recommendation, marks, tags (also critical), an anonymous comment
   const prof = `docente-${tag}`;
   const tip = (extra = {}) => ({ prof, professor: 'Docente de Prueba', course: 'Curso de prueba', tags: ['puntos-extra', 'asistencia'], ...extra });
   expect('student shares what it knows of a professor', await commit(s.token, [put(`tips/${prof}__${s.uid}`, tip())]), 200);
   expect('classmate lists the tips', await list(c.token, 'tips'), 200);
   expect('otherDomain cannot list the tips', await list(accounts.otherDomain.token, 'tips'), 403);
   expect('a tag that is not one of the fixed ones is refused', await commit(s.token, [put(`tips/${prof}__${s.uid}`, tip({ tags: ['es pésimo'] }))]), 403);
-  expect('a tip with a comment is refused', await commit(s.token, [put(`tips/${prof}__${s.uid}`, tip({ comment: 'texto' }))]), 403);
+  expect('a critical opinion, with marks and a comment, is accepted', await commit(s.token, [put(`tips/${prof}__${s.uid}`, tip({ tags: ['explica-poco', 'califica-duro'], rec: 'no', notas: { claridad: 2, examenes: 1, carga: 4, justicia: 2, trato: 3 }, comment: 'No lo recomiendo: los exámenes no se parecen a lo visto en clase.', term: '202610' }))]), 200);
+  expect('only a recommendation is enough', await commit(s.token, [put(`tips/${prof}__${s.uid}`, { prof, professor: 'Docente de Prueba', rec: 'depende' })]), 200);
+  expect('an opinion that says nothing is refused', await commit(s.token, [put(`tips/${prof}__${s.uid}`, { prof, professor: 'Docente de Prueba', tags: [] })]), 403);
+  expect('a mark outside 1 to 5 is refused', await commit(s.token, [put(`tips/${prof}__${s.uid}`, tip({ notas: { claridad: 9 } }))]), 403);
+  expect('an unknown recommendation is refused', await commit(s.token, [put(`tips/${prof}__${s.uid}`, tip({ rec: 'jamás' }))]), 403);
+  expect('a comment with a link is refused', await commit(s.token, [put(`tips/${prof}__${s.uid}`, tip({ comment: 'mira www.ejemplo.com' }))]), 403);
+  expect('a comment with an e-mail is refused', await commit(s.token, [put(`tips/${prof}__${s.uid}`, tip({ comment: 'escríbele a profe@usfq.edu.ec' }))]), 403);
+  expect('a comment with a phone number is refused', await commit(s.token, [put(`tips/${prof}__${s.uid}`, tip({ comment: 'llama al 099 123 4567' }))]), 403);
+  expect('a comment over 600 characters is refused', await commit(s.token, [put(`tips/${prof}__${s.uid}`, tip({ comment: 'x'.repeat(601) }))]), 403);
+  expect('admin removes an opinion that crosses the line', await commit(accounts.admin.token, [remove(`tips/${prof}__${s.uid}`)]), 200);
+  expect('student shares it again', await commit(s.token, [put(`tips/${prof}__${s.uid}`, tip())]), 200);
   expect('a professor name with a link is refused', await commit(s.token, [put(`tips/${prof}__${s.uid}`, tip({ professor: 'https://example.com' }))]), 403);
   expect('a tip in the name of another account is refused', await commit(c.token, [put(`tips/${prof}__${s.uid}`, tip())]), 403);
   expect('classmate cannot delete the tip of another account', await commit(c.token, [remove(`tips/${prof}__${s.uid}`)]), 403);

@@ -4199,3 +4199,33 @@ canvas.prop { display: block; }
 .lb-app.listening .lb-ask { bottom: 200px; }
 .lb-app.listening .lb-book { padding-bottom: 240px; }
 @media (max-width: 640px) { .lb-l-go { order: 9; flex-basis: 100%; } .lb-app.listening .lb-ask { display: none; } }
+
+/* Profes: recommendation, marks and comments (community.js) */
+.prof-rec { margin: 12px 0 4px; }
+.prof-recbar { display: flex; height: 12px; overflow: hidden; border-radius: 999px; background: var(--line); }
+.prof-recbar i { display: block; }
+.prof-recbar .r-si, .prof-rec .r-si b { background: var(--ok); color: var(--ok); }
+.prof-recbar .r-depende { background: var(--butter, #e7b416); }
+.prof-recbar .r-no { background: var(--danger); }
+.prof-rec p { margin: 6px 0 0; font-size: 14px; color: var(--ink-2); }
+.prof-rec p .r-si b { background: none; }
+.prof-rec p .r-depende b { color: #b8860b; }
+.prof-rec p .r-no b { color: var(--danger); }
+.prof-marks { display: grid; gap: 6px; margin: 12px 0; }
+.prof-marks > div { display: grid; grid-template-columns: minmax(150px, 1fr) 2fr; align-items: center; gap: 10px; }
+.prof-marks dt { font-size: 13.5px; color: var(--ink-2); }
+.prof-marks dd { display: flex; align-items: center; gap: 8px; margin: 0; }
+.prof-meter { position: relative; flex: 1; height: 8px; border-radius: 999px; background: var(--line); overflow: hidden; }
+.prof-meter::after { content: ""; position: absolute; inset: 0 auto 0 0; width: var(--v); border-radius: inherit; background: var(--t, var(--blue)); }
+.prof-marks small { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.prof-comments h4 { margin: 14px 0 6px; }
+.prof-comments blockquote { margin: 8px 0; padding: 10px 14px; border-left: 3px solid var(--t, var(--blue)); border-radius: 0 12px 12px 0; background: color-mix(in oklab, var(--ink) 5%, transparent); font-size: 15px; }
+.prof-comments cite { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; font-style: normal; }
+.tip-rec > div { display: flex; flex-wrap: wrap; gap: 8px; }
+.tip-marks { display: grid; gap: 8px; }
+.tip-mark { display: grid; grid-template-columns: minmax(160px, 1fr) auto; align-items: center; gap: 10px; font-size: 14px; }
+.tip-mark [role="radiogroup"] { display: flex; gap: 4px; }
+.tip-mark > b { font: 600 14px var(--body); color: var(--ink-2); }
+.tagpick .tip-mark label { margin: 0; }
+.tagpick .tip-mark label span { min-width: 38px; padding: 7px 0; text-align: center; }
+.tip-comment textarea { width: 100%; }

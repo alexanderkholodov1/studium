@@ -374,8 +374,9 @@ export async function loadTips() {
 }
 export async function setTip(uid, tip) {
   const ref = doc(db, 'tips', `${tip.prof}__${uid}`);
-  if (tip.tags.length) {
-    await setDoc(ref, { prof: tip.prof, professor: tip.professor, ...(tip.course ? { course: tip.course } : {}), tags: tip.tags, updated: serverTimestamp() });
+  const said = tip.tags?.length || tip.rec || Object.keys(tip.notas ?? {}).length || tip.comment;
+  if (said) {
+    await setDoc(ref, { prof: tip.prof, professor: tip.professor, ...(tip.course ? { course: tip.course } : {}), ...(tip.term ? { term: tip.term } : {}), ...(tip.tags?.length ? { tags: tip.tags } : {}), ...(tip.rec ? { rec: tip.rec } : {}), ...(Object.keys(tip.notas ?? {}).length ? { notas: tip.notas } : {}), ...(tip.comment ? { comment: tip.comment } : {}), updated: serverTimestamp() });
   } else await deleteDoc(ref);
 }
 
