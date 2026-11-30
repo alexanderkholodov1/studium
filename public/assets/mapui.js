@@ -761,7 +761,10 @@ function setup() {
   });
   document.addEventListener('click', (e) => { if (!e.target.closest('#map-views, #map-view-open')) $('#map-views').hidden = true; });
   $('#map-route-open').addEventListener('click', () => routeForm());
-  $('#map-grow').addEventListener('click', () => view.playGrowth());
+  // With nothing in the map yet, the button says so instead of doing nothing (the audit of 2026-11-30).
+  $('#map-grow').addEventListener('click', () => { if (!view.nodes?.length && document.querySelector('#view-map .map-empty:not([hidden]), #map-empty:not([hidden])')) { ctx.toast('El grafo todavía está vacío: crece con cada aporte.'); return; } view.playGrowth(); });
+  // Escape closes the filters, as any panel.
+  addEventListener('keydown', (e) => { const d = $('#map-drawer'); if (e.key === 'Escape' && d && !d.hidden) { d.hidden = true; $('#map-filters-open').setAttribute('aria-expanded', 'false'); $('#map-filters-open').focus(); } });
   $('#map-fit').addEventListener('click', () => view.fit());
   $('#map-zoom-in').addEventListener('click', () => view.zoomBy(1.3));
   $('#map-zoom-out').addEventListener('click', () => view.zoomBy(0.77));

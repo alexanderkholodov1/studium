@@ -263,9 +263,9 @@ function side(malla, passed) {
       ${plan.length ? `<ul>${plan.map((c) => `<li><button class="link" data-mm="${esc(c.code)}">${esc(nameOf(c))}</button><small>${c.credits} cr</small><button class="icon x" data-mm-plan="${esc(c.code)}" aria-label="Quitar"><svg><use href="#i-x"/></svg></button></li>`).join('')}</ul>`
         : '<p class="fine">Elige entre las que puedes tomar ahora: tócalas y pulsa «Para mi próximo semestre».</p>'}
       <div class="actions"><button class="button primary small" data-mm-prep ${plan.length ? '' : 'disabled'}>Armar mi horario con esto</button><a class="button ghost small" href="${OFFER_URL}" target="_blank" rel="noopener">Cursos y horarios disponibles ↗</a></div></section>
-    <section class="mm-box"><h3>Puedes tomar ahora <small>${ready.length}</small></h3>
+    <section class="mm-box"><h3>Para elegir ahora <small>${ready.length} ${ready.length === 1 ? 'opción' : 'opciones'}</small></h3>
       ${ready.length ? `<div class="mm-chips">${ready.slice(0, 24).map((c) => `<button class="mm-chip ready" data-mm="${esc(c.code)}">${esc(nameOf(c))}</button>`).join('')}</div>` : '<p class="fine">Marca lo que ya aprobaste para verlo.</p>'}
-      <p class="fine">No todas se abren cada semestre: revisa la oferta.</p></section>
+      <p class="fine">Cada grupo de electivas cuenta como una opción, y el trabajo de titulación va al final. No todas se abren cada semestre: revisa la oferta.</p></section>
     ${malla.notes?.length ? `<details class="mm-box mm-notes" open><summary><h3>Requisitos de tu carrera <small>${malla.notes.length}</small></h3></summary>
       <ul>${malla.notes.map((n) => `<li>${n.title ? `<b>${esc(n.title)}</b> ` : ''}${esc(n.text.replace(/^\*\s*/, ''))}</li>`).join('')}</ul>
       <p class="fine">Copiado de la <a href="${esc(malla.source.url)}" target="_blank" rel="noopener">malla publicada por la U ↗</a>.</p></details>` : ''}

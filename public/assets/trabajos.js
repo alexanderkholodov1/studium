@@ -1029,7 +1029,9 @@ const TJ_QUESTIONS = [
   { key: 'course', ask: '¿De qué materia es?', input: 'text', placeholder: 'Machine Learning', optional: true },
   { key: 'statement', ask: 'Trae el enunciado', hint: 'Y todo lo que lo acompaña: la rúbrica, archivos de inicio, un ZIP. Puedes traer varios.', input: 'files', required: true },
   { key: 'goal', ask: '¿Qué quieres hacer con este trabajo?', hint: 'Así tu IA sabe desde dónde partir.', input: 'goal' },
-  { key: 'work', ask: '¿Cómo van a trabajar?', hint: 'Así la guía sabe cuánto explicar y cómo comparten el trabajo.', input: 'work' },
+  // One question per screen (his rule, 2026-11-22; the audit of 2026-11-30 found two on this one).
+  { key: 'balance', ask: '¿Entender o hacer?', hint: 'Así la guía sabe cuánto explicar.', input: 'balance' },
+  { key: 'work', ask: '¿Van a usar GitHub?', hint: 'Si el trabajo tiene código: así la guía sabe cómo comparten el trabajo.', input: 'work' },
   { key: 'ai', ask: 'Tu IA para este trabajo', input: 'ai' },
   { key: 'prefs', ask: '¿Cómo quieres la guía?', hint: 'Elige lo que prefieras; lo demás queda como viene.', input: 'prefs' },
   { key: 'parts', ask: '¿Cuántos son en el grupo?', hint: 'La guía se divide en una parte por persona.', input: 'count' },
@@ -1046,6 +1048,7 @@ const STUDY_QUESTIONS = [
   { key: 'deadline', ask: '¿Cuándo es?', input: 'date', optional: true },
   { key: 'material', ask: 'Trae tu material', hint: 'Apuntes, diapositivas, fotos del cuaderno, exámenes anteriores, deberes: todo lo que tengas. Va solo a tu IA.', input: 'files', optional: true },
   { key: 'scope', ask: '¿Qué entra?', hint: 'Si no lo sabes, salta: tu IA lo deduce de tu material.', input: 'scope', optional: true },
+  { key: 'style', ask: '¿Cómo son las preguntas?', hint: 'Tu IA las imita en la guía. Si no lo sabes, salta.', input: 'qstyle', optional: true },
   { key: 'goal', ask: '¿Cómo quieres estudiar?', hint: 'Así tu IA sabe cuánto explicar y cuánto practicar.', input: 'studygoal' },
   { key: 'ai', ask: 'Tu IA para esta guía', input: 'ai' },
   { key: 'prefs', ask: '¿Cómo quieres la guía?', hint: 'Elige lo que prefieras; lo demás queda como viene.', input: 'prefs' },
@@ -1275,12 +1278,15 @@ function byoOffer() {
   if (!isStudy(draft) || draft.byo || draft.tid || draft.at > 1 || (draft.at === 1 && !draft.course)) return '';
   return '<p class="tj-byo-offer"><label class="link"><input type="file" accept=".html,.htm,text/html" data-tj-byo hidden>¿Ya tienes tu guía hecha, en una página HTML? Tráela</label> <span class="fine">se abre completa en Studium, sin gastar IA</span></p>';
 }
+// Whether the person brought anything for the AI to read: files, pasted text, a lent folder or links.
+const draftHasMaterial = (d) => !!(d.files?.length || String(d.text ?? '').trim() || d.kept || (d.links ?? []).length || (d.workspace && d.workspace !== 'temp'));
 function renderDraft(error = '') {
   saveDraft();
   const q = questionsOf(draft)[draft.at];
   const dots = questionsOf(draft).map((_, i) => `<i class="${i < draft.at ? 'done' : i === draft.at ? 'now' : ''}"></i>`).join('');
   let control = '';
   let hint = q.hint ?? '';
+  if (q.key === 'scope' && !draftHasMaterial(draft)) hint = 'Si no lo sabes, salta: tu IA parte de lo que sabe del tema.';
   if (q.input === 'text') control = `<input class="tj-input" name="v" value="${esc(draft[q.key])}" placeholder="${esc(q.placeholder ?? '')}" maxlength="${q.key === 'group' ? 80 : q.key === 'course' ? 120 : 160}" autocomplete="off" ${q.key === 'course' ? 'list="tj-courses"' : ''}>${q.key === 'course' ? coursesList() : ''}`;
   if (q.input === 'count') control = `<div class="tj-count">${[1, 2, 3, 4, 5, 6, 7, 8].map((n) => `<button type="button" class="button ${n === draft.parts ? 'primary' : 'ghost'}" data-tj="count" data-n="${n}">${n}</button>`).join('')}</div>`;
   if (q.input === 'date') {
@@ -1334,8 +1340,7 @@ function renderDraft(error = '') {
     // new one) or without it. One question at a time on this screen, each answer opening the next.
     const share = ['repo', 'newrepo'].includes(draft.prefs.share) ? 'github' : draft.prefs.share === 'each' ? 'none' : '';
     const pick = (name, v, label, note, on) => `<label class="tj-pick ${on ? 'on' : ''}"><input type="radio" name="${name}" value="${v}" data-tj="${name}" ${on ? 'checked' : ''}> <span><b>${esc(label)}</b><br><small>${esc(note)}</small></span></label>`;
-    control = `<h3>¿Entender o hacer?</h3>${seg('balance', [['understand', 'Sobre todo entender'], ['both', 'Los dos'], ['do', 'Sobre todo hacer']])}
-      <h3>¿Van a usar GitHub? <small>(si el trabajo tiene código)</small></h3><div class="tj-goals">
+    control = `<div class="tj-goals">
         ${pick('share-git', 'github', 'Sí, con GitHub', 'el código vive en un repo; la guía les da cada commit, push y PR', share === 'github')}
         ${pick('share-git', 'none', 'No, sin GitHub', 'cada uno por su cuenta; la guía les dice cómo juntar el trabajo', share === 'none')}</div>
       ${share === 'github' ? `<h3>¿Ya tienen el repo?</h3><div class="tj-goals">
@@ -1345,6 +1350,10 @@ function renderDraft(error = '') {
       ${draft.prefs.share === 'newrepo' ? newRepoHTML() : ''}
       ${share === 'github' && ai.bridgeOf()?.token && !ai.bridgeOld() ? toolsHTML('github') : ''}`;
   }
+  if (q.input === 'balance') {
+    const seg = (key, choices) => `<div class="tj-seg" role="radiogroup">${choices.map(([v, label]) => `<label class="${draft.prefs[key] === v ? 'on' : ''}"><input type="radio" name="p-${key}" value="${v}" data-tj-pref="${key}" ${draft.prefs[key] === v ? 'checked' : ''}> ${esc(label)}</label>`).join('')}</div>`;
+    control = seg('balance', [['understand', 'Sobre todo entender'], ['both', 'Los dos'], ['do', 'Sobre todo hacer']]);
+  }
   if (q.input === 'goal') {
     const goals = [['solve', 'Resolverlo desde cero', 'la solución completa, hasta el entregable'], ['complete', 'Entender y completar lo que ya tenemos', 'parte de lo que ya hicieron'], ['review', 'Revisar y corregir nuestra solución', 'qué está bien, qué falta, qué cambiar'], ['defend', 'Prepararme para la defensa', 'entender cada parte y practicar preguntas']];
     control = `<div class="tj-goals">${goals.map(([v, label, why]) => `<label class="tj-pick ${draft.prefs.goal === v ? 'on' : ''}"><input type="radio" name="goal" value="${v}" data-tj-pref="goal" ${draft.prefs.goal === v ? 'checked' : ''}> <span><b>${esc(label)}</b><br><small>${esc(why)}</small></span></label>`).join('')}</div>
@@ -1353,7 +1362,11 @@ function renderDraft(error = '') {
   if (q.input === 'scope') {
     const styles = [['problems', 'Problemas'], ['choice', 'Opción múltiple'], ['essay', 'Desarrollo'], ['code', 'Código'], ['mixed', 'De todo'], ['', 'No sé']];
     control = `<label class="field"><span>Los temas que entran <small>(si los sabes)</small></span><textarea class="tj-paste plain" name="scope" rows="3" maxlength="1200" placeholder="Por ejemplo: desde derivadas parciales hasta multiplicadores de Lagrange; capítulos 4 a 6 del libro.">${esc(draft.prefs.scope)}</textarea></label>
-      <h3>¿Cómo son las preguntas?</h3><div class="tj-seg" role="radiogroup">${styles.map(([v, label]) => `<label class="${draft.prefs.style === v ? 'on' : ''}"><input type="radio" name="p-style" value="${v}" data-tj-pref="style" ${draft.prefs.style === v ? 'checked' : ''}>${esc(label)}</label>`).join('')}</div>
+`;
+  }
+  if (q.input === 'qstyle') {
+    const styles = [['problems', 'Problemas'], ['choice', 'Opción múltiple'], ['essay', 'Desarrollo'], ['code', 'Código'], ['mixed', 'De todo'], ['', 'No sé']];
+    control = `<div class="tj-seg" role="radiogroup">${styles.map(([v, label]) => `<label class="${draft.prefs.style === v ? 'on' : ''}"><input type="radio" name="p-style" value="${v}" data-tj-pref="style" ${draft.prefs.style === v ? 'checked' : ''}>${esc(label)}</label>`).join('')}</div>
       ${draft.exams?.length ? `<p class="fine">Tu IA imita el estilo de los exámenes que trajiste: ${esc(draft.exams.slice(0, 4).join(', '))}${draft.exams.length > 4 ? '…' : ''}.</p>` : ''}`;
   }
   if (q.input === 'studygoal') {
@@ -1419,7 +1432,10 @@ function renderDraft(error = '') {
     : '<button class="button primary" type="submit">Siguiente →</button>'}
       </div>
     </form>`;
-  root.querySelector('.tj-input, .tj-paste')?.focus();
+  root.querySelector('.tj-input, .tj-paste')?.focus({ preventScroll: true });
+  // Each step opens at its top, its title never under the nav (the audit of 2026-11-30).
+  const top = root.getBoundingClientRect().top + scrollY - 90;
+  if (Math.abs(scrollY - Math.max(0, top)) > 4) window.scrollTo({ top: Math.max(0, top), behavior: 'instant' });
 }
 // The courses Studium knows (the graph), offered while typing which one.
 function coursesList() {
@@ -1462,6 +1478,11 @@ function nextQuestion() {
   keepAnswer();
   const q = questionsOf(draft)[draft.at];
   if (q.required && q.input === 'text' && !draft[q.key]) return renderDraft('Escríbelo para seguir.');
+  // A date already gone is said once (it may be right: a guide to review an old exam).
+  if ((q.input === 'date' || q.input === 'byo') && draft.date && draft.date < new Date().toLocaleDateString('en-CA') && draft.pastOk !== draft.date) {
+    draft.pastOk = draft.date;
+    return renderDraft(`Esa fecha ya pasó (${new Date(`${draft.date}T12:00`).toLocaleDateString('es', { day: 'numeric', month: 'long', year: 'numeric' })}). Si es correcta, pulsa otra vez; si no, corrígela.`);
+  }
   if (q.input === 'files' && q.required && !draft.files.length && !draft.text && !draft.kept && !(draft.links ?? []).length && (draft.workspace ?? 'temp') === 'temp') return renderDraft('Trae el enunciado para seguir: uno o varios archivos, el texto pegado, una carpeta o un enlace.');
   // What can be checked here is checked here, not at the end.
   if (q.input === 'work' && draft.prefs.share === 'repo' && !repoOf(draft.prefs).repo) return renderDraft('Pega el enlace del repo, como https://github.com/usuario/repo, o elige «No, hay que crearlo».');
@@ -1599,7 +1620,7 @@ async function createTrabajo() {
   const code = newCode();
   const batch = writeBatch(db);
   batch.set(ref, {
-    title: titleOf(draft).slice(0, 160), course: draft.course.slice(0, 120), group: draft.group.slice(0, 80), deadline: draftDeadline(), prefs: { ...draft.prefs, inFolder: !!(draft.workspace && draft.workspace !== 'temp'), links: (draft.links ?? []).slice(0, 10) },
+    title: titleOf(draft).slice(0, 160), course: draft.course.slice(0, 120), group: draft.group.slice(0, 80), deadline: draftDeadline(), prefs: { ...draft.prefs, inFolder: !!(draft.workspace && draft.workspace !== 'temp'), links: (draft.links ?? []).slice(0, 10), sinMaterial: !draftHasMaterial(draft) },
     parts: s ? 1 : draft.parts, owner: uid(), code, ...repoOf(draft.prefs), statement: await fitStatement(statement + (binaries.length ? `\n\n(Archivos entregados a la IA tal como son: ${binaries.map((p) => `${p.role ?? ''} ${p.name}`.trim()).join(', ')})` : '')),
     encoding: 'gzip', created: serverTimestamp(), updated: serverTimestamp(),
   });
@@ -1624,7 +1645,7 @@ async function updateTrabajo() {
   if (binaries.length) { pdfs = [...pdfs, ...binaries]; await keepFiles(tid, pdfs); }
   if (add || binaries.length) statement = `${old}\n\n${add}${binaries.length ? `\n\n(Archivos agregados, entregados a la IA tal como son: ${binaries.map((x) => x.name).join(', ')})` : ''}`;
   await setDoc(tRef(tid), {
-    title: titleOf(draft).slice(0, 160), course: draft.course.slice(0, 120), group: draft.group.slice(0, 80), deadline: draftDeadline(), prefs: { ...draft.prefs, inFolder: !!(draft.workspace && draft.workspace !== 'temp'), links: (draft.links ?? []).slice(0, 10) },
+    title: titleOf(draft).slice(0, 160), course: draft.course.slice(0, 120), group: draft.group.slice(0, 80), deadline: draftDeadline(), prefs: { ...draft.prefs, inFolder: !!(draft.workspace && draft.workspace !== 'temp'), links: (draft.links ?? []).slice(0, 10), sinMaterial: !draftHasMaterial(draft) },
     parts: isStudy(draft) ? 1 : draft.parts, ...repoOf(draft.prefs), ...(statement ? { statement: await fitStatement(statement) } : {}), updated: serverTimestamp(),
   }, { merge: true });
   keepFolder(tid, draft.workspace);
@@ -3139,7 +3160,7 @@ async function renderStudyList() {
   const whenText = (day) => {
     if (!day) return 'Sin fecha de evaluación.';
     const n = Math.round((day - today) / 86400000);
-    const long = day.toLocaleDateString('es', { weekday: 'long', day: 'numeric', month: 'long' });
+    const long = day.toLocaleDateString('es', { weekday: 'long', day: 'numeric', month: 'long', ...(day.getFullYear() !== today.getFullYear() ? { year: 'numeric' } : {}) });
     return n < 0 ? `La evaluación fue el ${long}.` : n === 0 ? '<b>La evaluación es hoy.</b>' : n === 1 ? '<b>La evaluación es mañana.</b>' : `Evaluación el ${long}, <b>en ${n} días</b>.`;
   };
   const VIS_TEXT = { private: 'Privada: solo tú la ves.', link: 'La lee quien tenga el enlace.', public: 'Pública: otros estudiantes la ven en Studium.' };
@@ -3155,7 +3176,7 @@ async function renderStudyList() {
         <div class="es-act"><button type="button" class="button primary small" data-tj="draft-resume" data-id="${esc(d.id)}">Seguir</button><button type="button" class="link danger" data-tj="draft-drop" data-id="${esc(d.id)}">Eliminar</button></div></div>`;
     }
     const r = x.row;
-    const state = r.outline ? `<span class="es-tag ok">Lista</span> ${x.topics ? `${x.topics} ${x.topics === 1 ? 'tema' : 'temas'} para estudiar.` : 'Escrita por tu IA.'}` : '<span class="es-tag todo">Sin escribir</span> Tiene tu material; falta que tu IA la escriba.';
+    const state = r.outline ? `<span class="es-tag ok">Lista</span> ${x.topics ? `${x.topics} ${x.topics === 1 ? 'tema' : 'temas'} para estudiar.` : 'Escrita por tu IA.'}` : `<span class="es-tag todo">Sin escribir</span> ${r.prefs?.sinMaterial ? 'Sin material: tu IA la escribe con lo que sabe del tema.' : 'Tiene tu material; falta que tu IA la escriba.'}`;
     return `<div class="tj-card es-row glass ${past ? 'past' : ''}" data-id="${esc(r.id)}">${dateBox(x.day)}
         <a class="es-main" href="#/estudio/${esc(r.id)}"><b class="no-i18n">${esc(x.title)}</b><span class="es-course no-i18n">${esc(x.course)}</span>
           <p class="es-state">${state} <span class="es-vis">${VIS_TEXT[visOf(r)] ?? ''}</span></p>

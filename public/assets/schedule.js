@@ -259,8 +259,14 @@ function paintHome() {
       <span class="sg-icon c-blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="15" rx="2.5"/><path d="M4 10h16M9 3v4M15 3v4"/></svg></span>
       <div><h2>Tu horario, aquí</h2><p>Una captura de Banner, una foto o tu Excel: lo subes una vez y cada día ves qué clase sigue.</p></div>
       <div class="hs-actions"><button class="button primary" data-hs-upload>Subir mi horario</button><button class="link" data-hs-prep>o arma tu inscripción</button></div>
-    </div>`;
+    </div>${sampleWeek()}`;
   fitWeek();
+}
+// While there is no schedule, the room it will fill shows what goes there: a faint example week (the audit of
+// 2026-11-30: an empty tile of 450 px said nothing).
+function sampleWeek() {
+  const blocks = [[0, 1, 2, 'c-blue'], [2, 1, 2, 'c-blue'], [1, 3, 2, 'c-red'], [3, 3, 2, 'c-red'], [0, 5, 2, 'c-teal'], [4, 2, 2, 'c-teal'], [1, 0, 1, 'c-butter'], [3, 0, 1, 'c-butter']];
+  return `<div class="hs-sample" aria-hidden="true"><p class="hs-sample-cap">Así se verá tu semana</p><div class="hs-sample-head">${DAYS.slice(0, 5).map((d) => `<b>${d}</b>`).join('')}</div><div class="hs-sample-grid">${blocks.map(([d, r, h, c]) => `<i class="${c}" style="grid-column:${d + 1};grid-row:${r + 1} / span ${h}"></i>`).join('')}</div></div>`;
 }
 // The week fills the tile it was given (his words: the whole schedule, using the space it needs): the height of a
 // block follows the tile's height, so a taller tile shows bigger blocks and a shorter one still shows every block.
@@ -1121,6 +1127,15 @@ export function mountSchedule() {
     const v = Object.fromEntries(new FormData(f));
     const ev = { id: rid(), text: String(v.text).trim().slice(0, 100), date: v.date, kind: v.kind, ...(v.time ? { time: v.time } : {}), ...(String(v.course).trim() ? { course: String(v.course).trim().slice(0, 80) } : {}) };
     if (!ev.text || !ev.date) return;
+    // A date already gone is said once before keeping it (it may be right: noting a past exam).
+    if (ev.date < new Date().toLocaleDateString('en-CA') && f.dataset.pastOk !== ev.date) {
+      f.dataset.pastOk = ev.date;
+      let m = f.nextElementSibling?.classList.contains('mc-past') ? f.nextElementSibling : null;
+      if (!m) { m = document.createElement('p'); m.className = 'mc-past'; m.setAttribute('role', 'alert'); f.after(m); }
+      m.textContent = `Esa fecha ya pasó (${new Date(`${ev.date}T12:00`).toLocaleDateString('es', { day: 'numeric', month: 'long', year: 'numeric' })}). Si es correcta, pulsa «Agregar» otra vez.`;
+      return;
+    }
+    f.parentElement?.querySelector('.mc-past')?.remove();
     prefs.set({ deadlines: [...prefs.get().deadlines, ev] });
     monthAt = new Date(Number(ev.date.slice(0, 4)), Number(ev.date.slice(5, 7)) - 1, 1);
     sfx.tick?.(); paint(); $('#sched-month', root)?.scrollIntoView({ block: 'nearest' });

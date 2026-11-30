@@ -39,10 +39,10 @@ const signIn = async ({ email, password }) => {
 };
 const sendFeedback = async (kind, msg, withErrors = false) => {
   await B.js(`document.querySelector('.fb-fab').click(); return 1;`); await W(500);
-  await B.js(`const d = document.querySelector('dialog[open]'); d.querySelector('[data-fb-tab="write"]')?.click(); d.querySelector('input[name=kind][value=${kind}]').click(); d.querySelector('textarea[name=text]').value = ${JSON.stringify(msg)}; if (${withErrors}) { const e = d.querySelector('input[name=errors]'); if (e && !e.checked) e.click(); } d.querySelector('[data-fb-send]').click(); return 1;`);
-  await B.wait(`/Enviado/.test(document.querySelector('dialog[open]')?.innerText ?? '')`, 10000).catch(() => {});
-  const said = await B.js(`return document.querySelector('dialog[open]')?.innerText ?? ''`);
-  await B.js(`document.querySelector('dialog[open]')?.close(); return 1;`);
+  await B.js(`const d = document.querySelector('dialog#fb[open]'); d.querySelector('[data-fb-tab="write"]')?.click(); d.querySelector('input[name=kind][value=${kind}]').click(); d.querySelector('textarea[name=text]').value = ${JSON.stringify(msg)}; if (${withErrors}) { const e = d.querySelector('input[name=errors]'); if (e && !e.checked) e.click(); } d.querySelector('[data-fb-send]').click(); return 1;`);
+  await B.wait(`/Enviado/.test(document.querySelector('dialog#fb[open]')?.innerText ?? '')`, 10000).catch(() => {});
+  const said = await B.js(`return document.querySelector('dialog#fb[open]')?.innerText ?? ''`);
+  await B.js(`document.querySelector('dialog#fb[open]')?.close(); return 1;`);
   return said;
 };
 try {
@@ -80,8 +80,8 @@ try {
   // The student reads the answer.
   await signIn(S1);
   await B.js(`document.querySelector('.fb-fab').click(); return 1;`); await W(500);
-  await B.js(`document.querySelector('dialog[open] [data-fb-tab="mine"]').click(); return 1;`); await W(2500);
-  const mine = await B.js(`return document.querySelector('dialog[open] [data-fb-mine]')?.innerText ?? ''`);
+  await B.js(`document.querySelector('dialog#fb[open] [data-fb-tab="mine"]').click(); return 1;`); await W(2500);
+  const mine = await B.js(`return document.querySelector('dialog#fb[open] [data-fb-mine]')?.innerText ?? ''`);
   ok('the student reads the answer in «Lo que enviaste»', mine.includes(`RESPUESTA-ADMIN-${tag}`), mine.slice(0, 200));
 } catch (e) {
   ok('ran to the end', false, e.message);

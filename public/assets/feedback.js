@@ -34,7 +34,8 @@ const HINT = {
 /* ---------- what the page saw: its recent errors ---------- */
 const errors = [];
 const keep = (text) => { errors.unshift({ at: Date.now(), text: String(text).slice(0, 800) }); errors.length = Math.min(errors.length, 30); };
-addEventListener('error', (e) => keep(`${e.message} (${(e.filename ?? '').split('/').pop()}:${e.lineno ?? ''})`));
+// The browser's own «ResizeObserver loop» notice is not an error of the page (it inflated «errores recientes»).
+addEventListener('error', (e) => /ResizeObserver loop/.test(e.message ?? '') || keep(`${e.message} (${(e.filename ?? '').split('/').pop()}:${e.lineno ?? ''})`));
 addEventListener('unhandledrejection', (e) => keep(`Promesa sin atender: ${e.reason?.message ?? e.reason}`));
 
 // The AI's log, as it goes: what each request sent (instructions cut to a few thousand characters), which AI and
@@ -83,7 +84,7 @@ function dialog() {
   let d = $('#fb');
   if (d) return d;
   d = document.createElement('dialog');
-  d.id = 'fb'; d.className = 'sheet-dialog fb';
+  d.id = 'fb'; d.className = 'sheet-dialog fb-dialog';
   d.innerHTML = `<form method="dialog" class="fb-form">
     <div class="fb-head"><h2>Cuéntame</h2><button class="button ghost small" value="close" formnovalidate>Cerrar</button></div>
     <div class="fb-tabs" role="tablist"><button type="button" role="tab" data-fb-tab="write" aria-selected="true">Escribir</button><button type="button" role="tab" data-fb-tab="mine" aria-selected="false">Lo que enviaste</button></div>

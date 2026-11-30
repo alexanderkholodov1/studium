@@ -119,10 +119,10 @@ function place() {
   Object.assign(hole.style, { left: `${r.left - pad}px`, top: `${r.top - pad}px`, width: `${r.width + pad * 2}px`, height: `${r.height + pad * 2}px` });
   const cw = card.offsetWidth; const ch = card.offsetHeight;
   // Below the thing if there is room, above if not, beside when it fills the screen; always on screen.
-  let x = Math.min(innerWidth - cw - 12, Math.max(12, r.left + r.width / 2 - cw / 2));
+  let x = Math.min(document.documentElement.clientWidth - cw - 12, Math.max(12, r.left + r.width / 2 - cw / 2));
   let y = r.bottom + 16;
   if (y + ch > innerHeight - 12) y = r.top - ch - 16;
-  if (y < 12) { y = Math.max(12, Math.min(innerHeight - ch - 12, r.top + 12)); x = r.right + 16 + cw < innerWidth ? r.right + 16 : Math.max(12, r.left - cw - 16); }
+  if (y < 12) { y = Math.max(12, Math.min(innerHeight - ch - 12, r.top + 12)); x = r.right + 16 + cw < document.documentElement.clientWidth ? r.right + 16 : Math.max(12, r.left - cw - 16); }
   card.style.left = `${x}px`; card.style.top = `${y}px`;
 }
 function go(i) {

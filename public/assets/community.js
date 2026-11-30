@@ -113,6 +113,8 @@ function opinions() {
 }
 // A name only one student typed, with nothing else behind it, is not shown, so that a single entry cannot put a name on
 // the page (a professor in the guides or the material counts as known).
+// The professors with a page of their own in «Profes» (from two opinions, or with material in the community).
+const shownProfs = () => new Set(professors().map((p) => p.key));
 function professors() {
   const all = new Map();
   const add = (name, course) => {
@@ -271,7 +273,7 @@ function classCard(c) {
     ${v.v != null || v.onlyOne ? `<div class="vari" style="--v:${((v.v ?? 0) * 100).toFixed(0)}%"><p><b>Variabilidad</b> <span>${v.v != null ? esc(level(v.v)) : ''}</span></p>${v.v != null ? '<span class="vari-meter" aria-hidden="true"><i></i></span>' : ''}
       <p class="vari-how">${[v.perceived != null ? `Lo que dicen: ${(1 + v.perceived * 4).toFixed(1)} de 5 (${v.said})` : '', v.omega != null ? `Lo que muestran sus notas: ${Math.round(v.omega * 100)} % de la diferencia entre opiniones se explica por el profe (${v.k} profes, ${v.n} opiniones)` : '', v.onlyOne ? 'Todos la tomaron con el mismo profe' : ''].filter(Boolean).map(esc).join(' · ')}</p></div>` : ''}
     ${marksHTML(c.ops, CLASS_MARKS)}
-    ${byProf.size ? `<div class="by-prof"><h4>Con cada profe</h4><ul>${[...byProf].map(([k, os]) => { const s = os.map(overall).filter((x) => x != null); return `<li><a href="#/clases/profes" data-prof-go="${esc(k)}" class="no-i18n">${esc(os[0].professor)}</a> ${recBar(os, true).replace('class="prof-rec"', 'class="prof-rec mini"')}<small>${s.length ? `${avg(s).toFixed(1)} de 5 · ` : ''}${os.length} ${os.length === 1 ? 'opinión' : 'opiniones'}</small></li>`; }).join('')}</ul></div>` : ''}
+    ${byProf.size ? `<div class="by-prof"><h4>Con cada profe</h4><ul>${[...byProf].map(([k, os]) => { const s = os.map(overall).filter((x) => x != null); return `<li>${shownProfs().has(k) ? `<a href="#/clases/profes" data-prof-go="${esc(k)}" class="no-i18n">${esc(os[0].professor)}</a>` : `<span class="no-i18n" title="Su página en «Profes» se abre cuando al menos dos estudiantes cuentan de él">${esc(os[0].professor)}</span>`} ${recBar(os, true).replace('class="prof-rec"', 'class="prof-rec mini"')}<small>${s.length ? `${avg(s).toFixed(1)} de 5 · ` : ''}${os.length} ${os.length === 1 ? 'opinión' : 'opiniones'}</small></li>`; }).join('')}</ul></div>` : ''}
     ${tagsHTML(c.ops, CLASS_TAG_GROUPS)}
     ${postits(c.ops, { withProf: true, withCourse: false })}
     ${aiSummary()}
@@ -289,6 +291,8 @@ export function renderProfes(arg = []) {
     ? professors().filter((p) => match(`${p.name} ${[...p.courses].join(' ')}`)).map(profCard)
     : classes().filter((c) => match(`${c.name} ${[...c.profs.values()].join(' ')}`)).map(classCard);
   $('#profs').innerHTML = html.length ? html.join('')
+    : tab === 'profes' && !q && opinions().some((o) => o.prof || o.professor)
+      ? '<div class="empty glass"><h2>Los profes aparecen desde dos opiniones</h2><p>Un profe tiene su página aquí cuando al menos dos estudiantes contaron de él: así nadie queda expuesto por una sola opinión. Lo que ya se contó se ve en cada clase, en «Clases».</p></div>'
     : `<div class="empty glass"><h2>${q ? 'Nadie coincide con esa búsqueda' : tab === 'profes' ? 'Todavía nadie contó cómo es un profe' : 'Todavía nadie contó cómo es una clase'}</h2><p>${q ? 'Prueba con otro nombre o materia, o cuenta tú lo que sabes.' : 'Sé el primero: ¿qué te hubiera servido saber antes de inscribirte?'}</p></div>`;
   rise($('#profs'));
 }
@@ -330,7 +334,7 @@ function fillTags() {
   const name = publicName();
   $('#tip-tags').innerHTML = `<fieldset class="tip-mode"><legend>¿De qué quieres contar?</legend><div>${[['ambos', 'Una clase con su profe'], ['clase', 'Solo la clase'], ['profe', 'Solo el profe']].map(([v, n]) => `<label style="--t:var(--blue)"><input type="radio" name="mode" value="${v}" ${mode === v ? 'checked' : ''}><span>${n}</span></label>`).join('')}</div></fieldset>
     <fieldset class="tip-rec"><legend>¿${isClass && !isProf ? 'La' : 'Lo'} recomiendas?</legend><div>${Object.entries(recNames).map(([k, n]) => `<label class="r-${k}" style="--t:${{ si: 'var(--ok)', depende: '#c99a06', no: 'var(--danger)' }[k]}"><input type="radio" name="rec" value="${k}" ${mine?.rec === k ? 'checked' : ''}><span>${esc(n)}</span></label>`).join('')}</div></fieldset>
-    <label class="field tip-comment"><span>Con tus palabras</span><textarea name="comment" rows="5" maxlength="600" placeholder="${esc(GUIDE_Q.join(' '))}">${esc(mine?.comment ?? '')}</textarea>
+    <label class="field tip-comment"><span>Con tus palabras</span><textarea class="plain" name="comment" rows="5" maxlength="600" placeholder="${esc(GUIDE_Q.join(' '))}">${esc(mine?.comment ?? '')}</textarea>
       <small class="fine">Lo que quieras, también lo que no entra en ninguna categoría. Habla de las clases, nunca de su vida personal; sin enlaces ni datos de contacto.</small></label>
     <details class="tip-more" ${mine?.notas || mine?.tags?.length ? 'open' : ''}><summary>Contar más (opcional): notas del 1 al 5 y etiquetas</summary>
       <fieldset class="tip-marks"><legend>Del 1 al 5 <small>(deja en blanco lo que no sepas)</small></legend>${isClass ? markRows(CLASS_MARKS) : ''}${isProf ? markRows(Object.fromEntries(Object.entries(PROF_MARKS).filter(([k]) => !(isClass && k === 'carga')))) : ''}</fieldset>

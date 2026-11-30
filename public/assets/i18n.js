@@ -59,12 +59,21 @@ function translateTree(rootNode) {
   for (const area of rootNode.querySelectorAll('textarea[placeholder]')) if (!area.closest('.no-i18n, #guide-frame')) translateAttrs(area);
 }
 
+// The tab's title, in the language chosen, also back to Spanish (the audit of 2026-11-30: it stayed «Home · Studium»).
+let SPANISH = null;
+function titleIn(title) {
+  return title.split(' · ').map((part) => {
+    if (current === 'en') return english(part)?.trim() ?? part;
+    SPANISH ??= new Map(Object.entries(EN).map(([es, en]) => [en, es]));
+    return SPANISH.get(part) ?? part;
+  }).join(' · ');
+}
 export function setLang(lang) {
   current = lang === 'en' ? 'en' : 'es';
   document.documentElement.lang = current;
   observer?.disconnect();
   translateTree(document.body);
-  document.title = t(document.title);
+  document.title = titleIn(document.title);
   for (const b of document.querySelectorAll('[data-lang-toggle] span')) b.textContent = current === 'en' ? 'EN' : 'ES';
   observer = new MutationObserver((records) => {
     observer.disconnect();

@@ -96,6 +96,8 @@ mark.hl.teal { background-image: linear-gradient(100deg, transparent .2em, color
 .sheet span em { font-style: normal; color: var(--red); }
 
 /* ---------- things that float (play.js) ---------- */
+/* Only Specter's body takes the pointer: the corners of his square let a click through to the page. */
+.nodo-hit { position: absolute; left: 22%; top: 10%; width: 56%; height: 78%; border-radius: 48% 48% 40% 40%; pointer-events: auto; cursor: grab; }
 .play { position: fixed; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; transition: opacity .6s; }
 /* Phones and tablets: the floating things stay at the top of the page and scroll away with it. */
 .play.in-page { position: absolute; bottom: auto; height: 100svh; }
@@ -112,7 +114,7 @@ mark.hl.teal { background-image: linear-gradient(100deg, transparent .2em, color
 .tok.t1 { opacity: .42; filter: blur(1.4px); }
 html.can-grab, html.can-grab body { cursor: grab; }
 html.grabbing, html.grabbing * { cursor: grabbing !important; user-select: none; }
-.nodo { position: absolute; left: 0; top: 0; pointer-events: auto; cursor: grab; touch-action: none; will-change: transform; filter: drop-shadow(0 20px 22px rgba(10, 20, 60, .26)); }
+.nodo { position: absolute; left: 0; top: 0; pointer-events: none; cursor: grab; touch-action: none; will-change: transform; filter: drop-shadow(0 20px 22px rgba(10, 20, 60, .26)); }
 .nodo canvas.specter { width: 100%; height: 100%; filter: drop-shadow(0 0 8px rgba(79, 111, 255, .3)); }
 @keyframes core { 50% { transform: scale(1.12); opacity: .75; } }
 .speech { position: absolute; left: 0; top: 0; padding: 7px 13px; border-radius: 16px 16px 16px 4px; background: var(--card); color: var(--ink); font: 700 22px/1 var(--hand);
@@ -350,7 +352,7 @@ input[type="range"] { padding: 0; border: 0; background: none; accent-color: var
 .sk-goal li i { width: 18px; height: 18px; border-radius: 6px; box-shadow: inset 0 0 0 2px var(--line); flex: none; }
 .sk-goal li.done i { background: var(--blue); box-shadow: none; }
 .sk-goal li.done span { text-decoration: line-through; text-decoration-color: var(--red); color: var(--muted); }
-.sk-tip { left: 0; bottom: 14%; width: 46%; display: grid; gap: 8px; }
+.sk-tip { left: 0; bottom: 0; width: 46%; display: grid; gap: 8px; }
 .sk-tip .chips .chip { cursor: default; font-size: 13px; }
 .sk-tip .chip b { color: var(--red); }
 /* Sections below the hero */
@@ -598,6 +600,9 @@ input[type="range"] { padding: 0; border: 0; background: none; accent-color: var
 .sheet-dialog { width: min(760px, 96vw); max-height: 90svh; padding: 0; border: 0; color: var(--ink); overflow: auto; border-radius: 30px; background: var(--card);
   box-shadow: 0 50px 100px -30px rgba(0, 0, 0, .7), inset 0 0 0 1px var(--line); }
 .sheet-dialog[open] { animation: pop .5s var(--spring); }
+/* While a window is open the page behind does not scroll: the window never drifts away from its backdrop. */
+html:has(dialog:modal) { overflow: hidden; }
+dialog:modal { position: fixed; }
 .sheet-dialog::backdrop { background: rgba(4, 6, 14, .55); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
 .sheet-dialog form { padding: 26px; display: grid; gap: 16px; }
 .sheet-dialog h2 { font-size: 30px; letter-spacing: -.035em; }
@@ -2222,7 +2227,7 @@ html.has-announce .page { padding-top: 170px; }
 .fb-fab:hover, .fb-fab:focus-visible { opacity: 1; transform: translateY(-2px); }
 @media (max-width: 640px) { .fb-fab { padding: 9px; } .fb-fab-label { display: none; } }
 @media print { .fb-fab { display: none !important; } }
-.fb .fb-form { padding: 22px 24px 24px; display: grid; gap: 14px; }
+.fb-dialog .fb-form { padding: 22px 24px 24px; display: grid; gap: 14px; }
 .fb-head { display: flex; justify-content: space-between; align-items: center; } .fb-head h2 { margin: 0; }
 .fb-tabs { display: flex; gap: 6px; } .fb-tabs button { border: 0; background: none; color: var(--ink); font: inherit; font-weight: 700; padding: 6px 12px; border-radius: 999px; cursor: pointer; opacity: .6; }
 .fb-tabs button[aria-selected="true"] { opacity: 1; background: var(--chip, rgba(127,127,127,.14)); }
@@ -2232,17 +2237,17 @@ html.has-announce .page { padding-top: 170px; }
 .fb-kind input:checked + span { background: var(--blue); border-color: var(--blue); color: #fff; }
 .fb-kind input:focus-visible + span { outline: 2px solid var(--blue); outline-offset: 2px; }
 .fb-kind.urgente span { border-color: #e5484d; color: #e5484d; font-weight: 800; } .fb-kind.urgente input:checked + span { background: #e5484d; color: #fff; }
-.fb textarea { width: 100%; box-sizing: border-box; font: inherit; }
+.fb-dialog textarea { width: 100%; box-sizing: border-box; font: inherit; }
 .fb-attach { border: 1px dashed var(--line, rgba(127,127,127,.35)); border-radius: 16px; padding: 10px 14px; display: grid; gap: 8px; }
 .fb-shot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; } .fb-shot img { max-height: 70px; border-radius: 8px; vertical-align: middle; margin-right: 6px; }
-.fb [data-fb-preview] { max-height: 220px; overflow: auto; white-space: pre-wrap; font-size: 12px; }
+.fb-dialog [data-fb-preview] { max-height: 220px; overflow: auto; white-space: pre-wrap; font-size: 12px; }
 .fb-item { padding: 10px 0; border-bottom: 1px solid var(--line, rgba(127,127,127,.2)); } .fb-item.urgente { border-left: 3px solid #e5484d; padding-left: 10px; }
 .fb-answer { margin: 6px 0 0; padding: 8px 12px; border-left: 3px solid var(--blue); background: var(--chip, rgba(127,127,127,.08)); border-radius: 0 10px 10px 0; }
 .fb-wrong-line { margin: 4px 0 0; } .fb-wrong { font-size: 12px; opacity: .75; } .fb-wrong:hover { opacity: 1; }
-.fb fieldset { min-width: 0; } .fb { overflow-x: hidden; } .fb .fb-form { padding-top: 18px; }
-.fb [data-fb-preview] { overflow-wrap: anywhere; }
+.fb-dialog fieldset { min-width: 0; } .fb-dialog { overflow-x: hidden; } .fb-dialog .fb-form { padding-top: 18px; }
+.fb-dialog [data-fb-preview] { overflow-wrap: anywhere; }
 .fb-kind { position: relative; } .fb-kind input { width: 1px; height: 1px; margin: 0; inset: 0; }
-.fb [data-fb-send] { background: var(--blue); color: #fff; }
+.fb-dialog [data-fb-send] { background: var(--blue); color: #fff; }
 
 /* ---------- «Estudiar»: its sub-tabs (Tu material, Guías, Crear una guía, Mis aportes) ---------- */
 .subtabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 14px; }
@@ -2545,6 +2550,8 @@ canvas.prop { display: block; }
 .dash.editing .dash-grid > .tile[data-tile] { outline: 2px dashed color-mix(in oklab, var(--blue) 45%, transparent); outline-offset: 3px; cursor: grab; touch-action: none; user-select: none; }
 .dash.editing .dash-grid > .tile[data-tile]:focus-visible { outline: 3px solid var(--blue); }
 .dash.editing .dash-grid > .tile .tile-body { pointer-events: none; }
+.dash.editing [data-paused] { opacity: .4; filter: grayscale(.7); cursor: default; }
+.dash.editing .ql-add, .dash.editing [data-link-remove] { pointer-events: auto; }
 .dash-grid > .tile.dragging, .dash-grid > .tile.resizing { z-index: 5; cursor: grabbing; transition: none; box-shadow: 0 30px 60px -24px rgba(0, 0, 0, .45); scale: 1.015; }
 .dash-grid > .tile.resizing { scale: 1; }
 .dash-grid.arranging > .tile:not(.dragging):not(.resizing) { transition: grid-area .2s; }
@@ -3365,7 +3372,8 @@ canvas.prop { display: block; }
 .am-offer p { margin: 0 0 6px; }
 .am-share h3 { margin: 4px 0 6px; font-size: 16px; }
 .am-share p { margin: 0 0 8px; }
-.am-link code { display: block; padding: 8px 12px; border-radius: 12px; background: var(--card); border: 1px dashed var(--line); font-size: 13px; overflow-wrap: anywhere; }
+.am-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; }
+.am-link code { display: block; font-family: var(--body); padding: 8px 12px; border-radius: 12px; background: var(--card); border: 1px dashed var(--line); font-size: 13px; overflow-wrap: anywhere; }
 .am-code { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; margin-top: 8px; }
 .am-code .field { flex: 1; min-width: 240px; margin: 0; }
 .am-empty { margin: 0; color: var(--ink-2); }
@@ -4267,7 +4275,12 @@ canvas.prop { display: block; }
 .tip-more { margin: 8px 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: 14px; }
 .tip-more > summary { cursor: pointer; font-weight: 700; }
 .tip-more[open] > summary { margin-bottom: 10px; }
-.tip-sign { display: block; margin: 10px 0; font-size: 14px; }
+.tip-sign { display: flex; align-items: center; gap: 8px; margin: 10px 0; font-size: 14px; }
+/* Signing and writing are not chips: a real checkbox and a plain label (the audit of 2026-11-30: the box was invisible). */
+.tagpick .tip-sign input { position: static; opacity: 1; width: 18px; height: 18px; flex: none; margin: 0; accent-color: var(--blue); }
+.tagpick .tip-sign input:disabled + * { opacity: .7; }
+.tagpick .tip-comment { display: grid; gap: 6px; margin: 0; }
+.tagpick .tip-comment > span { padding: 0; border: 0; background: none; box-shadow: none; font: 700 14px var(--display); color: var(--ink-2); }
 .tip-mode > div { display: flex; flex-wrap: wrap; gap: 6px; }
 
 /* Sharing a guide: a visible button, and who sees it (estudio.js, trabajos.js) */
@@ -4323,3 +4336,36 @@ canvas.prop { display: block; }
 /* A class's name is never cut in the middle of a word on the week: up to two lines (his report, 2026-11-29). */
 .sched-class b { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.15; overflow-wrap: anywhere; }
 .sched-sheet.compact .sched-class b { display: -webkit-box; white-space: normal; }
+
+/* A date already gone, said once before adding (schedule.js). */
+.mc-past { margin: 8px 0 0; padding: 8px 12px; border-radius: 12px; background: color-mix(in oklab, var(--red) 10%, transparent); color: var(--ink); font-size: 14px; }
+/* The tape reads the same wherever it is: a drop zone or a muted paragraph around it does not grey its text. */
+body .wip-tape.wip-tape p { color: #fff6cc; text-align: left; }
+/* The page keeps the scrollbar's room: the nav does not shift sideways between short and long pages. */
+html { scrollbar-gutter: stable; }
+/* Short choices get short fields: the voice and its speed do not stretch across the whole card. */
+.set:has([data-voz-pick]) .field { max-width: 460px; }
+/* On the map, the zoom column owns the right edge: the feedback button and the credits sit left of it (the audit of
+   2026-11-30: they were drawn on top of each other). */
+@media (min-width: 861px) {
+  body:has(#view-map:not([hidden])) .fb-fab { right: 84px; bottom: 16px; }
+  #view-map .map-credits { right: 84px; }
+  #view-map .map-panel:not([hidden]) ~ .map-credits { right: 444px; }
+}
+/* What floats over the page (a hint, a menu) is solid: the text and the floating things behind never show through it. */
+.view .tj-menu-list.glass, .hint-bubble.glass, .menu.glass { background: var(--card); }
+:root[data-theme="dark"] .view .tj-menu-list.glass, :root[data-theme="dark"] .hint-bubble.glass { background: var(--card-2); }
+/* The example week under an empty schedule: faint, behind the invitation, only to show what goes there. */
+.sched-tile:has(.hs-sample) { position: relative; }
+.hs-sample { position: absolute; left: 22px; right: 22px; top: 140px; bottom: 0; overflow: hidden; opacity: .35; pointer-events: none; user-select: none; -webkit-mask-image: linear-gradient(180deg, #000 55%, transparent); mask-image: linear-gradient(180deg, #000 55%, transparent); }
+.hs-sample-head { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-bottom: 8px; font: 700 12px var(--display); color: var(--muted); text-transform: uppercase; letter-spacing: .06em; text-align: center; }
+.hs-sample-grid { display: grid; grid-template-columns: repeat(5, 1fr); grid-template-rows: repeat(7, 38px); gap: 8px; }
+.hs-sample-grid i { border-radius: 12px; background: linear-gradient(160deg, color-mix(in oklab, var(--c) 80%, white), var(--c)); }
+.hs-sample-cap { margin: 0 0 6px; font: 800 13px var(--hand); font-size: 20px; color: var(--ink-2); }
+a.lb-btn { text-decoration: none; display: inline-block; }
+/* The map on a phone: the tape sits above the tab bar and the floating buttons, and the empty card leaves the zoom
+   column free (the audit of 2026-11-30). */
+@media (max-width: 820px) {
+  .map-wip { top: 226px; bottom: auto; }
+  .map-empty { left: 12px; right: 72px; top: auto; bottom: calc(max(12px, env(safe-area-inset-bottom)) + 130px); translate: 0 0; max-width: none; padding: 22px; }
+}

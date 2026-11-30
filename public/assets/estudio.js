@@ -434,6 +434,12 @@ function backTo() {
   if (cameFrom === '#/' || cameFrom === '#') return { href: '#/', name: 'Inicio' };
   return G?.shared ? { href: '#/guias', name: 'Guías' } : { href: '#/estudiar', name: 'Estudiar' };
 }
+// The way back to Studium, on every state of a guide (the audit of 2026-11-30: a guide not written yet had no bar and
+// no way back but the browser's).
+function backLink() {
+  const back = backTo();
+  return `<a class="lb-back" href="${esc(back.href)}" title="Volver a ${esc(back.name)} (la guía queda guardada)"><svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="lb-back-t">${esc(back.name)}</span></a>`;
+}
 function topbar() {
   const { of } = progress();
   const back = backTo();
@@ -467,7 +473,7 @@ function paint() {
   const r = root();
   scenes.clear();
   figs.clear();
-  if (!G.outline) { r.innerHTML = `<div class="lb-app" ${themeNow() ? `data-theme="${themeNow()}"` : ''}>${unwritten()}</div>`; return; }
+  if (!G.outline) { r.innerHTML = `<div class="lb-app" ${themeNow() ? `data-theme="${themeNow()}"` : ''} data-width="${widthNow()}" style="--lb-size:${16 + sizeNow()}px"><header class="lb-top">${backLink()}<span class="lb-title no-i18n">${esc(G.title)}</span><span class="lb-sp"></span></header><main class="lb-book">${unwritten()}</main></div>`; return; }
   prepareTerms();
   r.innerHTML = `<div class="lb-app" ${themeNow() ? `data-theme="${themeNow()}"` : ''} data-width="${widthNow()}" style="--lb-size:${16 + sizeNow()}px">${topbar()}${isHTML() ? `<main class="lb-book lb-htmlbook no-i18n" data-modo="${esc(modoOf())}">${htmlBookHTML()}</main>` : `<main class="lb-book no-i18n">${viewingHTML()}${opening()}${G.outline.temas.map(topicHTML).join('')}${finalHTML()}</main>`}
     ${G.readonly ? '' : '<button type="button" class="lb-ask" data-es="ask-open">Pedir un cambio a tu IA</button>'}${G.readonly ? '' : askPanel()}${G.shared ? '' : historyHTML()}</div>`;
@@ -588,8 +594,8 @@ function repaint() { const sc = scroller(); const y = sc?.scrollTop ?? window.sc
 function unwritten() {
   if (G.readonly) return '<section class="lb-open"><h1>Esta guía todavía no está escrita</h1></section>';
   return `<section class="lb-open"><p class="lb-kicker">${esc(G.course)}</p><h1>${esc(G.title)}</h1>
-      <p>Tu IA lee tu material y escribe la guía por temas, como un libro: cada concepto explicado, ejemplos resueltos juntos y preguntas como las de la evaluación, para responder ahí mismo.</p>
-      <div class="lb-card">${runHTML()}<p><button type="button" class="lb-btn primary" data-es="write">Escribir la guía</button></p><div data-live></div></div></section>`;
+      <p>${G.prefs?.sinMaterial ? 'Sin material: tu IA la escribe con lo que sabe del tema,' : 'Tu IA lee tu material y escribe la guía'} por temas, como un libro: cada concepto explicado, ejemplos resueltos juntos y preguntas como las de la evaluación, para responder ahí mismo.</p>
+      <div class="lb-card">${runHTML()}<p>${ai.ready() ? '<button type="button" class="lb-btn primary" data-es="write">Escribir la guía</button>' : '<a class="lb-btn primary" href="#/ajustes">Conectar una IA</a>'}</p><div data-live></div></div></section>`;
 }
 
 /* ---------- figures: the AI's own, the material's pictures, Mermaid and formulas ---------- */
@@ -1443,7 +1449,8 @@ const boxOf = (b) => b.closest('form, .lb-rest, .lb-card')?.querySelector('[data
 async function busy(b, work) {
   const was = b?.disabled; if (b) b.disabled = true;
   try { return await work(); } catch (e) {
-    console.error(e);
+    // What the person can fix (no AI, a cancel) is said on the page, not logged as an error of the page.
+    (e?.name === 'AIError' || e?.kind === 'cancel' ? console.warn : console.error)(e);
     const box = b ? boxOf(b) : null;
     const msg = e?.kind === 'cancel' ? 'Lo detuviste.' : e?.message || 'No se pudo.';
     if (box) box.innerHTML = `<p class="lb-warn">${e?.html ?? esc(msg)}</p>`; else ctx?.toast?.(msg);

@@ -102,6 +102,7 @@ export const TILE_NAMES = {
   grade: '¿Cuánto necesito?', shelf: 'Easter eggs', decor: 'Decoración',
 };
 let editing = false;
+let piMoreOpen = false;
 // What each tile is for, in one line, so similar tiles are told apart when adding them (his words: each one must
 // do something the others do not).
 export const TILE_WHY = {
@@ -158,14 +159,14 @@ function countdownTile(span) {
     return tile('countdown', span, `<h2>Tu próximo examen</h2>${s0 ? `<p class="muted">Según el calendario de finales, tu primer final sería <b>${esc(s0.c.name)}</b>, el ${esc(longDate(s0.f.date))} a las ${esc(s0.f.from)}. No todas las materias siguen la tabla: agrégalo si tu profesor lo confirma.</p>
       <div class="actions"><button class="button primary" data-final-home="${esc(s0.c.id)}">Agregarlo</button><a class="button ghost" href="#/horario">Ver ${sug.length > 1 ? `los ${sug.length} sugeridos` : 'el sugerido'}</a></div>`
       : `<p class="muted">Cuando agregues un examen, aquí ves cuánto falta y cómo prepararlo.</p>
-      <div class="actions"><a class="button primary" href="#/horario">Agregar un examen</a><a class="button ghost" href="#/estudiar/guia">Hacer una guía</a></div>`}`);
+      <div class="actions"><a class="button primary" href="#/horario/examen">Agregar un examen</a><a class="button ghost" href="#/estudiar/guia">Empezar una guía nueva</a></div>`}`);
   }
   const n = daysTo(next.date);
   const sub = next.own ? next.course ?? '' : [next.professor, next.term].filter(Boolean).join(' · ');
   return tile('countdown', span, `
     <p class="kicker d">Tu próximo examen · ${esc(longDate(next.date))}${next.time ? ` · ${esc(next.time)}` : ''}</p>
     <div class="countdown d" style="--d:26"><span class="big">${n === 0 ? 'Hoy' : n}<small>${n === 0 ? '' : n === 1 ? ' día' : ' días'}</small></span>
-      <h3>${next.own ? esc(next.text) : `${esc(next.course)}: ${esc(next.title)}`}</h3><p class="muted">${esc(sub)}</p></div>
+      <h3 class="no-i18n">${next.own ? esc(next.text) : `${esc(next.course)}: ${esc(next.title)}`}</h3><p class="muted no-i18n">${esc(sub)}</p></div>
     ${n > 0 ? `<p class="cd-plan d" style="--d:18">${n === 1 ? 'Queda un día: repasa lo esencial y duerme bien.' : `Te quedan <b>${n} días</b>: con una guía de estudio, un tema por día alcanza.`}</p>` : ''}
     ${sug.length ? `<p class="cd-plan d" style="--d:20"><a href="#/horario">${sug.length === 1 ? 'Hay un final sugerido' : `Hay ${sug.length} finales sugeridos`}</a> por agregar.</p>` : ''}
     <div class="actions d" style="--d:14">${next.own ? `<button class="button primary" data-study-for="${esc(next.id)}" data-course="${esc(next.course ?? '')}" data-title="${esc(next.text)}" data-date="${esc(next.date)}">Hacer su guía de estudio</button>`
@@ -236,7 +237,7 @@ function todosTile(span) {
   const left = todos.filter((t) => !t.done).length;
   return tile('todos', span, `<div class="pi-paper"><h2>Pendientes <small>${left ? `${left} por hacer` : todos.length ? 'todo hecho' : ''}</small></h2>
     ${order.length ? `<ul class="pi-list">${order.map((t) => `<li class="${t.done ? 'done' : ''} ${overdue(t) ? 'late' : ''}" data-todo="${esc(t.id)}">
-        <label><input type="checkbox" ${t.done ? 'checked' : ''} data-todo-check="${esc(t.id)}"><span class="pi-box" aria-hidden="true"></span><span class="pi-text">${esc(t.text)}</span></label>
+        <label><input type="checkbox" ${t.done ? 'checked' : ''} data-todo-check="${esc(t.id)}"><span class="pi-box" aria-hidden="true"></span><span class="pi-text no-i18n">${esc(t.text)}</span></label>
         ${t.due || t.label ? `<span class="pi-meta">${t.due ? `<span class="pi-due">${overdue(t) ? 'venció · ' : ''}${esc(dueText(t.due))}</span>` : ''}${t.label ? `<a class="pi-cls" href="#/horario">${esc(t.label)}</a>` : ''}${t.sched ? '<a class="pi-cls" href="#/horario" title="Está en tu horario">◷ en tu horario</a>' : ''}</span>` : ''}
         <button type="button" class="icon x" data-todo-remove="${esc(t.id)}" aria-label="Quitar este pendiente"><svg><use href="#i-x"/></svg></button></li>`).join('')}</ul>`
     : '<p class="pi-empty">Lo que tienes que hacer, a mano: «Leer el capítulo 3», «Entregar el deber de Redes»…</p>'}
@@ -249,7 +250,7 @@ function todosTile(span) {
         <input type="date" name="day" aria-label="Día"><input type="time" name="hour" aria-label="Hora" data-pi-hour>
         <select name="dur" aria-label="Cuánto dura" data-pi-hour><option value="30">30 min</option><option value="60" selected>1 hora</option><option value="90">1 h 30</option><option value="120">2 horas</option><option value="180">3 horas</option></select>
         <label class="pi-sched" data-pi-hour><input type="checkbox" name="sched" checked> Ponerlo en mi horario</label></div>
-      <details class="pi-more"><summary>Clase o meta</summary>
+      <details class="pi-more" ${piMoreOpen ? 'open' : ''}><summary>Clase o meta</summary>
         <label class="field"><span>Con una clase de tu horario</span><select name="cls" data-todo-classes><option value="">Ninguna</option></select></label>
         ${goals.length ? `<label class="field"><span>Cuenta para la meta</span><select name="goal"><option value="">Ninguna</option>${goals.filter((g) => !g.done).map((g) => `<option value="${esc(g.id)}">${esc(g.text)}</option>`).join('')}</select></label>` : ''}
       </details><button class="button primary small">Agregar</button></form></div>`, 'postit', 'id="todos-tile"');
@@ -262,7 +263,7 @@ function goalsTile(span) {
   return tile('goals', span, `<div class="goal-head"><div class="ring" style="--p:${p}">${done}/${goals.length}</div><div><h2>Metas</h2><p class="muted">${goals.length ? (done === goals.length ? 'Cumpliste todas. Pon la siguiente.' : 'Marca cada una cuando la cumplas.') : 'Lo grande que quieres lograr este semestre; los pendientes son sus pasos.'}</p></div></div>
     ${goals.length ? `<ul class="goals">${goals.map((g) => { const mine = prefs.get().todos.filter((t) => t.goal === g.id); const ok = mine.filter((t) => t.done).length; return `<li class="goal ${g.done ? 'done' : ''}" data-goal="${esc(g.id)}">
         <label><input type="checkbox" ${g.done ? 'checked' : ''} data-goal-check="${esc(g.id)}"><span class="box"><svg viewBox="0 0 24 24"><use href="#i-check"/></svg></span></label>
-        <span class="text">${esc(g.text)}${g.due ? ` <small class="muted">· para el ${esc(longDate(g.due))}</small>` : ''}${mine.length ? `<span class="goal-bar" title="${ok} de ${mine.length} pendientes hechos"><i style="width:${Math.round((100 * ok) / mine.length)}%"></i></span><small class="muted">${ok} de ${mine.length} pendientes</small>` : ''}</span>
+        <span class="text"><span class="no-i18n">${esc(g.text)}</span>${g.due ? ` <small class="muted">· para el ${esc(longDate(g.due))}</small>` : ''}${mine.length ? `<span class="goal-bar" title="${ok} de ${mine.length} pendientes hechos"><i style="width:${Math.round((100 * ok) / mine.length)}%"></i></span><small class="muted">${ok} de ${mine.length} pendientes</small>` : ''}</span>
         <button class="icon x" data-goal-remove="${esc(g.id)}" aria-label="Quitar esta meta"><svg><use href="#i-x"/></svg></button></li>`; }).join('')}</ul>` : ''}
     <form class="goal-add" id="goal-add"><input name="text" maxlength="140" placeholder="Nueva meta: «Aprobar Cálculo II con 8»" aria-label="Nueva meta" autocomplete="off"><input name="due" type="date" aria-label="Para cuándo (opcional)" title="Para cuándo (opcional)"><button class="button primary">Agregar</button></form>
     <p class="fine">Una meta avanza con los pendientes que cuentan para ella (elígela al crear un pendiente).</p>
@@ -358,14 +359,27 @@ function gradeMath(st) {
   const need = wLeft ? (Number(st.target) * total - sum) / wLeft : null;
   return { now, need, wLeft, total };
 }
+// What the numbers say, and what does not add up said plainly (the audit of 2026-11-30: parts summing 60 % gave a
+// «nota final», and wanting 15 out of 10 was accepted).
+const f2 = (n) => (Math.round(n * 100) / 100).toString();
+function gradeMsg(st, r) {
+  if (!r) return 'Escribe cuánto vale cada parte (en %) y la nota de las que ya tienes.';
+  if (Number(st.target) > Number(st.scale)) return `«Quiero» no puede pasar de ${st.scale}, la nota máxima.`;
+  if (r.total > 100.001) return `Las partes suman <b>${f2(r.total)} %</b>: revisa los porcentajes, deben sumar 100 %.`;
+  if (r.need === null) {
+    return r.total < 99.999
+      ? `Con lo que ya tiene nota (${f2(r.total)} %) vas en <b>${f2(r.now)}</b> de ${st.scale}. Falta ${f2(100 - r.total)} %: agrégalo como otra parte para saber cuánto necesitas.`
+      : `Tu nota final: <b>${f2(r.now)}</b> de ${st.scale}.`;
+  }
+  const missing = r.total < 99.999 ? ` Ojo: las partes suman ${f2(r.total)} %, no 100 %.` : '';
+  if (r.need <= 0) return `Ya alcanzaste ${st.target}: aunque saques 0 en lo que falta, llegas.${missing}`;
+  if (r.need > st.scale) return `Para llegar a ${st.target} necesitarías <b>${f2(r.need)}</b> en lo que falta (${f2(r.wLeft)} %), más que el máximo.${missing}`;
+  return `Necesitas <b>${f2(r.need)}</b> de ${st.scale} en lo que falta (${f2(r.wLeft)} %) para llegar a ${st.target}.${missing}`;
+}
 function gradeTile(span) {
   const st = gradeOf();
   const r = gradeMath(st);
-  const msg = !r ? 'Escribe cuánto vale cada parte (en %) y la nota de las que ya tienes.'
-    : r.need === null ? `Tu nota final: <b>${r.now.toFixed(2)}</b> de ${st.scale}.`
-      : r.need <= 0 ? `Ya alcanzaste ${st.target}: aunque saques 0 en lo que falta, llegas.`
-        : r.need > st.scale ? `Para llegar a ${st.target} necesitarías <b>${r.need.toFixed(2)}</b> en lo que falta (${r.wLeft} %), más que el máximo.`
-          : `Necesitas <b>${r.need.toFixed(2)}</b> de ${st.scale} en lo que falta (${r.wLeft} %) para llegar a ${st.target}.`;
+  const msg = gradeMsg(st, r);
   return tile('grade', span, `<h2>¿Cuánto necesito?</h2>
     <form class="grade" data-grade><div class="grade-top"><label>Sobre <input name="scale" type="number" min="1" max="100" value="${esc(st.scale)}"></label><label>Quiero <input name="target" type="number" min="0" step="0.1" value="${esc(st.target)}"></label></div>
       <div class="grade-rows">${st.rows.map((x, i) => `<div class="grade-row"><input name="name${i}" placeholder="Parte (Examen final…)" value="${esc(x.name)}" maxlength="40"><input name="w${i}" type="number" min="0" max="100" step="0.5" placeholder="%" value="${esc(x.w)}" aria-label="Cuánto vale (%)"><input name="g${i}" type="number" min="0" step="0.01" placeholder="nota" value="${esc(x.g)}" aria-label="Tu nota (vacía si falta)"></div>`).join('')}</div>
@@ -441,6 +455,12 @@ export function renderHome() {
   renderHomeSchedule($('#dash [data-home-schedule]')).then?.(() => { if (myFinals().length && document.querySelector('#dash [data-tile="countdown"]')) refreshTile('countdown'); fitTiles(); });
   fitTiles();
   $('#dash').classList.toggle('editing', editing);
+  // While personalizing, what is inside the tiles is paused and looks paused (his decision, 2026-11-30): nothing typed
+  // there is lost in silence. Only the quick links are edited in this mode.
+  for (const f of document.querySelectorAll('#dash .tile-body :is(input, textarea, select, button)')) {
+    const keep = f.closest('.ql-add, [data-link-remove]');
+    if (editing && !keep) { f.dataset.paused = ''; f.setAttribute('tabindex', '-1'); f.setAttribute('aria-disabled', 'true'); }
+  }
   $('#home-edit').textContent = editing ? 'Listo' : 'Personalizar';
   $('#home-edit').setAttribute('aria-pressed', String(editing));
   for (const el of document.querySelectorAll('[data-ambience-picker]')) renderAmbiences(el);
@@ -479,6 +499,30 @@ export function fitTiles(root = document) {
     }
     if (over()) t.classList.add('tiny');
   }
+}
+// How many rows a tile lacks to show everything it holds (the audit of 2026-11-30: «+3 más» grew two rows and showed
+// one more each time).
+function rowsMissing(it) {
+  const el = document.querySelector(`#dash [data-tile="${it.id}"]`);
+  const box = el?.classList.contains('postit') ? el.querySelector('.pi-paper') : el?.querySelector('.tile-body');
+  if (!el || !box) return 2;
+  for (const h of el.querySelectorAll('[data-fit-hidden]')) h.removeAttribute('data-fit-hidden');
+  el.querySelector('.tile-more')?.remove();
+  el.classList.remove('tight', 'tiny');
+  const need = box.scrollHeight - box.clientHeight;
+  const row = el.getBoundingClientRect().height / it.h;
+  return Math.max(1, Math.ceil(need / row));
+}
+export function growToFit(id) {
+  const items = layout(); const it = items.find((x) => x.id === id);
+  if (!it || it.h >= 12) return;
+  const add = rowsMissing(it);
+  const el = document.querySelector(`#dash [data-tile="${id}"]`);
+  const box = el?.classList.contains('postit') ? el.querySelector('.pi-paper') : el?.querySelector('.tile-body');
+  if (!box || box.scrollHeight <= box.clientHeight + 1) { fitTiles(); return; }
+  it.h = Math.min(12, it.h + add);
+  for (const o of items) if (o !== it && o.x < it.x + it.w && it.x < o.x + o.w && o.y >= it.y && o.y < it.y + it.h) o.y = it.y + it.h;
+  setTiles(grid.compact(items, it));
 }
 let fitTimer = 0;
 addEventListener('resize', () => { clearTimeout(fitTimer); fitTimer = setTimeout(() => fitTiles(), 150); });
@@ -524,6 +568,7 @@ function syncTimer() {
   $('#timer').classList.toggle('break', timer.mode === 'break');
   face.style.setProperty('--p', String(Math.round((timer.left / timer.total) * 100)));
   $('#timer-go').textContent = timer.running ? 'Pausar' : timer.left === timer.total ? 'Empezar' : 'Seguir';
+  titleClock();
 }
 function tickTimer() {
   timer.left = Math.max(0, Math.round((timer.end - Date.now()) / 1000));
@@ -534,10 +579,18 @@ function tickTimer() {
     timer.mode = timer.mode === 'study' ? 'break' : 'study';
     timer.total = timer.left = minutes(timer.mode);
     timer.end = Date.now() + timer.left * 1000;
-    ctx?.toast(timer.mode === 'break' ? 'Bloque cumplido. Cinco minutos de descanso.' : 'Descanso terminado. Otro bloque.');
+    ctx?.toast(timer.mode === 'break' ? `Bloque cumplido. ${prefs.get().focus.rest} ${prefs.get().focus.rest === 1 ? 'minuto' : 'minutos'} de descanso.` : 'Descanso terminado. Otro bloque.');
   }
-  document.title = timer.running ? `${$('#timer-left')?.textContent ?? ''} · Studium` : document.title;
   syncTimer();
+}
+// The clock in the tab's title while the timer runs; paused or reset, the page's own title comes back (the audit of
+// 2026-11-30: it stayed «24:41 · Studium»).
+const CLOCK_TITLE = /^d+:dd · Studium$/;
+let pageTitle = '';
+function titleClock() {
+  if (!CLOCK_TITLE.test(document.title)) pageTitle = document.title;
+  if (timer.running) document.title = `${$('#timer-left')?.textContent ?? ''} · Studium`;
+  else if (CLOCK_TITLE.test(document.title)) document.title = pageTitle || 'Studium';
 }
 
 /* ---------- settings ---------- */
@@ -617,7 +670,7 @@ document.addEventListener('input', (e) => {
   try { localStorage.setItem(GRADE, JSON.stringify(st)); } catch { /* this time only */ }
   const r = gradeMath(st);
   const out = f.querySelector('.grade-out');
-  if (out) out.innerHTML = !r ? 'Escribe cuánto vale cada parte (en %) y la nota de las que ya tienes.' : r.need === null ? `Tu nota final: <b>${r.now.toFixed(2)}</b> de ${st.scale}.` : r.need <= 0 ? `Ya alcanzaste ${st.target}: aunque saques 0 en lo que falta, llegas.` : r.need > st.scale ? `Para llegar a ${st.target} necesitarías <b>${r.need.toFixed(2)}</b> en lo que falta (${r.wLeft} %), más que el máximo.` : `Necesitas <b>${r.need.toFixed(2)}</b> de ${st.scale} en lo que falta (${r.wLeft} %) para llegar a ${st.target}.`;
+  if (out) out.innerHTML = gradeMsg(st, r);
 });
 document.addEventListener('click', (e) => {
   if (!e.target.closest?.('[data-grade-add]')) return;
@@ -670,6 +723,13 @@ document.addEventListener('toggle', async (e) => {
     sel.insertAdjacentHTML('beforeend', list.length ? list.map((c) => `<option value="${esc(c.id)}">${esc(`${c.name}${c.when ? ` (${c.when})` : ''}`)}</option>`).join('') : '<option value="" disabled>Tu horario está vacío</option>');
   } catch { /* without the schedule, no class */ }
 }, true);
+// What «Clase o meta» opens is never cut by the note: the tile grows to hold it (state kept: it opens again drawn).
+document.addEventListener('toggle', (e) => {
+  const more = e.target;
+  if (!more.classList?.contains('pi-more')) return;
+  piMoreOpen = more.open;
+  if (more.open) setTimeout(() => { const el = more.closest('[data-tile]'); const box = el?.querySelector('.pi-paper'); if (box && box.scrollHeight > box.clientHeight + 1) growToFit(el.dataset.tile); }, 60);
+}, true);
 // The career, from the university's own list: it sets «Mi malla» too (his words, 2026-11-20).
 async function fillCareer() {
   const box = document.querySelector('[data-career-pick]');
@@ -685,7 +745,8 @@ function secretsSection() {
   const stations = openStations();
   return `<section class="set glass" id="set-secrets"><h2>Tus secretos <small>${f.size} de ${EGGS.length}</small></h2>
     <p>Lo que desbloqueaste vive en tu Inicio, en «Easter eggs»: ahí se presiona cada cosa. La radio tiene ${stations.length} ${stations.length === 1 ? 'estación abierta' : 'estaciones abiertas'}; se cambia con su perilla del medio.</p>
-    <ul class="secrets">${EGGS.map((e) => (f.has(e.id) ? `<li><strong>${esc(e.name)}</strong><span>${esc(e.what)}</span></li>` : '<li class="locked"><strong>?</strong><span>Un secreto por encontrar.</span></li>')).join('')}</ul>
+    <ul class="secrets">${EGGS.filter((e) => f.has(e.id)).map((e) => `<li><strong>${esc(e.name)}</strong><span>${esc(e.what)}</span></li>`).join('')}</ul>
+    ${EGGS.length > f.size ? `<p class="fine">${EGGS.length - f.size === 1 ? 'Te falta un secreto por encontrar.' : `Te faltan ${EGGS.length - f.size} secretos por encontrar.`}</p>` : ''}
     ${skinOpen('doctor') ? `<fieldset class="seg"><legend>Cómo se viste Specter</legend>${Object.entries(SKINS).filter(([id]) => skinOpen(id)).map(([id, k]) => `<label><input type="radio" name="specter-skin" value="${id}" data-specter-skin ${specterSkin() === id ? 'checked' : ''}><span>${esc(k.name)}</span></label>`).join('')}</fieldset>` : ''}
     <div class="actions"><button class="button primary" data-shelf-show>Ver los Easter eggs en Inicio</button>${f.has('radio') && !radioOn() ? '<button class="button ghost" data-radio-add>Encender la radio</button>' : ''}</div></section>`;
 }
@@ -1159,6 +1220,8 @@ export function mountSpace(context) {
       const patch = { mode: t.dataset.setMode };
       if (t.dataset.setMode === 'metas' && !prefs.get().sound) patch.sound = true;
       prefs.set(patch); sfx.tick();
+      // «Paso a paso» promises a sound for each goal: it turns sounds on, and says so (the audit of 2026-11-30).
+      if (patch.sound) ctx?.toast('Sonidos encendidos: cada meta cumplida suena. Los apagas con el parlante de arriba.');
       for (const b of document.querySelectorAll('[data-set-mode]')) b.setAttribute('aria-checked', String(b.dataset.setMode === patch.mode));
       if (!$('#view-home').hidden && !t.closest('.onboard')) renderHome();
     }
@@ -1207,7 +1270,7 @@ export function mountSpace(context) {
     }
     if (t.dataset.tileGrow) {
       const items = layout(); const it = items.find((x) => x.id === t.dataset.tileGrow);
-      if (it) { it.h = Math.min(12, it.h + 2); for (const o of items) if (o !== it && o.x < it.x + it.w && it.x < o.x + o.w && o.y >= it.y && o.y < it.y + it.h) o.y = it.y + it.h; setTiles(grid.compact(items, it)); }
+      if (it) { it.h = Math.min(12, it.h + rowsMissing(it)); for (const o of items) if (o !== it && o.x < it.x + it.w && it.x < o.x + o.w && o.y >= it.y && o.y < it.y + it.h) o.y = it.y + it.h; setTiles(grid.compact(items, it)); }
       return;
     }
     if (t.dataset.tileHide) {
@@ -1253,7 +1316,11 @@ export function mountSpace(context) {
       if (ai.keyOf(t.dataset.aiKey)) testAI(t.dataset.aiKey);
     }
     if (t.dataset.focus) {
-      const f = { ...prefs.get().focus, [t.dataset.focus]: Number(t.value) };
+      // Inside what the field allows (5–90 to study, 1–30 to rest), shown back in the field.
+      const lim = t.dataset.focus === 'study' ? [5, 90] : [1, 30];
+      const v = Math.min(lim[1], Math.max(lim[0], Math.round(Number(t.value) || lim[0])));
+      t.value = String(v);
+      const f = { ...prefs.get().focus, [t.dataset.focus]: v };
       prefs.set({ focus: f });
       if (!timer.running) { Object.assign(timer, { mode: 'study', left: minutes('study'), total: minutes('study') }); }
       renderHome();

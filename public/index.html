@@ -98,6 +98,7 @@
 <nav class="tabbar glass" id="tabbar" aria-label="Secciones" hidden>
   <a href="#/" data-tab="home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11 12 4l8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>Inicio</a>
   <a href="#/estudiar" data-tab="contribute"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h10a4 4 0 0 1 4 4v12H9a4 4 0 0 1-4-4Zm0 12a4 4 0 0 1 4-4h10" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>Estudiar</a>
+  <a href="#/trabajos" data-tab="trabajos"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="7" width="16" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M4 12h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>Trabajos</a>
   <a href="#/grafo" data-tab="map"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="7" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="18" cy="6" r="2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="17" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 8.5l2.6 6M16.6 7.7l-3 6.6M8.4 6.8l7.6-.6" stroke="currentColor" stroke-width="2"/></svg>Grafo</a>
   <a href="#/clases" data-tab="profes"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4 20c1.5-4 4.5-6 8-6s6.5 2 8 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>Clases</a>
   <a href="#/comunidad" data-tab="comunidad"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="17" cy="9" r="2.4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3.5 19c.8-3.2 3-5 5.5-5s4.7 1.8 5.5 5M15 14.2c2.6-.4 4.6 1.2 5.5 4.3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>Comunidad</a>
@@ -318,7 +319,7 @@
   <p class="kicker"><a class="link" href="#/estudiar">← Estudiar</a></p>
   <div class="page-head">
     <h1>Guías</h1>
-    <a class="button primary" href="#/estudiar/guia"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>Hacer una guía</a>
+    <a class="button primary" href="#/estudiar/guia"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>Empezar una guía nueva</a>
     <label class="search glass"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="m16 16 4.5 4.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg><input id="q" type="search" placeholder="Busca una materia, un tema o un profe" aria-label="Buscar guías"></label>
   </div>
   <section class="my-guides" id="my-guides" hidden></section>
@@ -416,7 +417,7 @@
 <!-- Clases: what students tell of classes and professors (community.js) -->
 <main class="view page wide" id="view-profes" hidden>
   <div class="page-head">
-    <div><p class="kicker red" id="profes-where"></p><h1>Clases</h1></div>
+    <div><p class="kicker" id="profes-where"></p><h1>Clases</h1></div>
     <label class="search glass"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="m16 16 4.5 4.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg><input id="p-q" type="search" placeholder="Busca una materia o un profe" aria-label="Buscar clases y profes"></label>
   </div>
   <p class="lede-small">Lo que te hubiera gustado saber antes de inscribirte: si la recomiendan, cómo es la clase con cada profe, cuánto cambia según quién la dé, cómo enseña y cómo califica cada uno, lo bueno y lo que no tanto. Sirve sobre todo para elegir Humanidades, Sociales, Artes o Música. Lo cuentan otros estudiantes, anónimos salvo que firmen; hablan de las clases, nunca de la vida personal de nadie.</p>

@@ -67,9 +67,12 @@ try {
   await click('Siguiente'); await W(300);
   ok('5 · what enters', /Qué entra/.test(await head()), await head());
   await type('#eg-body textarea[name="scope"]', 'Desde derivadas parciales hasta Lagrange.');
+  await B.shot('04-que-entra');
+  await click('Siguiente'); await W(300);
+  // One question per screen (his rule): the kind of questions has its own step.
+  ok('5b · how the questions are, a screen of its own', /Cómo son las preguntas/.test(await head()), await head());
   await B.js(`document.querySelector('#eg-body input[name="p-style"][value="problems"]').click();`);
   await W(300);
-  await B.shot('04-que-entra');
   await click('Siguiente'); await W(300);
   ok('6 · how to study', /Cómo quieres estudiar/.test(await head()), await head());
   await B.js(`document.querySelector('#eg-body input[name="goal"][value="practice"]').click();`);
@@ -94,7 +97,9 @@ try {
   // The guide is opened by the study engine (estudio.js; tools/e2e/libro.mjs tests its reader and its changes).
   await B.wait(`document.querySelector('#tjg-body .lb-app')`);
   const empty = await B.js(`return document.querySelector('#tjg-body')?.innerText ?? ''`);
-  ok('not written yet: the study engine offers to write it, from the material', /Escribir la guía/.test(empty) && /tu material/.test(empty) && !/Pide a un amigo/.test(empty), empty.slice(0, 200));
+  // With no AI connected (this test), the button leads to connecting one instead of an error (the audit of 2026-11-30);
+  // the page keeps the reader's bar with its way back.
+  ok('not written yet: the study engine offers to write it, from the material', /Conectar una IA/.test(empty) && /tu material/.test(empty) && !/Pide a un amigo/.test(empty) && /^\s*Estudiar/.test(empty), empty.slice(0, 200));
   await B.shot('09-sin-escribir');
 
   // «Tus guías» and a draft, in Estudiar as in Trabajos

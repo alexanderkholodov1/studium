@@ -109,14 +109,15 @@ const wears = () => nodo?.face?.dataset.skin ?? '';
 function makeNodo() {
   const el = document.createElement('div');
   el.className = 'nodo';
-  el.innerHTML = SPECTER;
+  // Only his body takes the pointer (his words, 2026-11-30): the corners of his square let a click reach what is below.
+  el.innerHTML = `${SPECTER}<i class="nodo-hit" aria-hidden="true"></i>`;
   el.title = 'Specter';
   const face = el.querySelector('canvas');
   face.dataset.skin = specterSkin();
   front.append(el);
   const r = W < 720 ? 44 : 62;
   el.style.width = el.style.height = `${r * 2}px`;
-  nodo = { el, x: Math.min(W - r - 20, Math.max(r + 20, W * 0.12)), y: H - r - 34, vx: 0, vy: 0, r, m: r * r * 1.4, a: 0, va: 0, tier: 0, phase: 0, sq: 0, sqa: 0, kind: 'nodo',
+  nodo = { el, x: Math.min(W - r - 20, Math.max(r + 20, W * 0.12)), y: H - r - 34 - barLift(), vx: 0, vy: 0, r, m: r * r * 1.4, a: 0, va: 0, tier: 0, phase: 0, sq: 0, sqa: 0, kind: 'nodo',
     hop: performance.now() + rand(9000, 15000), blink: performance.now() + rand(1500, 4000), mood: '', moodUntil: 0, face };
   bodies.push(nodo);
   el.addEventListener('pointerdown', (e) => { e.preventDefault(); grab(nodo, e); });
@@ -624,7 +625,7 @@ function release() {
   b.vx = pointer.vx * k * 0.8; b.vy = pointer.vy * k * 0.8;
   b.va += (pointer.vx / b.r) * 0.004;
   // Thrown hard he gets dizzy; let go gently, glad.
-  if (b.kind === 'nodo') b.home = null;
+  if (b.kind === 'nodo') { b.home = null; droppedAt = performance.now(); }
   // Dropped on the decoration: he goes in (the grab's rubbing sound ends here too, or it would go on).
   if (b.kind === 'nodo' && drag.moved >= 4 && speed < 900 && (droppedOnCostume(b.x, b.y) || (chatty() && (droppedOnRadio(b.x, b.y) || droppedOnDecor(b.x, b.y))))) { sfx.release(0, b.r * 2); drag = null; root.classList.remove('grabbing'); return; }
   if (b.kind === 'nodo') { if (drag.moved < 4) poked(b); else if (speed > 900) { mood('dizzy', 2200); say(['¡Wiii!', 'Mareado…', '¡Otra vez!'][Math.floor(Math.random() * 3)], 1500); } else mood('glad', 900); }
@@ -683,8 +684,71 @@ function impact(b, speed, angle, other = null) {
   sfx.impact(b.r * 2, speed);
 }
 
+// What floats keeps off what is read (his words, 2026-11-30: «las burbujas sí deben estar atrás», and Specter, above
+// the text, «que se trate de apartar de los botones y texto donde puede»). Every second or so the page's text outside
+// the cards (which already hide what is behind them) is measured; a token over it is pushed gently to its nearest edge.
+const READ = 'h1, h2, h3, h4, p, li, dt, dd, label, blockquote, a.button, button, input, textarea, select, summary, .wordmark';
+let zones = [];
+let zonesAt = 0;
+function measureZones(now) {
+  if (now - zonesAt < 1200 && zones.length) return;
+  zonesAt = now;
+  const dy = back?.classList.contains('in-page') ? scrollY : 0;
+  const view = document.querySelector('main.view:not([hidden])') ?? document.body;
+  zones = [];
+  for (const el of view.querySelectorAll(READ)) {
+    if (el.closest('.glass, .tile, dialog, .card, [class*="card"]')) continue;
+    const r = el.getBoundingClientRect();
+    if (!r.width || !r.height || r.bottom < -60 || r.top > H + 60) continue;
+    zones.push({ l: r.left - 10, t: r.top + dy - 8, r: r.right + 10, b: r.bottom + dy + 8 });
+    if (zones.length > 80) break;
+  }
+}
+function keepOff(b, h) {
+  if (drag?.body === b) return;
+  for (const z of zones) {
+    if (b.x + b.r < z.l || b.x - b.r > z.r || b.y + b.r < z.t || b.y - b.r > z.b) continue;
+    // To the nearest side out of the block (left, right, up or down).
+    const out = [[z.l - b.r - b.x, 0], [z.r + b.r - b.x, 0], [0, z.t - b.r - b.y], [0, z.b + b.r - b.y]].sort((a, c) => Math.hypot(...a) - Math.hypot(...c))[0];
+    b.vx += out[0] * 3 * h; b.vy += out[1] * 3 * h;
+  }
+}
+// The phone's tab bar is the page's floor: Specter rests above it.
+const barLift = () => { const bar = document.querySelector('.tabbar'); if (!bar || getComputedStyle(bar).display === 'none') return 0; return Math.max(0, H - bar.getBoundingClientRect().top + 4 - 34 + 8); };
+const restY = (b) => H - b.r - 34 - barLift();
+// Specter: what is under his body (a button, a link, a line of text) makes him glide to the nearest free place on the
+// bottom edge; he stays where the person dropped him for a while, and where nothing is free he stays.
+const UNDER = 'a, button, input, select, textarea, label, summary, [role="button"], h1, h2, h3, h4, p, li, td, .tile, .glass';
+let lookAt = 0;
+let droppedAt = 0;
+function blockedAt(x, y, r) {
+  let n = 0;
+  for (const [ox, oy] of [[0, 0], [-0.5, 0.2], [0.5, 0.2], [0, -0.55], [0, 0.6]]) {
+    const px = x + ox * r; const py = y + oy * r;
+    if (px < 0 || py < 0 || px > W || py > H) continue;
+    const el = document.elementsFromPoint(px, py).find((e) => !e.closest('#play, #fx-top, .fx-top, .play'));
+    if (el?.closest(UNDER)) n += el.closest('a, button, input, select, textarea, label, summary, [role="button"]') ? 3 : 1;
+  }
+  return n;
+}
+function findPlace(now) {
+  if (!nodo || nodo.gone || nodo.fly || drag?.body === nodo || away || now - lookAt < 1500 || now - droppedAt < 9000) return;
+  lookAt = now;
+  const y = restY(nodo);
+  const here = blockedAt(nodo.home ?? nodo.x, y, nodo.r);
+  if (!here) return;
+  let best = null;
+  for (let x = nodo.r + 16; x <= W - nodo.r - 16; x += 36) {
+    const n = blockedAt(x, y, nodo.r);
+    const cost = n * 1000 + Math.abs(x - nodo.x);
+    if (n < here && (!best || cost < best.cost)) best = { x, cost };
+  }
+  if (best) { nodo.home = best.x; wake(); }
+}
 function step(h, now) {
   const t = now / 1000;
+  measureZones(now);
+  findPlace(now);
   const wv = wander();
   for (const b of bodies) {
     if (drag?.body === b) {
@@ -705,12 +769,13 @@ function step(h, now) {
       if (f.until && now > f.until) { b.fly = null; b.home = b.place ?? Math.max(b.r + 20, Math.min(W - b.r - 20, b.x)); }
     } else if (b.kind === 'nodo') {
       // Nodo floats: it rests a little above the bottom edge, bobbing, and glides back there as if under water.
-      const rest = H - b.r - 34 + Math.sin(t * 0.9) * 5;
+      const rest = restY(b) + Math.sin(t * 0.9) * 5;
       b.vy += (rest - b.y) * 5 * h;
       if (b.home != null) b.vx += (b.home - b.x) * 0.6 * h;
       const k = Math.exp(-2.4 * h); b.vx *= k; b.vy *= k;
       b.a = 0; b.va = 0;
     } else {
+      keepOff(b, h);
       const wx = Math.sin(t * 0.21 + b.phase) * wv; const wy = Math.cos(t * 0.17 + b.phase * 1.3) * wv;
       const ease = Math.min(1, 0.55 * h * (b.tier ? 1.6 : 1));
       b.vx += (wx - b.vx) * ease; b.vy += (wy - b.vy) * ease;

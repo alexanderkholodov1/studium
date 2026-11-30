@@ -123,7 +123,9 @@ function html() {
     ${note ? `<p class="am-note" role="status">${esc(note)}</p>` : ''}
     ${offer ? `<div class="am-offer" role="alert">${offer.self
     ? '<p><b>Ese es tu propio enlace.</b> Compártelo con quien quieras agregar.</p><p><button type="button" class="link" data-am="offer-close">Entendido</button></p>'
-    : offer.bad
+    : offer.notCode
+      ? '<p><b>Eso no es un enlace de amigo.</b> Se ve así: <span class="no-i18n">…/studium/#/amigos/</span> y un código largo de letras y números. Pídeselo a tu amigo en Comunidad → «Copiar mi enlace».</p><p><button type="button" class="link" data-am="offer-close">Entendido</button></p>'
+      : offer.bad
       ? '<p><b>Ese enlace de amigo ya no sirve.</b> Quizá lo cambió quien te lo pasó: pídele el nuevo.</p><p><button type="button" class="link" data-am="offer-close">Entendido</button></p>'
       : `<i class="am-av big" aria-hidden="true">${initial(offer.name)}</i><div><p><b class="no-i18n">${esc(offer.name)}</b> te propone ser amigos en Studium.</p>
         <p class="fine">Al aceptar, cada uno ve el nombre del otro y pueden invitarse a trabajos. Nada más: no ven tu correo, tu horario ni tus notas.</p>
@@ -137,8 +139,8 @@ function html() {
     <div class="am-share">
       <h3>Tu enlace de amigo</h3>
       ${code ? `<p class="am-link"><code class="no-i18n">${esc(linkOf(code))}</code></p>
-        <p><button type="button" class="button primary small" data-am="copy">Copiar mi enlace</button> <button type="button" class="link" data-am="renew">Cambiar mi enlace</button></p>
-        <p class="fine">Quien lo abra y acepte queda como tu amigo: compártelo solo con quien quieras. Si se lo pasaste a alguien por error, cámbialo: el anterior deja de servir. Tus amigos te ven como <b class="no-i18n">${esc(name)}</b> (lo cambias en Inicio, en «Cómo te llamamos»).</p>`
+        <p class="am-acts"><button type="button" class="button primary small" data-am="copy">Copiar mi enlace</button><button type="button" class="link" data-am="renew">Cambiar mi enlace</button></p>
+        <p class="fine">Quien lo abra y acepte queda como tu amigo: compártelo solo con quien quieras. Si se lo pasaste a alguien por error, cámbialo: el anterior deja de servir. Tus amigos te ven como <b class="no-i18n">${esc(name)}</b>${String(auth.currentUser?.email ?? '').split('@')[0] === name ? ', que sale de tu correo: pon cómo quieres que te llamen' : ''} (lo cambias en <a href="#/ajustes">Ajustes → Tú</a>, en «Cómo te llamamos»).</p>`
     : '<p class="fine">Preparando tu enlace…</p>'}
       <form class="am-code" data-am-form><label class="field"><span>¿Te pasaron un enlace o un código?</span><input name="code" autocomplete="off" spellcheck="false" placeholder="Pégalo aquí"></label><button type="submit" class="button ghost small">Agregar</button></form>
       ${error ? `<p class="tj-warn" role="alert">${esc(error)}</p>` : ''}
@@ -193,6 +195,8 @@ export function mountFriends(toast) {
     ev.preventDefault();
     const code = codeIn(form.code.value);
     if (!code) return;
+    // Something that is not a friend's code is said as such, not as an expired link.
+    if (!/^[w-]{16,}$/.test(code)) { state.error = ''; state.offer = { notCode: true }; paint(); return; }
     const who = await codeInfo(code);
     state.error = '';
     state.offer = !who ? { bad: true } : who.uid === uid() ? { self: true } : who;

@@ -57,7 +57,7 @@ try {
   await B.shot('01-archivo');
   for (let i = 0; i < 12 && !/Todo listo/.test(await step()); i += 1) {
     const h = await step();
-    if (/Cómo van a trabajar/.test(h)) await B.shot('02-como-trabajan');
+    if (/Van a usar GitHub/.test(h)) await B.shot('02-como-trabajan');
     if (/Tu IA/.test(h)) await B.shot('03-tu-ia');
     await next();
   }
@@ -84,14 +84,14 @@ try {
   await B.js(`[...document.querySelectorAll('.tj-wizard button')].find((b) => /pegar el texto/.test(b.textContent)).click();`);
   await W(300);
   await B.js(`document.querySelector('.tj-wizard textarea').value = 'Enunciado corto de prueba.';`);
-  for (let i = 0; i < 12 && !/Cómo van a trabajar/.test(await step()); i += 1) await next();
+  for (let i = 0; i < 12 && !/Van a usar GitHub/.test(await step()); i += 1) await next();
   await B.js(`document.querySelector('input[data-tj="share-git"][value="github"]').click();`); await W(400);
   await B.js(`document.querySelector('input[data-tj="share-repo"][value="newrepo"]').click();`); await W(400);
   await B.js(`document.querySelector('input[name="repoBy"][value="token"]').click();`); await W(400);
   await B.shot('06-repo-nuevo');
   ok('the GitHub questions show one after another', await B.js(`return !!document.querySelector('input[name="repoName"]') && !document.body.innerText.includes('Drive')`));
   await next();
-  ok('a missing key is said at that question, not at the end', /Pega la clave de GitHub/.test(await B.js(`return document.querySelector('.tj-warn')?.innerText ?? ''`)) && /Cómo van a trabajar/.test(await step()));
+  ok('a missing key is said at that question, not at the end', /Pega la clave de GitHub/.test(await B.js(`return document.querySelector('.tj-warn')?.innerText ?? ''`)) && /Van a usar GitHub/.test(await step()));
   await B.js(`document.querySelector('input[name="repoBy"][value="bridge"]').click();`); await W(400);
   for (let i = 0; i < 12 && !/Todo listo/.test(await step()); i += 1) await next();
   await B.js(`document.querySelector('.tj-wizard [type=submit]').click();`);

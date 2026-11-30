@@ -82,7 +82,7 @@ function place(el, anchor) {
   const r = anchor.getBoundingClientRect();
   const w = el.offsetWidth; const h = el.offsetHeight;
   const below = r.bottom + 14 + h < innerHeight;
-  const x = Math.max(12, Math.min(innerWidth - w - 12, r.left + r.width / 2 - w / 2));
+  const x = Math.max(12, Math.min(document.documentElement.clientWidth - w - 12, r.left + r.width / 2 - w / 2));
   const y = below ? r.bottom + 14 : r.top - h - 14;
   el.style.left = `${x + scrollX}px`;
   el.style.top = `${y + scrollY}px`;

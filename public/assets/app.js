@@ -191,7 +191,6 @@ const MESSAGES = {
   'resource-exhausted': 'Studium llegó por hoy al límite gratis de su base de datos. Lo que tienes en este navegador sigue aquí; vuelve a probar más tarde.',
   'deadline-exceeded': 'La base de datos tardó demasiado en responder. Vuelve a probar en un momento.',
   'auth/user-token-expired': 'Tu sesión ya no es válida (cambió tu contraseña o tu cuenta). Vuelve a entrar.',
-  'auth/user-not-found': 'Esa cuenta ya no existe.',
   'auth/requires-recent-login': 'Por seguridad, vuelve a entrar con tu contraseña y repite esto.',
 };
 const explain = (error) => MESSAGES[error?.code] ?? 'Algo falló. Vuelve a intentarlo en un momento.';
@@ -244,7 +243,8 @@ $('#auth-form').addEventListener('submit', (event) => {
   const password = $('#password').value;
   // The accepted domains are read only after signing in, so that the page never reveals them: a new account is
   // checked right after it is created, and deleted at once when its address belongs to no community.
-  if (password.length < 6) return say('#auth-msg', 'La contraseña debe tener al menos 6 caracteres.');
+  if (!email) { $('#email').focus(); return say('#auth-msg', 'Escribe tu correo.'); }
+  if (password.length < 6) { $('#password').focus(); return say('#auth-msg', 'La contraseña debe tener al menos 6 caracteres.'); }
   say('#auth-msg', '');
   busy($('#auth-submit'), async () => {
     try {
@@ -304,7 +304,9 @@ document.addEventListener('visibilitychange', () => {
 });
 
 // Signing out forgets the keys on this device; the account keeps them encrypted, and signing in brings them back.
-const leave = () => vault.signedOut().catch(() => {}).then(() => signOut(auth)).then(() => { prefs.detach(); location.hash = '#/'; });
+// Leaving empties the sign-in form: on a shared computer the next person never finds the password typed (the audit of
+// 2026-11-30).
+const leave = () => vault.signedOut().catch(() => {}).then(() => signOut(auth)).then(() => { prefs.detach(); $('#auth-form')?.reset(); say('#auth-msg', ''); location.hash = '#/'; });
 for (const id of ['#sign-out', '#verify-other', '#denied-out']) $(id).addEventListener('click', leave);
 
 /* ---------- data ---------- */
@@ -479,11 +481,16 @@ $('#announce-close').addEventListener('click', () => { sessionStorage.setItem('s
 const isMember = (user) => !!user && (role.admin || (allowed(user.email) && (!confirmEmail() || user.emailVerified)));
 let routing = 0;
 let pending = '';
+let lastPage = null;
 async function route() {
   const ticket = ++routing;
   const user = auth.currentUser;
   const [, page = '', ...rest] = location.hash.replace(/^#\/?/, '#/').split('/');
   const arg = rest.map(decodeURIComponent);
+  // A window left open does not follow the person to another page (the audit of 2026-11-30: Feedback opened on Mi malla
+  // stayed over Inicio). What is new closes itself when it sends you somewhere.
+  if (page !== lastPage) for (const d of document.querySelectorAll('dialog[open]')) if (!d.matches('.news-window')) d.close();
+  lastPage = page;
   root.style.removeProperty('--a');
   if (!user) {
     document.title = 'Studium';
@@ -551,7 +558,15 @@ async function route() {
       return;
     }
     const views = {
-      horario: ['horario', 'Mi horario', renderSchedule],
+      // «Agregar un examen» (Inicio) lands on the form that adds it, not on top of the page (the audit of 2026-11-30).
+      horario: ['horario', 'Mi horario', () => Promise.resolve(renderSchedule()).then(() => {
+        if (arg[0] !== 'examen') return;
+        const f = document.querySelector('#horario [data-event-add]');
+        if (!f) return;
+        f.scrollIntoView({ block: 'center', behavior: 'instant' });
+        if (f.kind) f.kind.value = [...f.kind.options].find((o) => /exam/i.test(o.value))?.value ?? f.kind.value;
+        f.text?.focus({ preventScroll: true });
+      })],
       malla: ['malla', 'Mi malla', renderMalla],
       'guia-estudiante': ['student', 'Guía del estudiante', () => renderStudentGuide(arg[0])],
       grafo: arg[0] === 'documentos' ? ['library', 'Documentos', renderLibrary] : ['map', 'Grafo', () => openMap(arg.join('/'))],
@@ -594,7 +609,7 @@ async function route() {
       return;
     }
     if (page === 'estudiar' && arg[0] === 'guia') {
-      document.title = `${t('Hacer una guía')} · Studium`;
+      document.title = `${t('Empezar una guía nueva')} · Studium`;
       // Never the previous guide's last screen; the questions of this draft stay if they are already there.
       if (!$('#eg-body #tj-wizard')) $('#eg-body').innerHTML = '<p class="status">Cargando…</p>';
       show('estudio');
