@@ -28,6 +28,7 @@ import { loadLearned, lessonsOf, proposeLessons } from './aprendizajes.js';
 import { escenaHTML, escenaShow, cleanEscena } from './escena.js';
 import { prefs } from './prefs.js';
 import { infoButton } from './docs.js';
+import { exportHTML, exportPDF } from './exporta.js';
 
 // «Estudiar» keeps its guides where trabajos are kept (a trabajo whose prefs say kind «estudio», for one person), and
 // asks its questions here; since 2026-11-28 (his words: «Haz un motor nuevo para estudios, trabajos es muy distinto»)
@@ -1032,6 +1033,9 @@ const TJ_QUESTIONS = [
   // One question per screen (his rule, 2026-11-22; the audit of 2026-11-30 found two on this one).
   { key: 'balance', ask: '¿Entender o hacer?', hint: 'Así la guía sabe cuánto explicar.', input: 'balance' },
   { key: 'work', ask: '¿Van a usar GitHub?', hint: 'Si el trabajo tiene código: así la guía sabe cómo comparten el trabajo.', input: 'work' },
+  // The citation of AI use (his words, 2026-11-22 and 2026-11-30: «puede ser importante en algunos casos»): asked when
+  // the trabajo is created, not hidden at the end.
+  { key: 'cite', ask: '¿Tienen que citar el uso de IA?', hint: 'Algunos cursos piden decir cómo usaron la IA y con qué instrucciones.', input: 'cite' },
   { key: 'ai', ask: 'Tu IA para este trabajo', input: 'ai' },
   { key: 'prefs', ask: '¿Cómo quieres la guía?', hint: 'Elige lo que prefieras; lo demás queda como viene.', input: 'prefs' },
   { key: 'parts', ask: '¿Cuántos son en el grupo?', hint: 'La guía se divide en una parte por persona.', input: 'count' },
@@ -1039,7 +1043,7 @@ const TJ_QUESTIONS = [
   { key: 'deadline', ask: '¿Cuándo es la entrega?', input: 'date', optional: true },
   { key: 'ready', ask: 'Todo listo', input: 'ready' },
 ];
-export const PREF_DEFAULT = { goal: 'solve', goalNote: '', balance: 'both', share: 'each', repoUrl: '', template: 'cuaderno', writeAll: 'all', tone: 'balanced', level: 'zero', length: 'normal', text: 'some', cards: true, defense: true, practice: false, visuals: true, note: '' };
+export const PREF_DEFAULT = { goal: 'solve', goalNote: '', balance: 'both', share: 'each', repoUrl: '', template: 'cuaderno', writeAll: 'all', tone: 'balanced', level: 'zero', length: 'normal', text: 'some', cards: true, defense: true, practice: false, visuals: true, note: '', cite: 'si' };
 // A study guide, one question per screen: what, for which evaluation, when, the material, what enters, how to study,
 // the AI, how the guide should be. Only the course is needed; everything else has a default or «Saltar».
 const STUDY_QUESTIONS = [
@@ -1352,6 +1356,11 @@ function renderDraft(error = '') {
       ${draft.prefs.share === 'repo' ? `<label class="field"><span>El enlace del repo</span><input class="tj-input" name="repoUrl" value="${esc(draft.prefs.repoUrl)}" placeholder="https://github.com/usuario/repo" autocomplete="off"></label>` : ''}
       ${draft.prefs.share === 'newrepo' ? newRepoHTML() : ''}
       ${share === 'github' && ai.bridgeOf()?.token && !ai.bridgeOld() ? toolsHTML('github') : ''}`;
+  }
+  if (q.input === 'cite') {
+    const on = (draft.prefs.cite ?? 'si') === 'si';
+    const pick = (v, label, note, sel) => `<label class="tj-pick ${sel ? 'on' : ''}"><input type="radio" name="cite" value="${v}" data-tj-pref="cite" ${sel ? 'checked' : ''}> <span><b>${esc(label)}</b><br><small>${esc(note)}</small></span></label>`;
+    control = `<div class="tj-goals">${pick('si', 'Sí, armen la cita', 'Studium guarda qué IA usó cada uno y con qué instrucciones, y arma el documento de cita: va al final de la guía y dentro de lo que exporten.', on)}${pick('no', 'No hace falta', 'Igual se guarda qué IA se usó, por si después la necesitan; la cita no va en lo que exporten.', !on)}</div>`;
   }
   if (q.input === 'balance') {
     const seg = (key, choices) => `<div class="tj-seg" role="radiogroup">${choices.map(([v, label]) => `<label class="${draft.prefs[key] === v ? 'on' : ''}"><input type="radio" name="p-${key}" value="${v}" data-tj-pref="${key}" ${draft.prefs[key] === v ? 'checked' : ''}> ${esc(label)}</label>`).join('')}</div>`;
@@ -1851,6 +1860,7 @@ function topbar() {
       <span class="pct" title="${s ? 'Conceptos que ya entiendes' : 'Pasos hechos por el grupo'}">${s ? pct(all.filter((x) => mark(x.id).u).length, all.length) : total}%</span>
       <select data-tj-template aria-label="Plantilla de la guía">${Object.entries(TEMPLATES).map(([k, v]) => `<option value="${k}" ${templateOf() === k ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select>
       <button type="button" data-tj="theme" title="Cambiar entre claro y oscuro">${themeNow() === 'dark' ? 'Claro' : 'Oscuro'}</button>
+      ${T.outline ? `<details class="tj-export"><summary title="Descargar la guía">Exportar</summary><div class="tj-export-menu"><button type="button" data-tj="export-html">En HTML</button><button type="button" data-tj="export-pdf">En PDF</button>${s ? '' : '<button type="button" data-tj="cite">La cita del uso de IA (.md)</button>'}</div></details>` : ''}
     </div><div class="prog" style="width:${s ? pct(all.filter((x) => mark(x.id).u).length, all.length) : total}%"></div></nav>`;
 }
 
@@ -3092,6 +3102,14 @@ function wire(root) {
     }
     if (kind === 'check-gh') { await busy(b, checkGitHub).catch((e) => say('#tj-gh-status', e.message)); return; }
     if (kind === 'forget-token') { ai.setKey('github', ''); repaint(); return; }
+    // Taking the guide out (his words, 2026-11-30); a trabajo that asked for it carries the citation of AI use at the end.
+    if (kind === 'export-html' && T) {
+      b.closest('details')?.removeAttribute('open');
+      const cite = !study() && T.prefs?.cite !== 'no' ? `<section class="sec"><h2>Uso de inteligencia artificial</h2><pre style="white-space:pre-wrap;font:14px/1.5 var(--body)">${esc(citation())}</pre></section>` : '';
+      await exportHTML({ root: gRoot().querySelector('.tjg-app'), title: `${T.title}${T.course ? ` · ${T.course}` : ''}`, extra: cite });
+      return;
+    }
+    if (kind === 'export-pdf' && T) { b.closest('details')?.removeAttribute('open'); exportPDF(gRoot().querySelector('.tjg-app')); return; }
     if (kind === 'cite') { download(`uso-de-ia-${T.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40)}.md`, citation()); }
   });
 }

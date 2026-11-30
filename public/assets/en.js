@@ -1630,3 +1630,4 @@ Object.assign(EN, {
  "Entrar más simple": "Signing in, simpler",
  "Ya no hace falta confirmar el correo para entrar.": "Confirming your email to sign in is no longer needed."
 });
+Object.assign(EN, { 'Descargar en HTML': 'Download as HTML', 'Guardar en PDF': 'Save as PDF', 'Exportar': 'Export', 'En HTML': 'As HTML', 'En PDF': 'As PDF', 'La cita del uso de IA (.md)': 'The citation of AI use (.md)', '¿Tienen que citar el uso de IA?': 'Do you have to cite your use of AI?', 'Algunos cursos piden decir cómo usaron la IA y con qué instrucciones.': 'Some courses ask you to say how you used AI and with which instructions.', 'Sí, armen la cita': 'Yes, build the citation', 'No hace falta': 'Not needed', 'Una figura interactiva: se ve en Studium.': 'An interactive figure: see it in Studium.' });

@@ -131,6 +131,15 @@ try {
   ok('⋯ changes the theme of the guide', await B.js(`return document.querySelector('.lb-app').dataset.theme === 'dark'`));
   await B.shot('05-oscuro');
   await B.js(`document.querySelector('.lb-more').open = true; document.querySelector('[data-es="theme"][data-v="light"]').click(); return 1;`); await W(300);
+  // Taking the guide out (his words, 2026-11-30): one HTML file with the guide's text and Studium's look, no buttons.
+  const exported = await B.js(`let got = null; const orig = URL.createObjectURL; URL.createObjectURL = (b) => { got = b; return orig.call(URL, b); }; const click = HTMLAnchorElement.prototype.click; let name = ''; HTMLAnchorElement.prototype.click = function () { name = this.download; };
+    document.querySelector('.lb-more').open = true; document.querySelector('.lb-menu [data-es="export-html"]').click();
+    for (let i = 0; i < 50 && !got; i += 1) await new Promise((r) => setTimeout(r, 100));
+    URL.createObjectURL = orig; HTMLAnchorElement.prototype.click = click;
+    const t = got ? await got.text() : ''; const title = document.querySelector('.lb-open h1, .lb-book h1')?.textContent.trim() ?? '';
+    return { name, size: t.length, css: /<style>[\\s\\S]{2000,}/.test(t), buttons: (t.match(/<button/g) || []).length, title: !!title && t.includes(title) };`);
+  ok('«Descargar en HTML» gives one page with the guide and the look of Studium, without buttons', exported.name.endsWith('.html') && exported.size > 20000 && exported.css && exported.buttons === 0 && exported.title, JSON.stringify(exported));
+  ok('…and «Guardar en PDF» is offered beside it', await B.js(`return !!document.querySelector('.lb-menu [data-es="export-pdf"]')`));
 
   // --- «Pedir un cambio a tu IA», through a simulated bridge.
   const libroB = { ...outline, hilo: 'NUEVO HILO', temas: outline.temas.map((t) => ({ ...t, titulo: `${t.titulo} (nuevo)` })) };

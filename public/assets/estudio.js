@@ -19,6 +19,7 @@ import * as V from './versiones.js';
 import * as HG from './guia-html.js';
 import * as voz from './voz.js';
 import { tape, experimental } from './wip.js';
+import { exportHTML, exportPDF, download, slug } from './exporta.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -459,6 +460,8 @@ function topbar() {
         <button type="button" class="lb-mi" data-es="ask-open">Pedir un cambio a tu IA</button>
         ${canUndo() ? '<button type="button" class="lb-mi" data-es="undo">Deshacer el último cambio</button>' : ''}`}
         ${G.shared ? '' : '<button type="button" class="lb-mi" data-es="hist-open">Historial de versiones</button>'}
+        <button type="button" class="lb-mi" data-es="export-html">Descargar en HTML</button>
+        <button type="button" class="lb-mi" data-es="export-pdf">Guardar en PDF</button>
         <a class="lb-mi" href="${esc(back.href)}">Volver a ${esc(back.name)}</a>
       </div></details>
     </header>
@@ -1520,6 +1523,15 @@ function wire(r) {
     if (kind === 'listen-prev') { listenMove(L$ && L$.i > 2 ? 0 : -1); return; }
     if (kind === 'listen-back') { listenJump(-1); return; }
     if (kind === 'listen-skip') { if (L$?.thinking) { L$.skipWait = true; return; } listenJump(1); return; }
+    // Taking the guide out (his words, 2026-11-30): a page of its own, or the browser's «Guardar como PDF». A guide brought
+    // as an HTML page goes out as the page it is.
+    if (kind === 'export-html') {
+      $('.lb-more', r)?.removeAttribute('open');
+      if (isHTML()) { download(`${slug(G.title)}.html`, G.html ?? '', 'text/html'); return; }
+      await exportHTML({ root: $('.lb-app', r), title: `${G.title}${G.course ? ` · ${G.course}` : ''}`, frameHTML: (f) => (f.dataset.figura ? figs.get(f.dataset.figura) ?? null : null) });
+      return;
+    }
+    if (kind === 'export-pdf') { $('.lb-more', r)?.removeAttribute('open'); exportPDF($('.lb-app', r)); return; }
     if (kind === 'hist-open') { $('.lb-more', r)?.removeAttribute('open'); const p = $('.lb-histpanel', r); if (p) { p.outerHTML = historyHTML(); $('.lb-histpanel', r).hidden = false; } return; }
     if (kind === 'hist-close') { $('.lb-histpanel', r).hidden = true; return; }
     if (kind === 'hist-see') {
