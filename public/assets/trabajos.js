@@ -1313,8 +1313,11 @@ function renderDraft(error = '') {
     // Short on purpose (his words: «muy larga, mucho texto»): who writes, who answers, where; the rest folded.
     if (!draft.foldersRead && ai.connected().some((w) => w.startsWith('bridge:'))) { draft.foldersRead = true; ai.bridgeFolders().then(() => { if (draft && questionsOf(draft)[draft.at].input === 'ai') renderDraft(); }).catch(() => {}); }
     const an = analyze([...draft.files, ...(draft.kept?.files ?? [])], draft.text, draft.kept?.chars ?? 0);
-    const best = options(an)[0];
     const ways = ai.connected();
+    // A trabajo in a folder of the computer, or a bridge already connected, is work for the bridge: never suggest an AI
+    // that cannot reach the folder (his report, 2026-11-30: «Sugerida: Gemini» with a local folder and Claude Code on).
+    const local = (draft.workspace && draft.workspace !== 'temp') || ways.some((w) => w.startsWith('bridge:'));
+    const best = local ? options(an).find((o) => o.id === 'bridge') : options(an)[0];
     const writer = ai.choice('solution').provider;
     const tutor = ai.choice('tutor').provider;
     hint = '';
@@ -1433,10 +1436,16 @@ function renderDraft(error = '') {
       </div>
     </form>`;
   root.querySelector('.tj-input, .tj-paste')?.focus({ preventScroll: true });
-  // Each step opens at its top, its title never under the nav (the audit of 2026-11-30).
-  const top = root.getBoundingClientRect().top + scrollY - 90;
-  if (Math.abs(scrollY - Math.max(0, top)) > 4) window.scrollTo({ top: Math.max(0, top), behavior: 'instant' });
+  // Each step opens at its top, its title never under the nav (the audit of 2026-11-30); a change inside the same step
+  // (a permission, an account) keeps the place (his report, 2026-11-30: the page jumped away from what he changed).
+  const step = `${draft.id ?? ''}:${draft.at}`;
+  if (step !== shownStep) {
+    shownStep = step;
+    const top = root.getBoundingClientRect().top + scrollY - 90;
+    if (Math.abs(scrollY - Math.max(0, top)) > 4) window.scrollTo({ top: Math.max(0, top), behavior: 'instant' });
+  }
 }
+let shownStep = '';
 // The courses Studium knows (the graph), offered while typing which one.
 function coursesList() {
   const names = [...new Set((ctx?.state?.graph?.nodes ?? []).filter((n) => n.type === 'course').map((n) => n.name))].sort((a, b) => a.localeCompare(b, 'es'));
