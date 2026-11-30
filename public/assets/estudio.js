@@ -21,6 +21,7 @@ import * as voz from './voz.js';
 import { tape, experimental } from './wip.js';
 import { exportHTML, exportPDF, download, slug } from './exporta.js';
 import { kudosBox, kudosTally, ensureKudos } from './community.js';
+import * as TPL from './plantillas.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -91,7 +92,7 @@ async function loadShared(id) {
   const docs = (await getDocs(collection(db, 'publicas', id, 'hitos')).catch(() => null))?.docs ?? [];
   const chapters = {};
   for (const h of docs) { try { chapters[h.id] = JSON.parse(await unpack(h.data().data)); } catch { /* unreadable */ } }
-  return shape({ id, owner: d.owner, ownerName: d.ownerName ?? '', title: d.title, course: d.course ?? '', deadline: d.deadline ?? '', prefs: { visibility: d.visibility, reacciones: d.reacciones !== false }, statement: '', read: {}, readonly: true, shared: true, raw, chapters });
+  return shape({ id, owner: d.owner, ownerName: d.ownerName ?? '', title: d.title, course: d.course ?? '', deadline: d.deadline ?? '', prefs: { visibility: d.visibility, reacciones: d.reacciones !== false, plantilla: d.plantilla ?? '' }, estilo: d.estilo ?? '', statement: '', read: {}, readonly: true, shared: true, raw, chapters });
 }
 // The book as the reader draws it: a guide in the «libro» format as it is; an older one converted.
 function shape(g) {
@@ -456,6 +457,7 @@ function topbar() {
         <div class="lb-row"><span>Tema</span>${[['', 'Como Studium'], ['light', 'Claro'], ['dark', 'Oscuro']].map(([v, n]) => `<button type="button" class="lb-chip ${themeNow() === v ? 'on' : ''}" data-es="theme" data-v="${v}">${n}</button>`).join('')}</div>
         <div class="lb-row"><span>Letra</span><button type="button" class="lb-chip" data-es="size" data-v="-1">A−</button><button type="button" class="lb-chip" data-es="size" data-v="1">A+</button></div>
         <div class="lb-row"><span>Ancho del texto</span>${[['amplio', 'Amplio'], ['columna', 'Columna']].map(([v, n]) => `<button type="button" class="lb-chip ${widthNow() === v ? 'on' : ''}" data-es="width" data-v="${v}">${n}</button>`).join('')}</div>
+        ${isHTML() ? '' : tplRowHTML()}
         ${G.readonly ? '' : `<div class="lb-row"><span>Quién la ve</span>${[['private', 'Solo tú'], ['link', 'Con el enlace'], ['public', 'Todo Studium']].map(([v, n]) => `<button type="button" class="lb-chip ${(G.prefs.visibility ?? 'private') === v ? 'on' : ''}" data-es="vis" data-v="${v}">${n}</button>`).join('')}</div>
         ${isHTML() ? `<div class="lb-row"><span>Cómo se ve</span>${[['studium', 'Adaptada a Studium'], ['tal-cual', 'Tal cual']].map(([v, n]) => `<button type="button" class="lb-chip ${modoOf() === v ? 'on' : ''}" data-es="modo" data-v="${v}">${n}</button>`).join('')}</div>` : ''}
         <button type="button" class="lb-mi" data-es="ask-open">Pedir un cambio a tu IA</button>
@@ -470,6 +472,50 @@ function topbar() {
       <ol>${G.outline.temas.map((t, i) => `<li><a href="#lb-${esc(t.id)}" data-es="go" data-lb-tema="${esc(t.id)}" class="${isGot(t.id) ? 'read' : ''}"><span class="lb-n">${i + 1}</span>${esc(t.titulo)}</a>
         ${G.topics[t.id] ? `<ol>${t.secciones.filter((s) => G.topics[t.id].secciones.some((x) => x.id === s.id)).map((s) => `<li><a href="#lb-${esc(s.id)}" data-es="go">${esc(s.titulo)}</a></li>`).join('')}</ol>` : ''}</li>`).join('')}
         ${isHTML() ? '' : '<li><a href="#lb-final" data-es="go"><span class="lb-n">✓</span>Simulacro y tarjetas</a></li>'}</ol></aside>`;
+}
+
+/* ---------- the guide's look: templates (plantillas.js) ---------- */
+// The owner's choice is the guide's (saved with it and carried to the shared copy, with a student's CSS when it is
+// theirs); a reader's choice stays on their device. A guide in HTML keeps its own look inside its frame.
+const TPLK = 'studium-lb-plantilla';
+let tplMine = [];
+const isOwner = () => G?.owner === uid() && !G?.shared;
+function plantillaNow() {
+  const here = isOwner() ? '' : local(TPLK)[G?.id];
+  const k = here || G?.prefs?.plantilla || 'libro';
+  return TPL.BUILTIN[k] || tplMine.some((t) => t.key === k) || (k === G?.prefs?.plantilla && G?.estilo) ? k : 'libro';
+}
+const estiloOf = (k) => tplMine.find((t) => t.key === k)?.css ?? (k === G?.prefs?.plantilla ? G?.estilo ?? '' : '');
+function applyPlantilla() {
+  const app = $('.lb-app', root());
+  const k = plantillaNow();
+  if (app) app.dataset.plantilla = k;
+  return TPL.apply(k, estiloOf(k));
+}
+function tplRowHTML() {
+  const now = plantillaNow();
+  const chip = (k, name, cls = '') => `<button type="button" class="lb-chip ${cls} ${now === k ? 'on' : ''}" data-es="tpl" data-v="${esc(k)}" aria-pressed="${now === k}">${esc(name)}</button>`;
+  const shared = !isOwner() && G?.estilo && G?.prefs?.plantilla?.startsWith('u-') && !tplMine.some((t) => t.key === G.prefs.plantilla) ? chip(G.prefs.plantilla, 'La de la guía', 'mine') : '';
+  return `<div class="lb-row lb-tplrow"><span>Plantilla</span>${Object.entries(TPL.BUILTIN).map(([k, v]) => chip(k, v.name)).join('')}${tplMine.map((t) => chip(t.key, t.name, 'mine')).join('')}${shared}
+    <button type="button" class="lb-chip" data-es="tpl-bring" title="Un archivo .css con tus colores y letras: Studium lo limpia y lo usa solo dentro de la guía">Traer mi plantilla…</button>
+    <button type="button" class="lb-chip" data-es="tpl-base" title="El archivo de partida, con cada variable explicada">Descargar la base</button>
+    <input type="file" accept=".css,text/css" data-es-file="tpl" hidden></div>`;
+}
+async function setPlantilla(k) {
+  if (!isOwner()) { keepLocal(TPLK, G.id, k); applyPlantilla(); return; }
+  G.prefs = { ...G.prefs, plantilla: k };
+  G.estilo = k.startsWith('u-') ? estiloOf(k) : '';
+  applyPlantilla();
+  await setDoc(tRef(G.id), { prefs: G.prefs, updated: serverTimestamp() }, { merge: true });
+  if (sharedNow()) await setVisibility(G.prefs.visibility);
+}
+async function bringPlantilla(file) {
+  if (!file) return null;
+  const text = await file.text();
+  const saved = await TPL.saveTemplate(file.name.replace(/\.css$/i, ''), text);
+  tplMine = await TPL.myTemplates(true);
+  await setPlantilla(saved.key);
+  return saved;
 }
 
 /* ---------- reactions (his words, 2026-11-30: «si algo te gustó o te sirvió puedes mandar un corazoncito») ---------- */
@@ -501,9 +547,10 @@ function paint() {
   figs.clear();
   if (!G.outline) { r.innerHTML = `<div class="lb-app" ${themeNow() ? `data-theme="${themeNow()}"` : ''} data-width="${widthNow()}" style="--lb-size:${16 + sizeNow()}px"><header class="lb-top">${backLink()}<span class="lb-title no-i18n">${esc(G.title)}</span><span class="lb-sp"></span></header><main class="lb-book">${unwritten()}</main></div>`; return; }
   prepareTerms();
-  r.innerHTML = `<div class="lb-app" ${themeNow() ? `data-theme="${themeNow()}"` : ''} data-width="${widthNow()}" style="--lb-size:${16 + sizeNow()}px">${topbar()}${isHTML() ? `<main class="lb-book lb-htmlbook no-i18n" data-modo="${esc(modoOf())}">${htmlBookHTML()}</main>` : `<main class="lb-book no-i18n">${viewingHTML()}${opening()}${G.outline.temas.map(topicHTML).join('')}${finalHTML()}</main>`}${reactionsHTML()}
+  r.innerHTML = `<div class="lb-app" ${themeNow() ? `data-theme="${themeNow()}"` : ''} data-width="${widthNow()}" data-plantilla="${esc(isHTML() ? 'libro' : plantillaNow())}" style="--lb-size:${16 + sizeNow()}px">${topbar()}${isHTML() ? `<main class="lb-book lb-htmlbook no-i18n" data-modo="${esc(modoOf())}">${htmlBookHTML()}</main>` : `<main class="lb-book no-i18n">${viewingHTML()}${opening()}${G.outline.temas.map(topicHTML).join('')}${finalHTML()}</main>`}${reactionsHTML()}
     ${G.readonly ? '' : '<button type="button" class="lb-ask" data-es="ask-open">Pedir un cambio a tu IA</button>'}${G.readonly ? '' : askPanel()}${G.shared ? '' : historyHTML()}</div>`;
   position = where(); // never the place of the guide open before
+  if (!isHTML()) applyPlantilla(); else TPL.apply('libro');
   paintProgress();
   if (isHTML()) { watchReading(); if (L$) paintListen(); return; }
   for (const fig of r.querySelectorAll('figure.escena')) { const e = scenes.get(fig.dataset.escena); try { if (e) escenaShow(fig, e, sceneAt.get(fig.dataset.escena) ?? -1); } catch (err) { console.warn('escena', err); } }
@@ -1237,7 +1284,7 @@ async function setVisibility(vis) {
   } else {
     if (!G.outline || G.legacy) throw new Error(G.legacy ? 'Primero pide a tu IA que la pase al formato nuevo («Pedir un cambio»).' : 'Primero tu IA tiene que escribir la guía.');
     const name = String(auth.currentUser?.displayName || (auth.currentUser?.email ?? '').split('@')[0] || 'Yo').slice(0, 40);
-    batch.set(pRef(), { title: String(G.title).slice(0, 160), course: String(G.course).slice(0, 120), kind: 'estudio', visibility: vis, owner: uid(), ownerName: name, outline: await pack({ ...G.outline, razonamiento: undefined }), template: isHTML() ? 'html' : 'libro', deadline: String(G.deadline).slice(0, 40), reacciones: G.prefs?.reacciones !== false, encoding: 'gzip', updated: serverTimestamp() });
+    batch.set(pRef(), { title: String(G.title).slice(0, 160), course: String(G.course).slice(0, 120), kind: 'estudio', visibility: vis, owner: uid(), ownerName: name, outline: await pack({ ...G.outline, razonamiento: undefined }), template: isHTML() ? 'html' : 'libro', deadline: String(G.deadline).slice(0, 40), reacciones: G.prefs?.reacciones !== false, ...(isHTML() ? {} : { plantilla: plantillaNow() }), ...(!isHTML() && plantillaNow().startsWith('u-') && estiloOf(plantillaNow()) ? { estilo: estiloOf(plantillaNow()).slice(0, TPL.MAX_CSS) } : {}), encoding: 'gzip', updated: serverTimestamp() });
     for (const [id, t] of Object.entries(isHTML() ? HG.split(G.html) : G.topics)) batch.set(pRef('hitos', id), { data: await pack(t), encoding: 'gzip', updated: serverTimestamp() });
   }
   await batch.commit();
@@ -1486,6 +1533,16 @@ async function busy(b, work) {
 function wire(r) {
   if (r.dataset.lbWired) return;
   r.dataset.lbWired = '1';
+  r.addEventListener('change', async (ev) => {
+    const input = ev.target.closest?.('[data-es-file="tpl"]');
+    if (!input || !G) return;
+    try {
+      const saved = await bringPlantilla(input.files?.[0]);
+      repaint();
+      ctx?.toast?.(saved?.dropped?.length ? `Plantilla lista. Studium quitó lo que no se permite en una plantilla: ${saved.dropped.join(', ')}.` : 'Plantilla lista: la guía ya se ve con ella.');
+    } catch (e) { ctx?.toast?.(`No se pudo usar esa plantilla: ${e?.message ?? e}`); }
+    input.value = '';
+  });
   r.addEventListener('click', async (ev) => {
     if (!G || !r.querySelector('.lb-app')) return;
     const b = ev.target.closest('[data-es]');
@@ -1528,6 +1585,9 @@ function wire(r) {
     if (kind === 'card-ok' || kind === 'card-no') { if (kind === 'card-ok') deck.known += 1; else deck.list.push(deck.list[deck.i]); deck.i += 1; deck.flipped = false; $('[data-cards]', r).innerHTML = cardsHTML(); $('.lb-flip', r)?.focus(); return; }
     if (kind === 'cards-again') { deck = null; $('[data-cards]', r).innerHTML = cardsHTML(); return; }
     if (kind === 'vis') { await busy(b, async () => { await setVisibility(b.dataset.v); const pop = !!$('.lb-sharepop', r); repaint(); if (sharedNow()) ensureKudos().then(paintReactions); if (pop) { $('.lb-top', r).insertAdjacentHTML('afterend', sharePopHTML()); placeShare(r); } ctx?.toast?.(b.dataset.v === 'private' ? 'Ahora solo la ves tú.' : b.dataset.v === 'link' ? 'Lista: la lee quien tenga el enlace. Cópialo arriba.' : 'Lista: aparece para todos en Studium.'); }); return; }
+    if (kind === 'tpl') { await busy(b, async () => { await setPlantilla(b.dataset.v); for (const c of r.querySelectorAll('[data-es="tpl"]')) { c.classList.toggle('on', c.dataset.v === plantillaNow()); c.setAttribute('aria-pressed', String(c.dataset.v === plantillaNow())); } }); return; }
+    if (kind === 'tpl-bring') { b.parentElement.querySelector('[data-es-file="tpl"]')?.click(); return; }
+    if (kind === 'tpl-base') { download('plantilla-studium.css', TPL.BASE_CSS, 'text/css'); return; }
     if (kind === 'reac') { const on = b.checked; b.disabled = true; try { await setReactions(on); paintReactions(); for (const x of r.querySelectorAll('[data-es="reac"]')) x.checked = on; ctx?.toast?.(on ? 'Los demás verán cuántas reacciones tiene.' : 'El número queda oculto para los demás.'); } catch (e) { b.checked = !on; ctx?.toast?.(`No se pudo guardar: ${e?.message ?? e}`); } finally { b.disabled = false; } return; }
     if (kind === 'ask-open') { openAsk(r, 'change'); return; }
     if (kind === 'rest') { openAsk(r, 'rest'); return; }
@@ -1682,6 +1742,7 @@ export async function openEstudio(id) {
     answers.clear(); walked.clear(); sim = { done: false }; deck = null;
     loadLearned();
   }
+  tplMine = await TPL.myTemplates().catch(() => []);
   paint();
   if (sharedNow()) ensureKudos().then(() => { if (G?.id === id) paintReactions(); });
   (scroller() ?? window).scrollTo?.({ top: 0 });

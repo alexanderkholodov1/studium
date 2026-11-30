@@ -483,6 +483,21 @@ try {
   expect('student cannot delete the thanks of another account', await commit(s.token, [remove(`kudos/${adminGuide}__${c.uid}`)]), 403);
   expect('classmate takes back its thanks', await commit(c.token, [remove(`kudos/${adminGuide}__${c.uid}`)]), 200);
 
+  // A student's guide templates: theirs alone
+  {
+    const pid = appId();
+    const tpl = (owner, extra = {}) => ({ owner, name: 'Mi plantilla', css: ':root { --lb-accent: #c00 }', ...extra });
+    expect('a student keeps a guide template', await commit(s.token, [put(`plantillas/${pid}`, tpl(s.uid))]), 200);
+    expect('…reads it', await status(s.token, 'GET', `/plantillas/${pid}`), 200);
+    expect('…another student cannot read it', await status(c.token, 'GET', `/plantillas/${pid}`), 403);
+    expect('…nor change it', await commit(c.token, [put(`plantillas/${pid}`, tpl(c.uid))]), 403);
+    expect('a template in the name of another account is refused', await commit(c.token, [put(`plantillas/${appId()}`, tpl(s.uid))]), 403);
+    expect('a template over 100 000 characters is refused', await commit(s.token, [put(`plantillas/${appId()}`, tpl(s.uid, { css: 'a'.repeat(100001) }))]), 403);
+    expect('a template with more fields is refused', await commit(s.token, [put(`plantillas/${appId()}`, tpl(s.uid, { public: true }))]), 403);
+    expect('otherDomain cannot keep a template', await commit(accounts.otherDomain.token, [put(`plantillas/${appId()}`, tpl(accounts.otherDomain.uid))]), 403);
+    expect('the student deletes its template', await commit(s.token, [remove(`plantillas/${pid}`)]), 200);
+  }
+
   // What students tell of a professor's teaching: recommendation, marks, tags (also critical), an anonymous comment
   const prof = `docente-${tag}`;
   const tip = (extra = {}) => ({ prof, professor: 'Docente de Prueba', course: 'Curso de prueba', tags: ['puntos-extra', 'asistencia'], ...extra });
@@ -789,6 +804,9 @@ try {
     expect('the owner hides the number of reactions', await commit(s.token, [stamped(`publicas/${tid}`, pub({ visibility: 'public', reacciones: false }), ['updated'])]), 200);
     expect('…which is a yes or a no, nothing else', await commit(s.token, [stamped(`publicas/${tid}`, pub({ visibility: 'public', reacciones: 'muchas' }), ['updated'])]), 403);
     expect('the reader takes back its thanks', await commit(c.token, [remove(`kudos/${tid}__${c.uid}`)]), 200);
+    expect('the copy carries the guide\'s template and a student\'s CSS', await commit(s.token, [stamped(`publicas/${tid}`, pub({ visibility: 'public', plantilla: 'u-abc123', estilo: ':root { --lb-bg: #fff }' }), ['updated'])]), 200);
+    expect('…a template name with markup is refused', await commit(s.token, [stamped(`publicas/${tid}`, pub({ visibility: 'public', plantilla: '<b>x' }), ['updated'])]), 403);
+    expect('…a CSS over 100 000 characters is refused', await commit(s.token, [stamped(`publicas/${tid}`, pub({ visibility: 'public', estilo: 'a'.repeat(100001) }), ['updated'])]), 403);
     expect('a classmate cannot unshare it', await commit(c.token, [remove(`publicas/${tid}`)]), 403);
     expect('the owner makes it private again (chapters, then the copy)', await commit(s.token, [remove(`publicas/${tid}/hitos/H1`), remove(`publicas/${tid}`)]), 200);
     expect('once private, nobody outside reads it', await status(c.token, 'GET', `/publicas/${tid}`), 403);

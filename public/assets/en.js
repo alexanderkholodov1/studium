@@ -1791,3 +1791,14 @@ Object.assign(EN, {
  "Los demás verán cuántas reacciones tiene.": "Others will see how many reactions it has.",
  "El número queda oculto para los demás.": "The number is hidden from others.",
 });
+// guide templates (2026-11-30)
+Object.assign(EN, {
+ "Plantilla": "Template",
+ "Libro": "Book",
+ "Pizarra": "Chalkboard",
+ "Revista": "Magazine",
+ "Traer mi plantilla…": "Bring my template…",
+ "Descargar la base": "Download the base",
+ "La de la guía": "The guide’s own",
+ "Plantilla lista: la guía ya se ve con ella.": "Template ready: the guide now looks like it.",
+});

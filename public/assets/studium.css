@@ -4403,3 +4403,28 @@ a.lb-btn { text-decoration: none; display: inline-block; }
 .tjg-app .tj-reac { margin: 48px auto 24px; }
 .gcard .kind { display: inline-block; padding: 2px 9px; border-radius: 999px; background: color-mix(in oklab, var(--blue) 14%, transparent); color: var(--ink-2); font: 700 12px var(--display); }
 .tj-reacopt { display: flex; align-items: center; gap: 8px; margin: 10px 0; font: 600 14px var(--body, inherit); cursor: pointer; }
+
+/* ---------- guide templates (plantillas.js, 2026-11-30): the look of the reader, swappable; «libro» is the reader as it is ---------- */
+.lb-app[data-plantilla="cuaderno"] { --lb-bg: #f8f3e6; --lb-paper: #fffcf3; --lb-ink: #23201a; --lb-ink-2: #4a4437; --lb-mut: #7a715f; --lb-line: rgba(60, 48, 20, .14); --lb-accent: #2b59c3; --lb-good: #1f8f5a;
+  --display: "Bricolage Grotesque", system-ui, sans-serif; color-scheme: light;
+  background-image: repeating-linear-gradient(180deg, transparent 0 31px, rgba(43, 89, 195, .07) 31px 32px); }
+.lb-app[data-plantilla="cuaderno"] .lb-book b, .lb-app[data-plantilla="cuaderno"] .lb-book strong { background: linear-gradient(180deg, transparent 55%, rgba(255, 214, 79, .55) 55%); }
+.lb-app[data-plantilla="cuaderno"] .lb-topic h2 { text-decoration: underline 4px rgba(255, 196, 0, .7); text-underline-offset: 6px; }
+.lb-app[data-plantilla="cuaderno"][data-theme="dark"] { --lb-bg: #1d1a14; --lb-paper: #26221a; --lb-ink: #f3ecdc; --lb-ink-2: #d4cab4; --lb-mut: #a49a83; --lb-line: rgba(255, 240, 200, .12); --lb-accent: #8fb0ff; color-scheme: dark;
+  background-image: repeating-linear-gradient(180deg, transparent 0 31px, rgba(143, 176, 255, .06) 31px 32px); }
+.lb-app[data-plantilla="cuaderno"][data-theme="dark"] .lb-book b, .lb-app[data-plantilla="cuaderno"][data-theme="dark"] .lb-book strong { background: linear-gradient(180deg, transparent 60%, rgba(255, 196, 0, .28) 60%); }
+.lb-app[data-plantilla="pizarra"] { --lb-bg: #16241f; --lb-paper: #1d2f29; --lb-ink: #eef5ef; --lb-ink-2: #c9d8cd; --lb-mut: #93a89a; --lb-line: rgba(230, 255, 240, .12); --lb-accent: #ffd45c; --lb-good: #6fe0a0; --lb-bad: #ff8a80;
+  color-scheme: dark; }
+/* Chalk letters only for titles: the text stays legible for long reading (rules/accessibility-for-everyone.md). */
+.lb-app[data-plantilla="pizarra"] .lb-topic h2, .lb-app[data-plantilla="pizarra"] .lb-open h1, .lb-app[data-plantilla="pizarra"] .lb-sec h3, .lb-app[data-plantilla="pizarra"] .lb-final h2 { font-family: "Caveat", "Bricolage Grotesque", cursive; font-weight: 700; letter-spacing: 0; font-size: clamp(34px, 4.4vw, 50px); }
+.lb-app[data-plantilla="pizarra"] .lb-sec h3 { font-size: 28px; font-weight: 700; }
+.lb-app[data-plantilla="pizarra"] .lb-book b, .lb-app[data-plantilla="pizarra"] .lb-book strong { color: #ffe9a8; }
+.lb-app[data-plantilla="revista"] { --lb-bg: #ffffff; --lb-paper: #f7f7f5; --lb-ink: #111111; --lb-ink-2: #333333; --lb-mut: #707070; --lb-line: rgba(0, 0, 0, .1); --lb-accent: #c2185b;
+  --display: "Fraunces", Georgia, serif; color-scheme: light; }
+.lb-app[data-plantilla="revista"][data-theme="dark"] { --lb-bg: #121212; --lb-paper: #1c1c1c; --lb-ink: #f2f2f2; --lb-ink-2: #cfcfcf; --lb-mut: #9a9a9a; --lb-line: rgba(255, 255, 255, .1); --lb-accent: #ff6fa3; color-scheme: dark; }
+.lb-app[data-plantilla="revista"] .lb-open h1 { font-size: clamp(44px, 7vw, 84px); line-height: 1; letter-spacing: -.035em; }
+.lb-app[data-plantilla="revista"] .lb-topic { border-top-width: 6px; border-top-color: var(--lb-ink); }
+.lb-app[data-plantilla="revista"] .lb-topic h2 { font-size: clamp(34px, 5vw, 56px); }
+.lb-app[data-plantilla="revista"] .lb-book > p:first-of-type::first-letter { font: 800 3.2em/0.8 var(--display); float: left; margin: 6px 8px 0 0; }
+.lb-tplrow { flex-wrap: wrap; }
+.lb-tplrow .lb-chip.mine { border-style: dashed; }
