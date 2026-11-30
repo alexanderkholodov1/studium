@@ -17,10 +17,23 @@ export const AMBIENCES = {
 };
 export const THEMES = { auto: 'Como tu sistema', light: 'Día', dark: 'Noche' };
 
+// Seeing colors differently (his words, 2026-11-29: accessibility is part of Studium's principles, «modos para personas
+// con colorblindness»). Each mode corrects the colors of the whole page, guides and their drawings included, with a
+// color matrix (daltonization: Machado et al. 2009 simulation, the lost difference moved to channels the person sees).
+export const VISIONS = { '': 'Colores normales', deutan: 'Verde difícil (deuteranopía)', protan: 'Rojo difícil (protanopía)', tritan: 'Azul y amarillo difíciles (tritanopía)', gris: 'Sin colores (escala de grises, más contraste)' };
+const VISION_MATRIX = {
+  protan: '1 0 0 0 0 0.4789 0.4769 0.0442 0 0 0.5973 -0.6887 1.0914 0 0 0 0 0 1 0',
+  deutan: '1 0 0 0 0 0.1628 0.725 0.1122 0 0 0.4547 -0.6454 1.1907 0 0 0 0 0 1 0',
+  tritan: '0.7412 -0.4072 0.666 0 0 0.0751 0.5852 0.3397 0 0 0 0 1 0 0 0 0 0 1 0',
+};
+function visionFilters() {
+  if (document.getElementById('st-vision') || !document.body) return;
+  document.body.insertAdjacentHTML('beforeend', `<svg id="st-vision" width="0" height="0" style="position:absolute" aria-hidden="true"><defs>${Object.entries(VISION_MATRIX).map(([k, m]) => `<filter id="st-vision-${k}" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="${m}"/></filter>`).join('')}</defs></svg>`);
+}
 export const AVATARS = ['blue', 'red', 'teal', 'butter', 'sky', 'peach'];
 const LANG = /^en\b/i.test(globalThis.navigator?.language ?? '') ? 'en' : 'es';
 const DEFAULTS = { mode: 'examenes', ambience: 'vivo', sound: false, theme: 'auto', lang: LANG, avatar: 'blue', semester: 0, career: '', nickname: '', name: '', goals: [], progress: {},
-  deadlines: [], todos: [], tiles: [], notes: '', links: [], focus: { study: 25, rest: 5 }, bubbles: false, courses: [], interests: [], known: [], malla: '', passed: [], plan: [], planner: {} };
+  deadlines: [], todos: [], tiles: [], notes: '', links: [], focus: { study: 25, rest: 5 }, bubbles: false, courses: [], interests: [], known: [], malla: '', passed: [], plan: [], planner: {}, vision: '' };
 // The tiles the home page can show (space.js draws them).
 const TILE_IDS = ['shelf', 'decor', 'schedule', 'todos', 'countdown', 'deadlines', 'week', 'goals', 'timer', 'notes', 'links', 'recent', 'news', 'explore', 'grade'];
 // The kinds of a dated event (Fechas y entregas, the month of «Mi horario»).
@@ -37,6 +50,7 @@ const clean = (p) => {
   if (!(out.mode in MODES)) out.mode = DEFAULTS.mode;
   if (!(out.ambience in AMBIENCES)) out.ambience = DEFAULTS.ambience;
   if (!(out.theme in THEMES)) out.theme = DEFAULTS.theme;
+  if (!(out.vision in VISIONS)) out.vision = '';
   out.sound = !!out.sound;
   out.bubbles = !!out.bubbles;
   out.semester = Math.max(0, Math.min(20, Number(out.semester) || 0));
@@ -124,6 +138,7 @@ function apply() {
   root.lang = state.lang;
   root.style.setProperty('--me', `var(--${state.avatar})`);
   if (state.theme === 'auto') delete root.dataset.theme; else root.dataset.theme = state.theme;
+  if (state.vision) { visionFilters(); root.dataset.vision = state.vision; } else delete root.dataset.vision;
   try { localStorage.setItem(LOCAL, JSON.stringify(state)); } catch { /* the browser does not keep it */ }
 }
 apply();

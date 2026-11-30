@@ -4169,3 +4169,33 @@ canvas.prop { display: block; }
 .lb-mode span { color: var(--lb-ink-2); }
 .lb-mode em { position: absolute; top: 14px; right: 16px; padding: 2px 9px; border-radius: 999px; background: color-mix(in oklab, var(--lb-good) 16%, transparent); color: var(--lb-good); font: 700 12px var(--body); font-style: normal; }
 .lb-mode[data-v="studium"] { border-color: color-mix(in oklab, var(--lb-good) 60%, var(--lb-line)); }
+
+/* Seeing colors differently (prefs.js VISIONS): the whole page, guides and their drawings included. The root element
+   keeps fixed elements in place with a filter (it never becomes their containing block). */
+:root[data-vision="deutan"] { filter: url(#st-vision-deutan); }
+:root[data-vision="protan"] { filter: url(#st-vision-protan); }
+:root[data-vision="tritan"] { filter: url(#st-vision-tritan); }
+:root[data-vision="gris"] { filter: grayscale(1) contrast(1.15); }
+.wip-tape.wip-inline { position: relative; margin: 10px 0; border-radius: 12px; overflow: hidden; }
+.xp-badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; border-radius: 999px; background: linear-gradient(135deg, #7c3aed, #2563eb); color: #fff; font: 700 11.5px var(--body); letter-spacing: .04em; text-transform: uppercase; vertical-align: middle; }
+.xp-badge::before { content: "⚗"; font-size: 12px; }
+.set-off { opacity: .55; pointer-events: none; }
+
+/* Listening to a guide (estudio.js, voz.js): a bar at the bottom, big enough for a thumb */
+.lb-listen { position: fixed; left: 50%; bottom: 14px; z-index: 12; transform: translateX(-50%); width: min(760px, calc(100vw - 20px)); padding: 12px 16px 10px; border: 1px solid var(--lb-line); border-radius: 22px; background: color-mix(in oklab, var(--lb-paper) 94%, transparent); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); box-shadow: 0 26px 60px -28px rgba(0, 0, 0, .55); }
+.lb-l-top { display: flex; align-items: center; gap: 10px; }
+.lb-l-where { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: 700 15px var(--display); }
+.lb-l-now { margin: 8px 0; max-height: 4.8em; overflow: auto; color: var(--lb-ink-2); font-size: 15px; line-height: 1.55; }
+.lb-l-ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.lb-l-b { display: inline-grid; place-items: center; min-width: 44px; height: 44px; padding: 0 10px; border: 1px solid var(--lb-line); border-radius: 14px; background: var(--lb-paper); color: var(--lb-ink); font: 700 18px var(--body); cursor: pointer; list-style: none; }
+.lb-l-b::-webkit-details-marker { display: none; }
+.lb-l-b.main { min-width: 60px; background: var(--lb-accent); border-color: var(--lb-accent); color: #fff; }
+.lb-l-go { flex: 1; min-width: 140px; height: 44px; padding: 0 10px; border: 1px solid var(--lb-line); border-radius: 14px; background: var(--lb-paper); color: var(--lb-ink); font: 500 14px var(--body); }
+.lb-l-more { position: relative; }
+.lb-l-menu { position: absolute; right: 0; bottom: 54px; display: grid; gap: 10px; width: min(380px, 86vw); padding: 14px; border: 1px solid var(--lb-line); border-radius: 18px; background: var(--lb-paper); box-shadow: 0 24px 50px -24px rgba(0, 0, 0, .5); }
+.lb-l-menu .field { display: grid; gap: 4px; font-size: 13px; color: var(--lb-mut); }
+.lb-l-menu select { height: 40px; border: 1px solid var(--lb-line); border-radius: 12px; background: transparent; color: var(--lb-ink); font: inherit; }
+.lb-l-fine { margin: 6px 0 0; color: var(--lb-mut); font-size: 12px; }
+.lb-app.listening .lb-ask { bottom: 200px; }
+.lb-app.listening .lb-book { padding-bottom: 240px; }
+@media (max-width: 640px) { .lb-l-go { order: 9; flex-basis: 100%; } .lb-app.listening .lb-ask { display: none; } }

@@ -17,6 +17,8 @@ import { filesOf } from './trabajos.js';
 import { pdfPageCanvas } from './files.js';
 import * as V from './versiones.js';
 import * as HG from './guia-html.js';
+import * as voz from './voz.js';
+import { tape, experimental } from './wip.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -269,7 +271,12 @@ function questionHTML(q, key) {
 }
 const norm = (s) => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[\s.,;:]+/g, ' ').trim();
 const walked = new Map(); // example key -> steps shown
+// A visual block carries what it shows, told for whoever does not see it (screen readers; the listening mode says it).
 function blockHTML(b, key) {
+  const html = blockInner(b, key);
+  return b?.describe && html ? `${html}<p class="sr">Lo que muestra: ${esc(b.describe)}</p>` : html;
+}
+function blockInner(b, key) {
   switch (b.tipo) {
     case 'texto': return `<div class="lb-text">${md(b.md)}</div>`;
     case 'escena': { const e = cleanEscena(b.escena); if (!e) return ''; scenes.set(key, e); return escenaHTML(key, e).replaceAll('data-tj="es-go"', 'data-es="scene"'); }
@@ -414,6 +421,8 @@ let cameFrom = '';
 addEventListener('hashchange', (e) => {
   const from = new URL(e.oldURL).hash; const to = new URL(e.newURL).hash;
   if (to.startsWith('#/estudio/') && !from.startsWith('#/estudio/')) cameFrom = from;
+  // Leaving the guide (or opening another) stops its voice.
+  if (L$ && to !== from) listenClose();
 });
 const PAGES = { '#/estudiar': 'Estudiar', '#/guias': 'Guías', '#/comunidad': 'Comunidad', '#/amigos': 'Comunidad', '#/trabajos': 'Trabajos', '#/horario': 'Mi horario', '#/admin': 'Admin' };
 function backTo() {
@@ -428,6 +437,7 @@ function topbar() {
   return `<header class="lb-top">
       <a class="lb-back" href="${esc(back.href)}" title="Volver a ${esc(back.name)} (la guía queda guardada)"><svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="lb-back-t">${esc(back.name)}</span></a>
       <button type="button" class="lb-icon" data-es="side" aria-label="Temas" title="Temas">☰</button>
+      ${G.viewing || !voz.supported() ? '' : '<button type="button" class="lb-icon lb-listen-open" data-es="listen" aria-label="Escuchar la guía" title="Escuchar la guía (experimental)">🎧</button>'}
       <span class="lb-title no-i18n">${esc(G.title)}</span>
       ${of ? '<span class="lb-progress" role="img" aria-label="Hasta dónde llegaste y lo que entendiste"><i class="pos"></i><i class="got"></i></span><span class="lb-progress-n"></span>' : '<span class="lb-sp"></span>'}
       <details class="lb-more"><summary class="lb-icon" aria-label="Más opciones" title="Más opciones">⋯</summary><div class="lb-menu">
@@ -459,13 +469,14 @@ function paint() {
     ${G.readonly ? '' : '<button type="button" class="lb-ask" data-es="ask-open">Pedir un cambio a tu IA</button>'}${G.readonly ? '' : askPanel()}${G.shared ? '' : historyHTML()}</div>`;
   position = where(); // never the place of the guide open before
   paintProgress();
-  if (isHTML()) { watchReading(); return; }
+  if (isHTML()) { watchReading(); if (L$) paintListen(); return; }
   for (const fig of r.querySelectorAll('figure.escena')) { const e = scenes.get(fig.dataset.escena); try { if (e) escenaShow(fig, e, sceneAt.get(fig.dataset.escena) ?? -1); } catch (err) { console.warn('escena', err); } }
   drawDiagrams();
   drawFigures();
   drawImages();
   drawMath();
   watchReading();
+  if (L$) paintListen();
 }
 /* ---------- a guide brought as one HTML page (guia-html.js, guia.html) ---------- */
 // The page runs whole in its own frame; Studium's reader is around it: the top bar, the index, the green bar, «Lo
@@ -872,7 +883,8 @@ async function ensureBase() {
 function prune(next) {
   if (next.outline?.formato !== 'libro') return next;
   const ids = new Set(next.outline.temas.map((t) => t.id));
-  return { outline: next.outline, hitos: Object.fromEntries(Object.entries(next.hitos).filter(([k]) => ids.has(k))) };
+  // The listening script (G1) belongs to the guide too.
+  return { outline: next.outline, hitos: Object.fromEntries(Object.entries(next.hitos).filter(([k]) => ids.has(k) || /^G\d{1,3}$/.test(k))) };
 }
 async function save(next, meta, { ai: by = null, pendiente = null, exact = false, padre = null, fusion = '' } = {}) {
   await ensureBase();
@@ -1166,6 +1178,231 @@ async function setVisibility(vis) {
   await setDoc(tRef(G.id), { prefs: G.prefs, updated: serverTimestamp() }, { merge: true });
 }
 
+/* ---------- listening to a guide (his words, 2026-11-29: «generar podcasts a partir de las guías») ---------- */
+// Experimental, with the device's own voice (voz.js). A section is said from its listening script when the guide has
+// one (chapter G1: { secciones: { "T1.2": { segmentos: [...] } } }, written by an AI or, for the first test, by hand):
+// a story, not the page read aloud; its drawings explained step by step; pauses; reviews of what came before; exam
+// questions with time to think. Without a script, the section is read from the page: its text, its tables row by row,
+// its questions with time to think, and each drawing by what the guide says it shows. Where you stopped is kept in
+// your account (the guide's progress), so another device offers to continue from there.
+const LISTEN_GUION = 'G1';
+let L$ = null; // the listening session: { plan, k, i, playing, follow, token }
+const guionOf = (key) => G?.chapters?.[LISTEN_GUION]?.secciones?.[key] ?? null;
+// A title the page numbers itself («1.1 Fila») is said once: Studium already says the number.
+const unnumbered = (title, n) => (String(title).startsWith(`${n} `) || String(title).startsWith(`${n}. `) ? String(title).slice(String(n).length).replace(/^\.?\s+/, '') : title);
+function listenPlan() {
+  const out = [];
+  (G.outline?.temas ?? []).forEach((t, ti) => {
+    out.push({ key: t.id, ti, si: -1, titulo: t.titulo, tema: t.titulo, n: `${ti + 1}` });
+    t.secciones.forEach((s, si) => out.push({ key: s.id, ti, si, titulo: unnumbered(s.titulo, `${ti + 1}.${si + 1}`), tema: t.titulo, n: `${ti + 1}.${si + 1}` }));
+  });
+  return out;
+}
+const heardKeys = () => new Set(G.read?.escucha?.oidos ?? []);
+function keepListen() {
+  if (!L$ || G.readonly) return;
+  const p = L$.plan[L$.k];
+  const oidos = [...heardKeys()];
+  G.read = { ...G.read, escucha: { k: p?.key ?? '', i: L$.i, oidos: oidos.slice(-300), at: Date.now() } };
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => setDoc(tRef(G.id, 'avance', uid()), { steps: G.read, updated: serverTimestamp() }).catch((e) => console.warn('avance', e)), 800);
+}
+function markHeard(key) {
+  const set = heardKeys();
+  if (set.has(key)) return;
+  set.add(key);
+  G.read = { ...G.read, escucha: { ...(G.read.escucha ?? {}), oidos: [...set].slice(-300) } };
+}
+// The words of a section without a script, from the page (an HTML guide asks its frame) or from its blocks.
+const plain = (mdText) => String(mdText ?? '').replace(/```[\s\S]*?```/g, ' Aquí hay código; míralo en la guía cuando puedas. ').replace(/`([^`]*)`/g, '$1').replace(/\*\*?([^*]+)\*\*?/g, '$1').replace(/^#+\s*/gm, '').replace(/^\s*[-*]\s+/gm, '').replace(/\|/g, ', ').replace(/\$([^$]+)\$/g, '$1');
+function partsOfBlocks(p) {
+  const t = G.outline.temas[p.ti];
+  if (p.si < 0) return [t.por_que && { tipo: 'narra', texto: plain(t.por_que) }].filter(Boolean);
+  const sec = G.topics[t.id]?.secciones.find((x) => x.id === t.secciones[p.si].id);
+  const out = [];
+  for (const b of sec?.bloques ?? []) {
+    if (b.tipo === 'texto') out.push({ tipo: 'narra', texto: plain(b.md) });
+    else if (b.tipo === 'ojo') out.push({ tipo: 'repaso', texto: `Ojo con esto: ${plain(b.texto)}` });
+    else if (b.tipo === 'escena') out.push({ tipo: 'figura', texto: b.escena?.titulo ?? '', describe: b.describe || (b.escena?.pasos ?? []).map((x, i) => `Paso ${i + 1}: ${plain(x.texto)}`).join(' ') });
+    else if (['figura', 'diagrama', 'imagen'].includes(b.tipo)) out.push({ tipo: 'figura', texto: b.titulo ?? '', describe: b.describe ?? '' });
+    else if (b.tipo === 'tabla') out.push({ tipo: 'figura', texto: b.titulo ?? 'una tabla', describe: b.describe || `Sus columnas: ${b.columnas.join(', ')}. ${b.filas.map((r) => r.map((c, i) => `${b.columnas[i] ?? ''}: ${plain(c)}`).join('; ')).join('. ')}.` });
+    else if (b.tipo === 'ejemplo') out.push({ tipo: 'narra', texto: `Un ejemplo${b.titulo ? `: ${b.titulo}` : ''}. ${plain(b.enunciado)}` }, ...b.pasos.map((x, i) => ({ tipo: 'narra', texto: `Paso ${i + 1}. ${plain(x)}` })), b.respuesta && { tipo: 'narra', texto: `Resultado: ${plain(b.respuesta)}` });
+    else if (b.tipo === 'pregunta') out.push({ tipo: 'pregunta', texto: `${plain(b.pregunta)}${b.forma === 'opciones' ? ` Las opciones: ${b.opciones.map((o, i) => `${String.fromCharCode(97 + i)}, ${plain(o)}`).join('; ')}.` : ''}`, respuesta: b.forma === 'opciones' ? `La correcta es la ${String.fromCharCode(97 + b.correcta)}: ${plain(b.opciones[b.correcta])}. ${plain(b.explicacion)}` : `${plain(b.respuestas?.[0])} ${plain(b.explicacion)}` });
+    else if (b.tipo === 'codigo') out.push({ tipo: 'narra', texto: `Aquí hay código${b.proposito ? `: ${plain(b.proposito)}` : ''}. Míralo en la guía cuando puedas.` });
+  }
+  return out.filter(Boolean);
+}
+let readWait = null;
+function partsOfPage(p) {
+  const f = htmlFrame();
+  if (!f) return Promise.resolve([]);
+  const id = Math.random().toString(36).slice(2);
+  return new Promise((done) => {
+    const t = setTimeout(() => { readWait = null; done([]); }, 4000);
+    readWait = { id, done: (x) => { clearTimeout(t); readWait = null; done(x); } };
+    f.contentWindow.postMessage({ studiumGuiaRead: [p.ti, p.si, id] }, '*');
+  });
+}
+addEventListener('message', (e) => {
+  const f = htmlFrame();
+  if (!f || e.source !== f.contentWindow || !e.data?.studiumGuiaText || readWait?.id !== e.data.studiumGuiaText.id) return;
+  readWait.done(e.data.studiumGuiaText.partes ?? []);
+});
+async function segmentsOf(p) {
+  const g = guionOf(p.key);
+  if (g?.segmentos?.length) return { guion: true, segs: g.segmentos };
+  const parts = isHTML() ? await partsOfPage(p) : partsOfBlocks(p);
+  const segs = [{ tipo: 'narra', texto: p.si < 0 ? `Tema ${p.n}: ${p.titulo}.` : `${p.n}. ${p.titulo}.`, pausa: 0.8 }];
+  for (const x of parts) {
+    if (x.tipo === 'figura') segs.push({ tipo: 'figura', texto: `Aquí hay una gráfica${x.texto ? `: ${x.texto}` : ''}. ${x.describe ? x.describe : 'Esta guía todavía no dice qué muestra; mírala cuando puedas.'}`, pausa: 1.2 });
+    else if (x.tipo === 'pregunta') segs.push({ tipo: 'pregunta', texto: x.texto, respuesta: x.respuesta, piensa: 30 });
+    else if (x.texto) segs.push({ tipo: x.tipo === 'tabla' ? 'figura' : x.tipo, texto: x.texto, pausa: x.tipo === 'repaso' ? 1.2 : 0.5 });
+  }
+  return { guion: false, segs };
+}
+
+// A soft tone when the time to think starts and ends (said in words too, for whoever does not hear it).
+let audioCtx = null;
+function tone(up = true) {
+  try {
+    audioCtx ??= new AudioContext();
+    const o = audioCtx.createOscillator(); const g = audioCtx.createGain();
+    o.type = 'sine'; o.frequency.value = up ? 660 : 520;
+    g.gain.setValueAtTime(0.0001, audioCtx.currentTime); g.gain.exponentialRampToValueAtTime(0.12, audioCtx.currentTime + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + 0.5);
+    o.connect(g).connect(audioCtx.destination); o.start(); o.stop(audioCtx.currentTime + 0.55);
+  } catch { /* silent */ }
+}
+const wait = (s, token) => new Promise((done) => { const t0 = Date.now(); const tick = () => { if (token !== L$?.token) return done(false); if (L$.skipWait || Date.now() - t0 >= s * 1000) { L$.skipWait = false; return done(true); } setTimeout(tick, 120); }; tick(); });
+
+function listenBarHTML() {
+  const p = L$.plan[L$.k];
+  const heard = heardKeys();
+  return `<div class="lb-listen" role="region" aria-label="Escuchar la guía">
+      <div class="lb-l-top">${experimental('Experimental: con la voz de este dispositivo. Pronto, voces más humanas y podcasts guardados.')}<b class="lb-l-where">${esc(p ? `${p.n} · ${p.titulo}` : '')}</b>${p && guionOf(p.key) ? '<span class="lb-tag ok" title="Esta sección tiene guion para escuchar: contada como historia, con sus gráficas explicadas">contada</span>' : '<span class="lb-tag" title="Sin guion todavía: se lee lo que dice la página">leída</span>'}
+        <button type="button" class="lb-icon lb-min" data-es="listen-close" aria-label="Cerrar" title="Dejar de escuchar">×</button></div>
+      <p class="lb-l-now" aria-live="polite">${esc(L$.now ?? '')}</p>
+      <div class="lb-l-ctl">
+        <button type="button" class="lb-l-b" data-es="listen-prev" aria-label="Sección anterior" title="Sección anterior">⏮</button>
+        <button type="button" class="lb-l-b" data-es="listen-back" aria-label="Repetir" title="Repetir lo último">↺</button>
+        <button type="button" class="lb-l-b main" data-es="listen-play" aria-label="${L$.playing ? 'Pausa' : 'Escuchar'}">${L$.playing ? '❚❚' : '▶'}</button>
+        <button type="button" class="lb-l-b" data-es="listen-skip" aria-label="Seguir" title="Saltar esto">↷</button>
+        <button type="button" class="lb-l-b" data-es="listen-next" aria-label="Sección siguiente" title="Sección siguiente">⏭</button>
+        <select class="lb-l-go" data-es-listen-go aria-label="Ir a una sección">${L$.plan.map((x, i) => `<option value="${i}" ${i === L$.k ? 'selected' : ''}>${heard.has(x.key) ? '✓ ' : ''}${esc(`${x.n} ${x.titulo}`).slice(0, 70)}</option>`).join('')}</select>
+        <details class="lb-l-more"><summary class="lb-l-b" aria-label="Voz y velocidad" title="Voz y velocidad">⚙</summary><div class="lb-l-menu">
+          <label class="field"><span>Voz</span><select data-es-voz>${voz.voices().map((v) => `<option value="${esc(v.name)}" ${voz.voice()?.name === v.name ? 'selected' : ''}>${esc(voz.label(v))}</option>`).join('') || '<option>Sin voces en español</option>'}</select></label>
+          <label class="field"><span>Velocidad</span><select data-es-rate>${[0.85, 1, 1.1, 1.25, 1.5].map((r) => `<option value="${r}" ${voz.rate() === r ? 'selected' : ''}>${r}×</option>`).join('')}</select></label>
+          <label class="lb-check"><input type="checkbox" data-es-follow ${L$.follow ? 'checked' : ''}> Mover la guía a lo que escucho</label>
+          ${tape('Las voces más humanas (Gemini, una voz local por el puente) y el podcast completo escrito por tu IA, guardado para cualquier dispositivo y con la pantalla bloqueada, todavía no están listos.')}
+          <button type="button" class="lb-btn" disabled>Escribir el podcast con tu IA</button>
+        </div></details>
+      </div>
+      <p class="lb-l-fine">Con la voz de este dispositivo, deja la pantalla encendida.</p></div>`;
+}
+function paintListen() {
+  const app = $('.lb-app', root());
+  if (!app || !L$) return;
+  const old = $('.lb-listen', app);
+  const open = old?.querySelector('.lb-l-more')?.open;
+  if (old) old.outerHTML = listenBarHTML(); else app.insertAdjacentHTML('beforeend', listenBarHTML());
+  if (open) $('.lb-listen .lb-l-more', app).open = true;
+  app.classList.add('listening');
+  if ('mediaSession' in navigator) {
+    const p = L$.plan[L$.k];
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({ title: p ? `${p.n} ${p.titulo}` : G.title, artist: G.title, album: 'Studium' });
+      navigator.mediaSession.setActionHandler('play', () => listenPlay(true));
+      navigator.mediaSession.setActionHandler('pause', () => listenPlay(false));
+      navigator.mediaSession.setActionHandler('nexttrack', () => listenMove(1));
+      navigator.mediaSession.setActionHandler('previoustrack', () => listenMove(-1));
+    } catch { /* not on this browser */ }
+  }
+}
+const sayNow = (text) => { if (!L$) return; L$.now = text; const el = $('.lb-listen .lb-l-now', root()); if (el) el.textContent = text; };
+function followTo(p) {
+  if (!L$?.follow || !p) return;
+  if (isHTML()) { const y = htmlPlace(`lb-${p.key}`); if (y != null) htmlGo(y); } else document.getElementById(`lb-${p.key}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+// The loop: section after section, segment after segment, until paused or closed.
+async function listenRun() {
+  const token = L$.token = Math.random();
+  while (L$ && L$.token === token && L$.k < L$.plan.length) {
+    const p = L$.plan[L$.k];
+    followTo(p);
+    paintListen();
+    const { segs } = await segmentsOf(p);
+    while (L$?.token === token && L$.i < segs.length) {
+      const s = segs[L$.i];
+      keepListen();
+      if (s.tipo === 'pausa') { sayNow('…'); await wait(Number(s.s ?? s.pausa) || 2, token); } else if (s.tipo === 'pregunta') {
+        sayNow(s.texto);
+        if (!(await voz.say(s.texto))) return;
+        const think = Math.max(10, Math.min(180, Number(s.piensa) || 30));
+        if (!(await voz.say(`Piénsalo. Te doy ${think} segundos.`))) return;
+        tone(true);
+        L$.thinking = true;
+        const t0 = Date.now();
+        const tick = setInterval(() => { if (!L$?.thinking) return clearInterval(tick); sayNow(`Piensa tu respuesta… ${Math.max(0, think - Math.round((Date.now() - t0) / 1000))} s · toca ↷ si ya la tienes`); }, 500);
+        const done = await wait(think, token);
+        clearInterval(tick); if (L$) L$.thinking = false;
+        if (!done) return;
+        tone(false);
+        if (s.respuesta) { sayNow(s.respuesta); if (!(await voz.say(`Veamos. ${s.respuesta}`))) return; }
+      } else {
+        sayNow(s.texto);
+        if (!(await voz.say(s.texto))) return;
+      }
+      if (L$?.token !== token) return;
+      if (s.tipo !== 'pausa' && !(await wait(Number(s.pausa) || 0.4, token))) return;
+      L$.i += 1;
+    }
+    if (L$?.token !== token) return;
+    markHeard(p.key);
+    L$.k += 1; L$.i = 0;
+    keepListen();
+  }
+  if (L$ && L$.k >= L$.plan.length) { L$.playing = false; sayNow('Terminaste de escuchar la guía.'); paintListen(); }
+}
+function listenPlay(on) {
+  if (!L$) return;
+  L$.playing = on ?? !L$.playing;
+  if (L$.playing) { if (L$.k >= L$.plan.length) { L$.k = 0; L$.i = 0; } listenRun(); } else { L$.token = null; voz.stop(); L$.thinking = false; keepListen(); }
+  paintListen();
+}
+function listenMove(d, to = null) {
+  if (!L$) return;
+  const was = L$.playing;
+  L$.token = null; voz.stop(); L$.thinking = false;
+  L$.k = to ?? Math.max(0, Math.min(L$.plan.length - 1, L$.k + d)); L$.i = 0;
+  keepListen();
+  if (was) { L$.playing = true; listenRun(); } else { followTo(L$.plan[L$.k]); paintListen(); }
+}
+// One segment back (to hear it again) or forward (to skip it), in the same section.
+function listenJump(d) {
+  if (!L$) return;
+  const was = L$.playing;
+  L$.token = null; voz.stop(); L$.thinking = false;
+  L$.i = Math.max(0, L$.i + d);
+  keepListen();
+  if (was) listenRun();
+}
+function listenOpen() {
+  if (!voz.supported()) { ctx?.toast?.('Este navegador no puede leer en voz alta.'); return; }
+  const plan = listenPlan();
+  const saved = G.read?.escucha;
+  const at = saved?.k ? plan.findIndex((x) => x.key === saved.k) : -1;
+  L$ = { plan, k: Math.max(0, at), i: at >= 0 ? Number(saved.i) || 0 : 0, playing: false, follow: true, token: null };
+  L$.now = at > 0 || (at === 0 && L$.i > 0) ? `Te quedaste en ${plan[at].n} «${plan[at].titulo}». Pulsa ▶ para seguir desde ahí, o elige otra sección.` : 'Pulsa ▶ para escuchar la guía desde el principio, o elige una sección.';
+  voz.whenVoices().then(() => paintListen());
+  paintListen();
+}
+function listenClose() {
+  if (!L$) return;
+  L$.token = null; voz.stop(); keepListen();
+  L$ = null;
+  $('.lb-listen', root())?.remove();
+  $('.lb-app', root())?.classList.remove('listening');
+}
+
 /* ---------- what the buttons do ---------- */
 const boxOf = (b) => b.closest('form, .lb-rest, .lb-card')?.querySelector('[data-live]') ?? $('.lb-askpanel [data-live]', root());
 async function busy(b, work) {
@@ -1232,6 +1469,13 @@ function wire(r) {
     if (kind === 'collect') { stopped = false; await busy(b, async () => { const got = await collect(boxOf(b)); if (!got) return; repaint(); ctx?.toast?.(`Aplicado lo que escribió tu IA${got.learned ? `; anotó ${got.learned} ${got.learned === 1 ? 'aprendizaje' : 'aprendizajes'}` : ''}.`); }); return; }
     if (kind === 'collect-forget') { keepLocal(PENDING, G.id, null); repaint(); return; }
     if (kind === 'stop') { stopped = true; ctl?.abort(); return; }
+    if (kind === 'listen') { if (L$) listenClose(); else listenOpen(); return; }
+    if (kind === 'listen-close') { listenClose(); return; }
+    if (kind === 'listen-play') { listenPlay(); return; }
+    if (kind === 'listen-next') { listenMove(1); return; }
+    if (kind === 'listen-prev') { listenMove(L$ && L$.i > 2 ? 0 : -1); return; }
+    if (kind === 'listen-back') { listenJump(-1); return; }
+    if (kind === 'listen-skip') { if (L$?.thinking) { L$.skipWait = true; return; } listenJump(1); return; }
     if (kind === 'hist-open') { $('.lb-more', r)?.removeAttribute('open'); const p = $('.lb-histpanel', r); if (p) { p.outerHTML = historyHTML(); $('.lb-histpanel', r).hidden = false; } return; }
     if (kind === 'hist-close') { $('.lb-histpanel', r).hidden = true; return; }
     if (kind === 'hist-see') {
@@ -1271,6 +1515,10 @@ function wire(r) {
     const el = ev.target;
     if (el.matches('[data-es-watch]')) ai.setWatchTerminal(el.checked);
     if (el.matches('[data-es-cont]')) keepLocal(CONT, G.id, el.checked);
+    if (el.matches('[data-es-listen-go]')) { listenMove(0, Number(el.value)); return; }
+    if (el.matches('[data-es-voz]')) { voz.choose(el.value); return; }
+    if (el.matches('[data-es-rate]')) { voz.setRate(Number(el.value)); return; }
+    if (el.matches('[data-es-follow]') && L$) { L$.follow = el.checked; return; }
     if (el.name === 'first') { try { localStorage.setItem(FIRST, el.checked ? 'on' : 'off'); } catch { /* this time */ } }
     // Another AI chosen (ai.js keeps the choice): its own options (the window, the session) are shown.
     if (el.name === 'provider' && el.closest('.lb-run')) setTimeout(() => { for (const box of r.querySelectorAll('.lb-run')) box.outerHTML = runHTML(); }, 0);

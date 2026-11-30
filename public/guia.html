@@ -120,6 +120,59 @@ function studiumSections() {
     root.append(sec);
   }
 }
+// A part of the page as Studium's listening mode says it (estudio.js): the topic's opening (s = -1) or one section, as
+// pieces: what is read, each drawing (with what it shows when the page says it: an aria-label, a caption, its own
+// description), each table row by row, each question with its answer. Nothing added by Studium (data-st) is read.
+function readPart(t, s) {
+  const list = topics();
+  const T = list[t];
+  if (!T) return [];
+  const from = s < 0 ? T.h : T.secciones[s]?.h;
+  if (!from) return [];
+  const end = s < 0 ? (T.secciones[0]?.h ?? list[t + 1]?.h ?? null) : (T.secciones[s + 1]?.h ?? list[t + 1]?.h ?? null);
+  const inRange = (el) => (from.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) && (!end || (el.compareDocumentPosition(end) & Node.DOCUMENT_POSITION_FOLLOWING));
+  const say = (x) => String(x || "").replace(/\s+/g, " ").trim();
+  const out = [];
+  const seen = new Set();
+  const root = from.parentNode;
+  const walk = (el) => {
+    if (!el || el.nodeType !== 1 || el.closest("[data-st]") || seen.has(el)) return;
+    if (/^(SCRIPT|STYLE|BUTTON|INPUT|SELECT|TEXTAREA|NAV|TEMPLATE)$/.test(el.tagName) || el.hidden || getComputedStyle(el).display === "none") return;
+    if (el.matches("figure, .fig, .widget, .scene, svg, canvas, iframe, img")) {
+      seen.add(el);
+      const title = el.getAttribute("aria-label") || el.querySelector(":scope figcaption, :scope .ftitle")?.textContent || el.getAttribute("alt") || el.getAttribute("title") || "";
+      const desc = el.getAttribute("data-describe") || el.querySelector(":scope [data-describe]")?.getAttribute("data-describe") || "";
+      const steps = [...el.querySelectorAll(".narr, .st, [data-paso]")].map((x) => say(x.textContent)).filter(Boolean).slice(0, 1);
+      out.push({ tipo: "figura", texto: say(title), describe: say(desc || steps[0] || "") });
+      return;
+    }
+    if (el.tagName === "TABLE") {
+      seen.add(el);
+      const rows = [...el.rows].map((r) => [...r.cells].map((c) => say(c.textContent)));
+      out.push({ tipo: "tabla", texto: rows.length ? `Una tabla. Sus columnas: ${rows[0].join(", ")}. ${rows.slice(1).map((r) => r.map((c, i) => (rows[0][i] ? `${rows[0][i]}: ${c}` : c)).join("; ")).join(". ")}.` : "" });
+      return;
+    }
+    if (el.tagName === "DETAILS") {
+      seen.add(el);
+      const sum = el.querySelector(":scope > summary");
+      const q = sum ? say([...sum.childNodes].filter((n) => !(n.nodeType === 1 && n.matches(".go"))).map((n) => n.textContent).join(" ")) : "";
+      const body = say([...el.children].filter((x) => x !== sum).map((x) => x.textContent).join(" "));
+      out.push(/pregunt|respuesta/i.test(el.textContent) || el.matches(".q") ? { tipo: "pregunta", texto: q, respuesta: body.replace(/^Respuesta modelo\.\s*/i, "") } : { tipo: "narra", texto: `${q}. ${body}` });
+      return;
+    }
+    if (/^(P|LI|H4|H5|BLOCKQUOTE|PRE|DD|DT)$/.test(el.tagName)) {
+      seen.add(el);
+      const x = say(el.textContent);
+      if (x) out.push({ tipo: el.matches(".ojo, .aviso, .warn") ? "repaso" : "narra", texto: el.matches(".ojo, .aviso, .warn") ? `Ojo con esto: ${x}` : el.tagName === "PRE" ? "Aquí hay código; míralo en la guía cuando puedas." : x });
+      return;
+    }
+    for (const c of el.children) walk(c);
+  };
+  // The headings themselves are said by Studium; what is between them, in order.
+  const all = [...root.querySelectorAll("*")].filter((el) => el !== from && inRange(el) && !el.matches("h2, h3"));
+  for (const el of all) { if ([...seen].some((x) => x.contains(el))) continue; if (el.parentElement && all.includes(el.parentElement)) continue; walk(el); }
+  return out;
+}
 addEventListener("message", (event) => {
   if (event.source !== parent || typeof event.data?.studiumGuia !== "string") return;
   const { studiumGuia, set } = event.data;
@@ -179,6 +232,8 @@ addEventListener("message", (event) => {
   };
   new MutationObserver(() => { clearTimeout(lt); lt = setTimeout(lights, 250); }).observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ["class", "style"], childList: true });
   addEventListener("message", (e) => { if (e.source === parent && e.data && e.data.studiumGuiaSet) { set = { ...set, ...e.data.studiumGuiaSet }; apply(); } });
+  const readPart = ${readPart.toString()};
+  addEventListener("message", (e) => { if (e.source === parent && e.data && Array.isArray(e.data.studiumGuiaRead)) { const [t, s, id] = e.data.studiumGuiaRead; let partes = []; try { partes = readPart(t, s); } catch (err) { tell({ studiumGuiaErr: "No se pudo leer esa parte: " + err.message }); } tell({ studiumGuiaText: { id, partes } }); } });
   // A link inside the page to a place of the page moves Studium's reader (the page itself never scrolls: it is as tall as it is).
   addEventListener("click", (e) => { const a = e.target.closest && e.target.closest("a[href^='#']"); if (!a) return; const el = document.getElementById(decodeURIComponent(a.getAttribute("href").slice(1))); if (!el) return; e.preventDefault(); tell({ studiumGuiaGo: top(el) }); }, true);
   Element.prototype.scrollIntoView = function () { tell({ studiumGuiaGo: top(this) }); };

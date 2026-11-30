@@ -373,6 +373,17 @@ try {
   const hs = await fsNow(hid);
   ok('«Tal cual» from ⋯ is saved as a version (upload, adapted, changed by the AI, as it came)', hs.vs.length === 4 && hs.vs[0].tipo === 'subida' && hs.vs[2].tipo === 'cambio' && hs.vs[3].tipo === 'adaptar' && JSON.stringify(hs.hs) === '["X1"]', JSON.stringify(hs.vs.map((v) => v.tipo)));
   await B.shot('12-html-tal-cual');
+  // Listening (experimental, his words 2026-11-29): an HTML guide without a script is read from the page itself.
+  const stubSpeech = () => B.js(`window.__said = []; speechSynthesis.speak = (u) => { window.__said.push(u.text); setTimeout(() => u.onend && u.onend(), 15); }; speechSynthesis.cancel = () => {}; return 1;`);
+  await stubSpeech();
+  await click('[data-es="listen"]');
+  await B.wait(`document.querySelector('.lb-listen [data-es-listen-go]')`, 8000).catch(() => {});
+  await B.js(`const s = document.querySelector('[data-es-listen-go]'); s.value = '1'; s.dispatchEvent(new Event('change', { bubbles: true })); return 1;`); await W(400);
+  await click('[data-es="listen-play"]');
+  await B.wait(`window.__said.join(' ').includes('OJO-PRUEBA')`, 15000).catch(() => {});
+  const heardHtml = await B.js(`return window.__said.join(' | ')`);
+  ok('listening to an HTML guide reads the section from the page: its text, its warnings', /1\.1\. Fila\./.test(heardHtml) && !/1\.1 Fila/.test(heardHtml) && /PAGINA-CAMBIADA/.test(heardHtml) && /Ojo con esto: OJO-PRUEBA/.test(heardHtml), heardHtml.slice(0, 300));
+  await click('[data-es="listen-close"]');
 
   // --- His report (2026-11-29): with the bridge closed, «Tu IA trabaja» counted for over a minute. Now nothing starts.
   const cid = await make(outline, { T1, T2 });
@@ -426,6 +437,51 @@ try {
   ok('a picture of the material that is not on this device is said', /diapositivas\.pdf/.test(nolim.img) && /no está guardado en este navegador/.test(nolim.img), nolim.img);
   ok('no text is cut', nolim.long === 5000, String(nolim.long));
   await B.shot('09b-sin-limites');
+
+  // --- Listening to a guide with its script (his words: «como una historia», gráficas explicadas, pausas, preguntas
+  // con tiempo para pensar, seguir donde quedaste en otro dispositivo).
+  const guion = { secciones: { 'T1.1': { segmentos: [{ tipo: 'narra', texto: 'GUION-HISTORIA de una fila.' }, { tipo: 'figura', texto: 'GUION-FIGURA: a la izquierda, la fila.' }, { tipo: 'pregunta', texto: 'PREGUNTA-ESCUCHA ¿quién sale primero?', respuesta: 'RESPUESTA-ESCUCHA el primero.', piensa: 40 }] } } };
+  const lid = await make(outline, { T1, T2, G1: guion });
+  await B.js(`location.hash = '#/estudio/${lid}'; return 1;`);
+  await B.wait(`document.querySelector('.lb-app [data-es="listen"]')`, 20000);
+  const stubSpeech2 = () => B.js(`window.__said = []; speechSynthesis.speak = (u) => { window.__said.push(u.text); setTimeout(() => u.onend && u.onend(), 15); }; speechSynthesis.cancel = () => {}; return 1;`);
+  await stubSpeech2();
+  await click('[data-es="listen"]');
+  await B.wait(`document.querySelector('.lb-listen')`, 8000).catch(() => {});
+  const bar = await B.js(`const b = document.querySelector('.lb-listen'); return { xp: !!b.querySelector('.xp-badge'), tape: !!b.querySelector('.wip-tape'), off: b.querySelector('.lb-l-menu .lb-btn')?.disabled, n: b.querySelectorAll('[data-es-listen-go] option').length }`);
+  ok('🎧 opens the listening bar, marked experimental; what is not ready has the tape and is disabled', bar.xp && bar.tape && bar.off && bar.n === 5, JSON.stringify(bar));
+  await B.js(`const s = document.querySelector('[data-es-listen-go]'); s.value = '1'; s.dispatchEvent(new Event('change', { bubbles: true })); return 1;`); await W(300);
+  await click('[data-es="listen-play"]');
+  await B.wait(`/Piensa tu respuesta/.test(document.querySelector('.lb-l-now')?.textContent ?? '')`, 15000).catch(() => {});
+  const think = await B.js(`return { said: window.__said.join(' | '), now: document.querySelector('.lb-l-now').textContent }`);
+  ok('a section with a script is told from it, its drawing included; a question waits for you to think', /GUION-HISTORIA/.test(think.said) && /GUION-FIGURA/.test(think.said) && /PREGUNTA-ESCUCHA/.test(think.said) && /Te doy 40 segundos/.test(think.said) && !/RESPUESTA-ESCUCHA/.test(think.said) && /Piensa tu respuesta/.test(think.now), JSON.stringify(think).slice(0, 400));
+  await B.shot('13-escuchar-pensando');
+  await click('[data-es="listen-skip"]');
+  await B.wait(`window.__said.join(' ').includes('Resultado:')`, 15000).catch(() => {});
+  const said2 = await B.js(`return window.__said.join(' | ')`);
+  ok('«↷» ends the thinking time: the answer, then the next section, read from its blocks (its example step by step)', /RESPUESTA-ESCUCHA/.test(said2) && /1\.2\. Encolar y desencolar/.test(said2) && /Encolas 1, 2 y 3/.test(said2) && /Paso 1\./.test(said2), said2.slice(-300));
+  await click('[data-es="listen-play"]'); await W(1500);
+  const where = await B.js(`const F = await import('https://www.gstatic.com/firebasejs/12.8.0/firebase-firestore-lite.js'); const { db, auth } = await import('/studium/assets/data.js'); return (await F.getDoc(F.doc(db, 'trabajos', '${lid}', 'avance', auth.currentUser.uid))).data()?.steps?.escucha ?? null`);
+  ok('where you stopped is kept in your account (another device continues there), with what you already heard', where?.k === 'T1.2' && where.oidos.includes('T1.1'), JSON.stringify(where));
+  await click('[data-es="listen-close"]');
+  await B.js(`location.hash = '#/estudiar'; return 1;`); await W(500);
+  await B.js(`location.hash = '#/estudio/${lid}'; return 1;`);
+  await B.wait(`document.querySelector('.lb-app [data-es="listen"]')`, 20000);
+  await click('[data-es="listen"]'); await W(500);
+  ok('…and opening it again offers to continue from there', /Te quedaste en 1\.2/.test(await text('.lb-l-now')) && /✓ 1\.1/.test(await text('[data-es-listen-go]')), await text('.lb-l-now'));
+  await click('[data-es="listen-close"]');
+
+  // --- Accessibility in Ajustes: colors, and the voice (what is not ready, taped and disabled).
+  await B.js(`location.hash = '#/ajustes'; return 1;`);
+  await B.wait(`document.querySelector('#set-vision input[value="deutan"]')`, 15000).catch(() => {});
+  await B.js(`document.querySelector('#set-vision input[value="deutan"]').click(); return 1;`); await W(400);
+  const vis = await B.js(`return { v: document.documentElement.dataset.vision ?? '', f: getComputedStyle(document.documentElement).filter, svg: !!document.getElementById('st-vision-deutan') }`);
+  ok('Ajustes: a mode for seeing colors differently corrects the whole page', vis.v === 'deutan' && /url/.test(vis.f) && vis.svg, JSON.stringify(vis));
+  await B.shot('14-ajustes-colores');
+  await B.js(`document.querySelector('#set-vision input[value=""]').click(); return 1;`); await W(300);
+  const vozSet = await B.js(`const s = document.getElementById('set-voz'); return { xp: !!s.querySelector('.xp-badge'), tape: !!s.querySelector('.wip-tape'), off: [...s.querySelectorAll('.set-off input')].every((i) => i.disabled), store: !!document.querySelector('#set-audio-store .wip-tape') }`);
+  ok('…the voice: this device\'s, experimental; Gemini, a local voice and podcasts taped and disabled; where podcasts are kept, taped', vozSet.xp && vozSet.tape && vozSet.off && vozSet.store && !(await B.js(`return document.documentElement.dataset.vision ?? ''`)), JSON.stringify(vozSet));
+  await B.shot('15-ajustes-voz');
 
   // --- A guide written from nothing.
   const nid = await make(null, {});

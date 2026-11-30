@@ -3,7 +3,9 @@
 import { careers, careerPicker } from './malla.js';
 import { myClasses } from './schedule.js';
 import * as vault from './vault.js';
-import { prefs, MODES, AMBIENCES, THEMES, AVATARS, EVENT_KINDS } from './prefs.js';
+import { prefs, MODES, AMBIENCES, THEMES, AVATARS, EVENT_KINDS, VISIONS } from './prefs.js';
+import * as voz from './voz.js';
+import { tape, experimental } from './wip.js';
 import * as ai from './ai.js';
 import { when, nextMidnight } from './aierror.js';
 import { sfx } from './sfx.js';
@@ -680,9 +682,38 @@ export function renderSettings() {
       <label class="toggle"><input type="checkbox" data-hints-toggle ${hintsOn() ? 'checked' : ''}><span class="knob"></span>De vez en cuando, una burbuja con algo que quizá no sabías de Studium</label></section>
     <section class="set glass"><h2>Día o noche</h2>
       <fieldset class="seg"><legend class="sr">Tema</legend>${Object.entries(THEMES).map(([id, name]) => `<label><input type="radio" name="theme" value="${id}" data-pref="theme" ${p.theme === id ? 'checked' : ''}><span>${esc(name)}</span></label>`).join('')}</fieldset></section>
+    <section class="set glass" id="set-vision"><h2>Accesibilidad: cómo ves los colores</h2>
+      <p>Si distingues mal algunos colores, Studium los corrige en toda la página, también en las gráficas de tus guías.</p>
+      <fieldset class="seg seg-wrap"><legend class="sr">Colores</legend>${Object.entries(VISIONS).map(([id, name]) => `<label><input type="radio" name="vision" value="${id}" data-pref="vision" ${(p.vision ?? '') === id ? 'checked' : ''}><span>${esc(name)}</span></label>`).join('')}</fieldset></section>
+    <section class="set glass" id="set-voz"><h2>Voz para escuchar tus guías ${experimental()}</h2>
+      <p>Tus guías se pueden escuchar: Studium las lee en voz alta, explica sus gráficas y te hace preguntas. La voz de este dispositivo es gratis y no necesita cuenta; cada dispositivo tiene las suyas.</p>
+      ${voz.supported() ? `<label class="field"><span>La voz de este dispositivo</span><select data-voz-pick><option>Buscando voces…</option></select></label>
+      <label class="field"><span>Velocidad</span><select data-voz-rate>${[0.85, 1, 1.1, 1.25, 1.5].map((r) => `<option value="${r}" ${voz.rate() === r ? 'selected' : ''}>${r}×</option>`).join('')}</select></label>
+      <div class="actions"><button type="button" class="button ghost" data-voz-test>Probar la voz</button></div>
+      <p class="fine">Con la voz del dispositivo, deja la pantalla encendida: al bloquear el teléfono, el navegador deja de leer.</p>` : '<p class="fine">Este navegador no tiene voz.</p>'}
+      ${tape('Las voces más humanas todavía no están listas para usarse.')}
+      <div class="set-off" aria-disabled="true">
+        <label class="toggle"><input type="checkbox" disabled><span class="knob"></span>Gemini, con tu clave de Gemini (su voz de audiolibro; Google la ofrece gratis con límites)</label>
+        <label class="toggle"><input type="checkbox" disabled><span class="knob"></span>Una voz natural en tu computadora, por el puente (gratis, sin internet)</label>
+        <label class="toggle"><input type="checkbox" disabled><span class="knob"></span>Podcasts de tus guías, escritos por tu IA y guardados para escucharlos en cualquier dispositivo, con la pantalla bloqueada</label>
+      </div></section>
+    <section class="set glass" id="set-audio-store"><h2>Dónde se guardan tus podcasts</h2>
+      ${tape('Todavía no se guardan podcasts: esto se elige cuando estén listos.')}
+      <div class="set-off" aria-disabled="true"><fieldset class="seg seg-wrap"><legend class="sr">Almacenamiento</legend>
+        <label><input type="radio" name="store" disabled checked><span>En tu cuenta de Studium</span></label>
+        <label><input type="radio" name="store" disabled><span>En tu Google Drive</span></label>
+        <label><input type="radio" name="store" disabled><span>En tu OneDrive</span></label>
+        <label><input type="radio" name="store" disabled><span>En una carpeta de tu computadora, por el puente</span></label></fieldset></div></section>
     <section class="set glass"><h2>Tu comunidad</h2>
       <p>${communityOf(auth.currentUser?.email) ? `Perteneces a la comunidad <strong>${esc(communityOf(auth.currentUser?.email).name)}</strong>.` : 'Entras como admin de Studium.'} Tus ajustes, metas y progreso se guardan en tu cuenta y solo los ves tú.</p></section>`;
   renderAmbiences($('#settings [data-ambience-picker]'));
+  const pick = $('#settings [data-voz-pick]');
+  if (pick) voz.whenVoices().then((list) => {
+    pick.innerHTML = list.length ? list.map((v) => `<option value="${esc(v.name)}" ${voz.voice()?.name === v.name ? 'selected' : ''}>${esc(voz.label(v))}</option>`).join('') : '<option>Este dispositivo no tiene voces en español</option>';
+    pick.onchange = () => voz.choose(pick.value);
+    $('#settings [data-voz-rate]').onchange = (e) => voz.setRate(Number(e.target.value));
+    $('#settings [data-voz-test]').onclick = () => { voz.stop(); voz.say('Hola. Así sonará tu guía: te la cuento como una historia, te explico cada gráfica paso a paso y, de vez en cuando, te pregunto si lo entendiste.'); };
+  });
   fillCareer();
   rise($('#settings'));
 }
