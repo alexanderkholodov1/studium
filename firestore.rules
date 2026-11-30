@@ -550,6 +550,8 @@ service cloud.firestore {
     function trabajoAt(tid) { return /databases/$(database)/documents/trabajos/$(tid); }
     function inTrabajo(tid) { return exists(/databases/$(database)/documents/trabajos/$(tid)/miembros/$(request.auth.uid)); }
     function ownsTrabajo(tid) { return get(trabajoAt(tid)).data.owner == request.auth.uid; }
+    // Who writes a guide's history: its owner, or the friend the owner asked to write it («Pedir a tu amigo»), a member.
+    function writesTrabajo(tid) { return ownsTrabajo(tid) || (inTrabajo(tid) && get(trabajoAt(tid)).data.get('escritor', '') == request.auth.uid); }
     function trabajo(d) {
       return d.keys().hasOnly(['title', 'course', 'group', 'deadline', 'prefs', 'parts', 'owner', 'code', 'statement', 'outline', 'encoding', 'ai', 'repo', 'escritor', 'session', 'created', 'updated'])
         && (!('escritor' in d) || d.escritor is string)
@@ -635,7 +637,7 @@ service cloud.firestore {
       // change. Neither is ever changed (going back is a new version); only the owner writes them, or deletes the guide.
       match /objetos/{sha} {
         allow get, list: if member() && inTrabajo(tid);
-        allow create: if member() && ownsTrabajo(tid) && sha.matches('[0-9a-f]{64}')
+        allow create: if member() && writesTrabajo(tid) && sha.matches('[0-9a-f]{64}')
           && request.resource.data.keys().hasOnly(['data', 'encoding', 'updated'])
           && request.resource.data.data is bytes && request.resource.data.data.size() <= 900000
           && request.resource.data.encoding == 'gzip' && request.resource.data.updated == request.time;
@@ -644,7 +646,7 @@ service cloud.firestore {
       }
       match /versiones/{vid} {
         allow get, list: if member() && inTrabajo(tid);
-        allow create: if member() && ownsTrabajo(tid) && vid.matches('[0-9]{6}') && guideVersion(request.resource.data)
+        allow create: if member() && writesTrabajo(tid) && vid.matches('[0-9]{6}') && guideVersion(request.resource.data)
           && int(vid) == request.resource.data.n;
         allow update: if false;
         allow delete: if member() && ownsTrabajo(tid);

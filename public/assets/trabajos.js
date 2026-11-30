@@ -20,7 +20,7 @@ import { LETTERS, outlinePrompt as tjOutline, milestonePrompt as tjMilestone, wh
 // A study guide is written and read by its own engine (estudio.js, estudio-libro.js); here, only its questions are
 // asked, and the last one shows the exact instructions that engine sends.
 import * as EL from './estudio-libro.js';
-import { writeWhenOpened, shareGuide, guideLink } from './estudio.js';
+import { writeWhenOpened, shareGuide, guideLink, openEstudio, repaintBook } from './estudio.js';
 import * as V from './versiones.js';
 import * as HG from './guia-html.js';
 import { tape } from './wip.js';
@@ -1819,7 +1819,9 @@ function themeNow() {
   try { t = localStorage.getItem(THEME) ?? ''; } catch { /* the system's */ }
   return t === 'light' || t === 'dark' ? t : matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 }
-const steps = () => (T.outline?.hitos ?? []).flatMap((h, i) => h.pasos.map((p, j) => ({ ...p, hito: h.id, num: `${i + 1}.${j + 1}` })));
+// In the book, the steps are its sections (keyed by their old id in an older guide, so progress and commits keep).
+let bookSteps = null;
+const steps = () => (book && bookSteps ? bookSteps : (T.outline?.hitos ?? []).flatMap((h, i) => h.pasos.map((p, j) => ({ ...p, hito: h.id, num: `${i + 1}.${j + 1}` }))));
 const partOf = (u) => Object.entries(T.taken).find(([, x]) => x === u)?.[0] ?? '';
 const myPart = () => partOf(uid());
 const nameOf = (u) => T.members.find((m) => m.uid === u)?.name ?? 'alguien';
@@ -2398,8 +2400,13 @@ function noOutlineFor() {
   return study() ? html.replace(/<details class="q tj-askfriend"[\s\S]*?<\/details>/, '') : html;
 }
 
+// A trabajo's guide is read in the book (estudio.js), as every guide (his decision, 2026-11-30: «todo al libro»). This
+// module keeps what is a group's: members, parts, progress, the meeting, GitHub and the citation of AI use, drawn by
+// groupHTML() inside the book; its buttons (data-tj) are still handled here, and a repaint repaints the book.
+let book = false;
 function paint() {
   if (!T) return;
+  if (book) { repaintBook(); return; }
   prepareTerms();
   const theme = themeNow();
   // The meeting goes where the AI said the group works together (the first such step shown), else at the end.
@@ -2516,6 +2523,8 @@ async function openTrabajo(tid) {
     resetReunion();
     if (!T) { gRoot().innerHTML = `<p class="tjg-status">${location.hash.startsWith('#/estudio/') ? 'Esa guía no existe, o no es tuya. <a href="#/estudiar">Volver</a>' : 'Ese trabajo no existe, o no eres parte de él. <a href="#/trabajos">Volver</a>'}</p>`; return; }
   }
+  book = !study();
+  if (book) { await openEstudio(tid); return; }
   paint();
   scroller()?.scrollTo({ top: 0 });
   if (ai.connected().includes('bridge:claude')) ai.bridgeFolders().then(() => { if (T?.id === tid) repaint(); }).catch(() => {});
@@ -2588,6 +2597,86 @@ async function checkGitHub() {
   say('#tj-gh-status', marked ? `Listo: ${marked} ${marked === 1 ? 'paso marcado como hecho' : 'pasos marcados como hechos'}.` : 'No hay pasos nuevos en tus commits.');
 }
 
+/* ---------- the group, inside the book (estudio.js calls these for a trabajo) ---------- */
+export const groupOf = (id) => (T && T.id === id && !T.readonly ? T : null);
+export const partHolder = (L) => (T?.taken?.[L] ? nameOf(T.taken[L]) : '');
+export const myLetter = () => (T ? myPart() : '');
+// The group's section at the end of the book: who takes which part, how each one goes, when they meet, GitHub and the
+// citation of AI use. «outline» is the book's outline (sections with their «parte»); «read» each member's reading.
+export function groupHTML(outline, { reunion = true } = {}) {
+  if (!T || T.readonly || study()) return '';
+  const sections = (outline?.temas ?? []).flatMap((t, i) => t.secciones.map((x, k) => ({ id: x.old || x.id, anchor: x.id, tema: t.id, parte: x.parte ?? '', titulo: x.titulo, num: `${i + 1}.${k + 1}` })));
+  bookSteps = sections.map((x) => ({ ...x, hito: x.tema }));
+  const letters = LETTERS.slice(0, Math.max(1, T.parts || 1)).split('');
+  const temas = (outline?.temas ?? []).map((t) => t.id);
+  const used = T.members.reduce((n, m) => n + (T.ia[m.uid]?.length ?? 0), 0);
+  const repo = T.repo ? `${T.repo.owner}/${T.repo.name}` : '';
+  // The meeting goes inside the step the AI said the group does together (the book puts it there); else here.
+  const together = (outline?.temas ?? []).some((t) => t.secciones.some((x) => x.reunion));
+  const meet = reunion && !together ? reunionBlock(T, { repaint, ref: tRef, people: () => T?.members ?? [], why: '' }) : '';
+  return `<section class="lb-group tjg-app tj-in-book" id="lb-grupo">
+    <p class="lb-kicker">El grupo</p><h2>Cómo se reparten y cómo va cada uno</h2>
+    <p class="lb-mut">Cada uno toma una parte y avanza en paralelo. Aun así, <b>todos entienden toda la guía</b>: la defensa es de todos.</p>
+    <div class="parts">${letters.map((L) => {
+      const holder = T.taken[L];
+      const mine = sections.filter((x) => x.parte === L);
+      const what = (outline?.partes ?? []).find((x) => x.letra === L)?.resumen ?? '';
+      return `<div class="part" style="--pc:${colorOf(L)}">${avatar(L)}<div class="part-body"><b>Persona ${L}</b>${what ? `<p class="part-what no-i18n">${inline(what)}</p>` : ''}
+          ${mine.length ? `<details ${holder === uid() ? 'open' : ''}><summary class="lb-mut">${mine.length} ${mine.length === 1 ? 'paso' : 'pasos'}</summary><ol class="part-steps">${mine.map((x) => `<li><a href="#lb-${esc(x.anchor)}" data-es="go"><span class="num">${esc(x.num)}</span> ${esc(x.titulo)}</a>${isDone(x.id) ? ' ✓' : ''}</li>`).join('')}</ol></details>` : ''}</div>
+        ${holder ? `<span class="who">${esc(nameOf(holder))}${holder === uid() ? ' <button type="button" class="ask" data-tj="leave">soltar</button>' : ''}</span>` : myPart() ? '<span class="lb-mut">libre</span>' : `<button type="button" class="act" data-tj="take" data-part="${L}">Es la mía</button>`}</div>`;
+    }).join('')}</div>
+    <h3>Cómo va cada uno</h3>
+    <div class="progress">${T.members.map((m) => {
+      const L = partOf(m.uid);
+      const a = T.avance[m.uid] ?? {};
+      const pU = pct(temas.filter((t) => a[t]?.u).length, temas.length);
+      const own = sections.filter((x) => x.parte === L);
+      const pOwn = pct(own.filter((x) => a[x.id]?.d).length, own.length);
+      return `<div class="prow">${avatar(L)}<b>${esc(m.name)}</b><span>${L ? `hizo ${pOwn}% de su parte` : 'sin parte'}</span>${bar(pOwn, L ? colorOf(L) : 'var(--muted)')}<span>entiende ${pU}% de la guía</span>${bar(pU, 'var(--blue)')}</div>`;
+    }).join('')}</div>
+    <p class="lb-mut">${T.owner === uid() ? 'Invita a tu grupo desde «Compartir» → «Invitar a alguien a cambiarla», o con el enlace de invitación.' : ''}</p>
+    ${T.owner === uid() ? `<p><button type="button" class="ask" data-tj="invite">Invitar a alguien del grupo</button></p>` : ''}
+    ${meet}
+    <h3>La cita del uso de IA</h3>
+    <p>Studium guardó qué IA usó cada uno y con qué instrucciones (${used} ${used === 1 ? 'vez' : 'veces'}) y lo arma en un documento para el entregable.</p>
+    <p><button type="button" class="act" data-tj="cite">Descargar la cita</button></p>
+    <h3>GitHub</h3>
+    <p>Si el commit empieza con el número del paso entre corchetes (como lo escribe la guía, por ejemplo <code>[T2.1]</code>), Studium lo encuentra y marca ese paso como hecho para ti.</p>
+    ${T.owner === uid() ? `<form class="inline" id="tj-repo"><input name="repo" value="${esc(repo)}" placeholder="usuario/repositorio" pattern="[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+" aria-label="Repositorio"><button class="act" type="submit">Guardar</button></form>` : repo ? `<p><a href="https://github.com/${esc(repo)}" target="_blank" rel="noopener">${esc(repo)}</a></p>` : ''}
+    <details class="q"><summary class="qh">${ai.keyOf('github') ? 'Tu GitHub está conectado (solo lectura)' : 'Conectar tu GitHub'}</summary><div class="ans">
+      <ol class="tight"><li>Abre <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">un token nuevo en GitHub</a>.</li>
+        <li>Elige <b>solo el repositorio del trabajo</b> y, en «Contents», <b>Read-only</b>. Nada más.</li>
+        <li>Genéralo y pégalo aquí. Se guarda cifrado, como tus claves de IA.</li></ol>
+      <form class="inline" id="tj-token"><input name="token" type="password" autocomplete="off" placeholder="${PAT}…" aria-label="Token de GitHub"><button class="act" type="submit">Guardar</button>${ai.keyOf('github') ? '<button class="ask" type="button" data-tj="forget-token">olvidar</button>' : ''}</form></div></details>
+    ${repo ? '<p><button type="button" class="act" data-tj="check-gh">Revisar mis commits</button> <span class="lb-mut" id="tj-gh-status" role="status"></span></p>' : ''}
+  </section>`;
+}
+// The book read again from Firestore after a change of the group (a part taken, a member…): the group only.
+// One person's reading of the book (what they understood, what they did), shared by the book and the group so neither
+// overwrites the other's marks.
+// «Pedir a tu amigo que la escriba», said in the unwritten book: to the owner who asked, and to the friend asked.
+export function askedHTML() {
+  if (!T || T.readonly || !T.escritor) return '';
+  if (T.escritor === uid() && T.owner !== uid()) return `<p class="tj-asked"><b>${esc(nameOf(T.owner))}</b> te pidió que escribas esta guía con tu IA. Se usa tu cuota, y la guía queda registrada como escrita por ti.</p>`;
+  if (T.owner === uid()) return `<p class="tj-asked">Le pediste a <b>${esc(T.escritorName || nameOf(T.escritor))}</b> que escriba esta guía. Cuando la escriba, aparece aquí. <button type="button" class="ask" data-tj="ask-cancel">Cancelar el pedido</button></p>`;
+  return '';
+}
+export const askedOf = () => (T && !T.readonly ? T.escritor ?? '' : '');
+export const meetHTML = (why) => (T && !T.readonly ? reunionBlock(T, { repaint, ref: tRef, people: () => T?.members ?? [], why }) : '');
+export const myRead = () => (T && !T.readonly ? T.avance[uid()] ?? {} : null);
+export function setMyRead(r) { if (T && !T.readonly) T.avance[uid()] = r; }
+// «Lo hice» on a step of the book, who of the group did it, and the commit that marked it.
+export function doneHTML(key, parte) {
+  if (!T || T.readonly) return '';
+  const others = doneBy(key).filter((x) => x.uid !== uid());
+  const m = mark(key);
+  return `<p class="lb-done"><label><input type="checkbox" data-tj="d" data-key="${esc(key)}" ${m.d ? 'checked' : ''}> ${parte && parte === myPart() ? 'Lo hice (mi parte)' : 'Lo hice'}</label>
+    ${others.length ? `<span class="who-did" title="Ya lo hizo: ${esc(others.map((x) => x.name).join(', '))}">${others.map((x) => avatar(partOf(x.uid), x.name)).join('')}<span class="lb-mut">${others.length === 1 ? esc(others[0].name) : `${others.length} del grupo`}</span></span>` : ''}${m.c ? `<span class="lb-mut">commit ${esc(m.c.slice(0, 7))}</span>` : ''}</p>`;
+}
+export async function reloadGroup(id) { const t = await loadTrabajo(id).catch(() => null); if (t) { t.viewer = uid(); T = t; book = true; } return T; }
+
+// The citation of AI use, for the book's export (as asked when the trabajo was created).
+export const citationFor = (id) => (groupOf(id) && T.prefs?.cite !== 'no' ? citation() : '');
 function citation() {
   const lines = [`# Uso de inteligencia artificial en «${T.title}»`, '',
     `Este trabajo${T.course ? ` del curso ${T.course}` : ''} se desarrolló en grupo con **Studium** (alexanderkholodov.web.app/studium), una plataforma de estudio. Studium generó, con la IA que eligió cada integrante, una guía de solución a partir del enunciado y la rúbrica: la teoría, el código en piezas con cada línea explicada y preguntas para comprobar la comprensión. Cada integrante escribió y ejecutó el código personalmente siguiendo la guía, marcó qué entendió y qué hizo, y consultó a su IA cuando no entendía algo. Abajo están las IA, los modelos y las instrucciones (prompts) usados, por integrante.`, '',
@@ -2689,8 +2778,10 @@ function wire(root) {
         T = await loadTrabajo(made.id);
         dropDraft(draft.id);
         draft = null;
-        // A study guide is written by its own engine (estudio.js), as soon as it opens.
-        if (kindNow) { if (!later) writeWhenOpened(made.id); location.hash = `#/estudio/${made.id}`; return; }
+        // Every guide is written by the book's engine (estudio.js), as soon as it opens (his decision, 2026-11-30).
+        if (!later) writeWhenOpened(made.id);
+        location.hash = kindNow ? `#/estudio/${made.id}` : `#/trabajos/${made.id}`;
+        return;
         if (!later && ai.ready()) {
           const live = working(kindNow ? 'Tu IA está leyendo tu material y armando la guía' : 'Tu IA está leyendo el enunciado y armando la guía', true);
           startWork();

@@ -1802,3 +1802,41 @@ Object.assign(EN, {
  "La de la guía": "The guide’s own",
  "Plantilla lista: la guía ya se ve con ella.": "Template ready: the guide now looks like it.",
 });
+// a trabajo's guide in the book (2026-11-30)
+Object.assign(EN, {
+ "Cómo se califica": "How it is graded",
+ "Antes de empezar": "Before you start",
+ "Lo que se entrega": "What is handed in",
+ "Quién hace qué": "Who does what",
+ "Tomar tu parte y ver cómo va el grupo →": "Take your part and see how the group is doing →",
+ "Lo que pide el trabajo": "What the assignment asks",
+ "Cómo se califica y se defiende": "How it is graded and defended",
+ "El enunciado, transcrito": "The assignment, transcribed",
+ "Al terminar esta etapa:": "When this stage is done:",
+ "Este paso se hace juntos:": "This step is done together:",
+ "Ver cuándo se reúnen": "See when you meet",
+ "Lo que deberías obtener:": "What you should get:",
+ "Lo que haces": "What you do",
+ "La defensa": "The defense",
+ "Practícala como si te la hicieran: responde sin mirar la guía y luego compara.": "Practice it as if you were being asked: answer without looking at the guide, then compare.",
+ "Esta guía no trae preguntas de defensa.": "This guide has no defense questions.",
+ "El grupo": "The group",
+ "Cómo se reparten y cómo va cada uno": "How the work is split and how each one is doing",
+ "Cómo va cada uno": "How each one is doing",
+ "La cita del uso de IA": "The citation of AI use",
+ "Descargar la cita": "Download the citation",
+ "Invitar a alguien del grupo": "Invite someone from the group",
+ "Revisar mis commits": "Check my commits",
+ "Lo hice": "I did it",
+ "Lo hice (mi parte)": "I did it (my part)",
+ "Pasos": "Steps",
+ "Volver a las preguntas del trabajo": "Back to the assignment’s questions",
+ "Tu IA lee el enunciado y escribe la guía de solución como un libro: por etapas, cada paso con quién lo hace, qué hacer y por qué, y al final la defensa.": "Your AI reads the assignment and writes the solution guide as a book: by stages, each step with who does it, what to do and why, and the defense at the end.",
+ "¿Se te acabó la cuota de tu IA? Pide a un amigo que la escriba": "Out of AI quota? Ask a friend to write it",
+ "Es la mía": "It’s mine",
+ "libre": "free",
+ "soltar": "let go",
+});
+PATTERNS.push([/^Lo que hace la persona ([A-H])$/, (m, l) => `What person ${l} does`]);
+PATTERNS.push([/^Persona ([A-H])$/, (m, l) => `Person ${l}`]);
+PATTERNS.push([/^Solo los míos \(Persona ([A-H])\)$/, (m, l) => `Only mine (Person ${l})`]);

@@ -98,17 +98,14 @@ try {
   await A.js(`document.querySelector('[data-tj-ws][value="temp"]')?.click(); return 1;`); await W(600);
   await until(A, /Todo listo/);
   await A.js(`document.querySelector('.tj-wizard [type=submit]').click();`);
-  await A.wait(`/^#\\/trabajos\\/[\\w-]{10,}/.test(location.hash) && document.querySelector('#tjg-body .tj-error, #tjg-body [data-tj="edit-questions"]')`, 20000);
+  await A.wait(`/^#\\/trabajos\\/[\\w-]{10,}/.test(location.hash) && document.querySelector('#tjg-body .lb-app [data-live] .lb-warn')`, 20000);
   const tid = await A.js(`return location.hash.split('/')[2]`);
-  ok('without the folder, the trabajo is created and the fake AI fails', runs.length > 0 && !!(await A.js(`return document.querySelector('#tjg-body .tj-error')`)), runs.join(','));
+  ok('without the folder, the trabajo is created, opens in the book and says the fake AI failed', runs.length > 0 && !!(await A.js(`return document.querySelector('#tjg-body .lb-app .lb-warn')`)), runs.join(','));
   await A.shot('a3-guia-fallo');
-  // A folder gone while in the guide: its own notice.
-  await A.js(`const m = JSON.parse(localStorage.getItem('studium-tj-folders') ?? '{}'); m[${JSON.stringify(tid)}] = 'f1'; localStorage.setItem('studium-tj-folders', JSON.stringify(m)); location.reload();`);
-  await W(2500);
-  await A.wait(`document.querySelector('#tjg-body .tj-gone')`, 15000);
-  ok('in the unwritten guide, a gone folder has its own notice with three ways out', await A.js(`return ['folder-pick', 'folder-forget', 'edit-questions'].every((k) => document.querySelector('.tj-gone [data-tj="' + k + '"]'))`));
-  await A.shot('a4-guia-carpeta-desconectada');
-  await A.js(`document.querySelector('.tj-gone [data-tj="edit-questions"]').click();`);
+  // The unwritten trabajo in the book: the way back to its questions, and the group already there.
+  ok('in the unwritten trabajo, «Volver a las preguntas» and the group (parts to take) are there', await A.js(`return !!document.querySelector('#tjg-body [data-tj="edit-questions"]') && !!document.querySelector('#lb-grupo [data-tj="take"]')`));
+  await A.shot('a4-trabajo-sin-escribir');
+  await A.js(`document.querySelector('#tjg-body [data-tj="edit-questions"]').click();`);
   await A.wait(`document.querySelector('.tj-wizard .tj-editing')`, 10000);
   ok('«Volver a las preguntas» opens the wizard on «Tu IA», marked as changing the trabajo', /Tu IA/.test(await step(A)));
   await A.shot('a5-de-vuelta-tu-ia');
@@ -123,7 +120,7 @@ try {
   await until(A, /Todo listo/);
   const runsBefore = runs.length;
   await A.js(`document.querySelector('.tj-wizard [type=submit]').click();`);
-  await A.wait(`location.hash === '#/trabajos/${tid}' && document.querySelector('#tjg-body .tj-error, #tjg-body .tjg-app')`, 20000);
+  await A.wait(`location.hash === '#/trabajos/${tid}' && document.querySelector('#tjg-body .lb-app')`, 20000);
   await W(1500);
   const after = await A.js(`const F = await import('https://www.gstatic.com/firebasejs/12.8.0/firebase-firestore-lite.js'); const { db } = await import('/studium/assets/data.js'); const d = (await F.getDoc(F.doc(db, 'trabajos', ${JSON.stringify(tid)}))).data(); return { group: d.group, title: d.title };`);
   ok('the same trabajo is changed (group «Grupo 7»), not a new one', after.group === 'Grupo 7' && (await trabajoIds(A)).length === before + 1, JSON.stringify(after));
@@ -187,11 +184,11 @@ try {
   await B.js(`document.querySelector('[data-tj="take"][data-part="B"]').click();`); await W(1500);
   ok('both read the guide and take their parts', /Configurar OSPF/.test(await B.js(`return document.querySelector('#tjg-body').innerText`)));
   await B.js(`document.querySelector('[data-tj="d"][data-key="H1.2"]').click();`); await W(1200);
-  await B.js(`document.querySelector('[data-tj="u"][data-key="H1.1"]').click();`); await W(1200);
+  await B.js(`document.querySelector('[data-es="got"][data-v="1"]').click();`); await W(1500);
   await A.js(`location.reload();`); await W(3000);
   await A.wait(`document.querySelector('.progress .prow')`, 15000);
   const prog = await A.js(`return document.querySelector('.progress').innerText`);
-  ok('A sees B’s progress (B did their part, understands half the guide)', /hizo 100% de su parte/.test(prog) && /entiende 50% de la gu/.test(prog), prog.replace(/\s+/g, ' ').slice(0, 200));
+  ok('A sees B’s progress (B did their part and understood the guide, in the book)', /hizo 100% de su parte/.test(prog) && /entiende 100% de la gu/.test(prog), prog.replace(/\s+/g, ' ').slice(0, 200));
   // Who did it is shown as their avatar, with the names in its title.
   ok('…and on the step itself, who did it', /Ya lo hizo: /.test(await A.js(`return [...document.querySelectorAll('.who-did')].map((x) => x.title).join(' ')`)));
   await A.js(`document.querySelector('.progress').scrollIntoView({ block: 'center' });`); await W(300);
@@ -220,7 +217,7 @@ try {
   await A.js(`location.hash = '#/trabajos/${tid}';`);
   await A.wait(`document.querySelector('[data-rn-grid]')`, 15000);
   await B.wait(`document.querySelector('[data-rn-grid]')`, 15000);
-  ok('the timeline is inside the step the AI marked as done together', await A.js(`return !!document.querySelector('[id="paso-H1.2"] .rn [data-rn-grid]') && /Probar OSPF/.test(document.querySelector('.rn-why').textContent)`));
+  ok('the timeline is inside the step the AI marked as done together', await A.js(`return !!document.querySelector('[id="lb-T1.2"] .rn [data-rn-grid]') && /Probar OSPF/.test(document.querySelector('.rn-why').textContent)`));
   // B has a schedule in Studium (Tuesday 9:00–10:20) and shares only the busy hours with this trabajo.
   await B.js(`const D = await import('/studium/assets/data.js'); await D.saveSchedule(D.auth.currentUser.uid, { mine: { id: 'm', name: 'Mi horario', classes: [{ id: 'c1', name: 'Cálculo', slots: [{ d: 1, s: 540, e: 620 }] }] }, options: [{ id: 'o', name: 'Opción 1', classes: [] }], active: 0, term: '' }); location.reload();`);
   await W(3500);

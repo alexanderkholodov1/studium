@@ -859,6 +859,9 @@ try {
     expect('before being named, the friend cannot write the outline', await commit(c.token, [stamped(`trabajos/${tid}`, { outline: gz('{}') }, ['updated'])].map((w) => ({ ...w, updateMask: { fieldPaths: ['outline'] } }))), 403);
     expect('the owner names the friend as the guide\'s writer', await commit(s.token, [{ ...stamped(`trabajos/${tid}`, { escritor: c.uid }, ['updated']), updateMask: { fieldPaths: ['escritor'] } }]), 200);
     expect('the named friend writes the outline', await commit(c.token, [{ ...stamped(`trabajos/${tid}`, { outline: gz('{}') }, ['updated']), updateMask: { fieldPaths: ['outline'] } }]), 200);
+    // The book's engine writes a history with every change (his decision, 2026-11-30: Trabajos in the book): the friend asked to write it writes its history too.
+    expect('the named friend keeps a piece of the guide in its history', await commit(c.token, [stamped(`trabajos/${tid}/objetos/${'c'.repeat(64)}`, { data: gz('{"x":1}'), encoding: 'gzip' }, ['updated'], true)]), 200);
+    expect('…and saves a version, signed by them', await commit(c.token, [stamped(`trabajos/${tid}/versiones/000001`, { n: 1, padre: '', esquema: 'c'.repeat(64), hitos: {}, etiqueta: 'Esquema', nota: '', tipo: 'base', by: c.uid }, ['at'], true)]), 200);
     expect('the named friend cannot change the title', await commit(c.token, [{ ...stamped(`trabajos/${tid}`, { title: 'Otro' }, ['updated']), updateMask: { fieldPaths: ['title'] } }]), 403);
     expect('the friend drops the request', await commit(c.token, [remove(`amigos/${c.uid}/pedidos/${tid}`)]), 200);
     expect('classmate ends the friendship, on both sides', await commit(c.token, [remove(`amigos/${c.uid}/lista/${s.uid}`), remove(`amigos/${s.uid}/lista/${c.uid}`)]), 200);

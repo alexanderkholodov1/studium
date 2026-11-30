@@ -13,7 +13,7 @@ import * as ai from './ai.js';
 import * as L from './estudio-libro.js';
 import { escenaHTML, escenaShow, cleanEscena } from './escena.js';
 import { loadLearned, lessonsOf, proposeLessons } from './aprendizajes.js';
-import { filesOf } from './trabajos.js';
+import { filesOf, groupHTML, groupOf, reloadGroup, partHolder, myLetter, citationFor, myRead, setMyRead, doneHTML, meetHTML, askedHTML, askedOf } from './trabajos.js';
 import { pdfPageCanvas } from './files.js';
 import * as V from './versiones.js';
 import * as HG from './guia-html.js';
@@ -33,6 +33,12 @@ const root = () => $('#tjg-body');
 const scroller = () => $('#view-trabajo');
 let ctx = null;
 let G = null; // the guide open now
+// A trabajo's guide is read here too (his decision, 2026-11-30: «todo al libro»): the same book, with who does each
+// step, what to do, the group and the defense; only its form and its instructions to the AI differ (estudio-libro.js TIPOS).
+const isTrabajo = () => !!G && G.prefs?.kind !== 'estudio';
+const tipo = () => (isTrabajo() ? 'trabajo' : 'estudio');
+// Marking what you understood: the owner, and in a trabajo every member (the guide itself only its owner changes).
+const canMark = () => !!G && !G.viewing && (!G.readonly || !!G.member);
 
 /* ---------- loading ---------- */
 async function loadGuide(id) {
@@ -50,7 +56,7 @@ async function loadGuide(id) {
   // records the guide as it is.
   const now = await V.hashTree(stored);
   const drift = !!head && (head.esquema !== now.esquema || JSON.stringify(Object.entries(head.hitos ?? {}).sort()) !== JSON.stringify(Object.entries(now.hitos).sort()));
-  const g = { id, owner: d.owner, title: d.title, course: d.course ?? '', deadline: d.deadline ?? '', prefs: d.prefs ?? {}, statement, session: d.session ?? '', ai: d.ai ?? null, read: mine?.exists() ? mine.data().steps ?? {} : {}, readonly: d.owner !== uid(), stored, versions, head, now, drift, rest: head?.pendiente && !drift ? { ...head.pendiente } : null };
+  const g = { id, owner: d.owner, parts: d.parts ?? 1, member: true, title: d.title, course: d.course ?? '', deadline: d.deadline ?? '', prefs: d.prefs ?? {}, statement, session: d.session ?? '', ai: d.ai ?? null, read: mine?.exists() ? mine.data().steps ?? {} : {}, readonly: d.owner !== uid() && d.escritor !== uid(), escritor: d.escritor ?? '', stored, versions, head, now, drift, rest: head?.pendiente && !drift ? { ...head.pendiente } : null };
   return { ...g, ...(await compose(g)) };
 }
 // What the page shows from the working tree (g.stored) and what waits (g.rest). While a change waits for «Seguir con el
@@ -92,7 +98,7 @@ async function loadShared(id) {
   const docs = (await getDocs(collection(db, 'publicas', id, 'hitos')).catch(() => null))?.docs ?? [];
   const chapters = {};
   for (const h of docs) { try { chapters[h.id] = JSON.parse(await unpack(h.data().data)); } catch { /* unreadable */ } }
-  return shape({ id, owner: d.owner, ownerName: d.ownerName ?? '', title: d.title, course: d.course ?? '', deadline: d.deadline ?? '', prefs: { visibility: d.visibility, reacciones: d.reacciones !== false, plantilla: d.plantilla ?? '' }, estilo: d.estilo ?? '', statement: '', read: {}, readonly: true, shared: true, raw, chapters });
+  return shape({ id, owner: d.owner, ownerName: d.ownerName ?? '', title: d.title, course: d.course ?? '', deadline: d.deadline ?? '', prefs: { kind: d.kind === 'estudio' ? 'estudio' : 'trabajo', visibility: d.visibility, reacciones: d.reacciones !== false, plantilla: d.plantilla ?? '' }, estilo: d.estilo ?? '', statement: '', read: {}, readonly: true, shared: true, raw, chapters });
 }
 // The book as the reader draws it: a guide in the «libro» format as it is; an older one converted.
 function shape(g) {
@@ -109,7 +115,7 @@ function shape(g) {
     for (const t of outline?.temas ?? []) if (g.chapters[t.id]) topics[t.id] = L.cleanTopic(g.chapters[t.id], t);
     return { ...g, outline, topics, legacy: false };
   }
-  const { outline, topics } = L.fromSteps(g.raw, g.chapters);
+  const { outline, topics } = L.fromSteps(g.raw, g.chapters, { trabajo: g.prefs?.kind !== 'estudio' });
   return { ...g, outline, topics, legacy: true };
 }
 
@@ -197,7 +203,10 @@ function where() {
 }
 let saveTimer = null;
 async function setGot(tema, on) {
+  // In a trabajo, the group's copy of your marks («Lo hice», commits) is the latest: start from it, and give it back.
+  if (isTrabajo() && myRead()) G.read = myRead();
   G.read = { ...G.read, [tema]: { ...(G.read[tema] ?? {}), u: on } };
+  if (isTrabajo()) setMyRead(G.read);
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => setDoc(tRef(G.id, 'avance', uid()), { steps: G.read, updated: serverTimestamp() }).catch((e) => console.warn('avance', e)), 600);
   paintProgress(on);
@@ -240,7 +249,7 @@ function watchReading() {
       position = where();
       paintProgress();
       const at = sections().filter((s) => { const el = document.getElementById(`lb-${s.id}`); return el && el.getBoundingClientRect().top < innerHeight * 0.35; }).pop();
-      if (at && !G.readonly) keepLocal(PLACE, G.id, at.id);
+      if (at && canMark()) keepLocal(PLACE, G.id, at.id);
     });
   };
   sc.addEventListener('scroll', follow, { passive: true });
@@ -248,7 +257,7 @@ function watchReading() {
 }
 // «Lo entendí»: at the end of each topic, said by the person (never guessed from scrolling).
 function gotHTML(t, i) {
-  if (G.readonly) return '';
+  if (!canMark()) return '';
   const on = isGot(t.id);
   return `<div class="lb-got ${on ? 'on' : ''}">${on
     ? `<span><b>✓ Entendiste el tema ${i + 1}.</b></span><button type="button" class="lb-link" data-es="got" data-t="${esc(t.id)}" data-v="0">deshacer</button>`
@@ -303,6 +312,9 @@ function blockInner(b, key) {
         ${n < total || (!total && !walked.has(key)) ? `<p><button type="button" class="lb-btn" data-es="step">${n === 0 ? (total ? 'Empezar' : 'Ver la solución') : n < total - 1 ? 'Siguiente paso' : 'Último paso'}</button>${total > 1 && n === 0 ? ` <button type="button" class="lb-link" data-es="all">ver todo</button>` : ''} <span class="lb-mut">${total ? `${n} de ${total}` : ''}</span></p>` : ''}</div>`;
     }
     case 'pregunta': return questionHTML(b, key);
+    // A trabajo's: what the person with that part does, and the commit that closes the step.
+    case 'tarea': return `<div class="lb-tarea" ${b.parte ? `data-parte="${esc(b.parte)}"` : ''}><p class="lb-tarea-h"><b>${b.parte ? `Lo que hace la persona ${esc(b.parte)}` : 'Lo que haces'}</b>${b.parte && partHolder(b.parte) ? ` <span class="lb-mut">(${esc(partHolder(b.parte))})</span>` : ''}</p><ol>${b.pasos.map((x) => `<li>${md(x)}</li>`).join('')}</ol>${b.esperado ? `<p class="lb-tarea-ok"><b>Lo que deberías obtener:</b> ${inline(b.esperado)}</p>` : ''}</div>`;
+    case 'commit': return `<p class="lb-commit"><span>commit</span><code>${esc(b.mensaje)}</code><button type="button" class="lb-link" data-es="copy" data-text="${esc(`git commit -m ${JSON.stringify(b.mensaje)}`)}">copiar</button></p>`;
     case 'ojo': return `<aside class="lb-ojo"><b>Ojo</b> ${inline(b.texto)}</aside>`;
     case 'codigo': {
       const lines = b.codigo.replace(/\n$/, '').split('\n');
@@ -325,6 +337,13 @@ const sizeNow = () => { try { return Number(localStorage.getItem(SIZE)) || 0; } 
 const WIDTH = 'studium-lb-width';
 const widthNow = () => { try { return localStorage.getItem(WIDTH) === 'columna' ? 'columna' : 'amplio'; } catch { return 'amplio'; } };
 
+// What a trabajo's opening adds: what is delivered, the warnings, who does what, the requirements, the statement.
+function trabajoOpening(o) {
+  const r = o.reglas ?? {};
+  return `${(o.avisos ?? []).length ? `<div class="lb-avisos"><b>Antes de empezar</b><ul>${o.avisos.map((x) => `<li>${inline(x)}</li>`).join('')}</ul></div>` : ''}
+    ${(r.entregables ?? []).length ? `<div class="lb-entrega"><b>Lo que se entrega</b><ul>${r.entregables.map((x) => `<li>${inline(x)}</li>`).join('')}</ul>${(r.fechas ?? []).length ? `<p class="lb-mut">${r.fechas.map((x) => inline(x)).join(' · ')}</p>` : ''}</div>` : ''}
+    ${(o.partes ?? []).length ? `<div class="lb-partes"><b>Quién hace qué</b><ul>${o.partes.map((x) => `<li><span class="lb-parte">Persona ${esc(x.letra)}${partHolder(x.letra) ? ` · ${esc(partHolder(x.letra))}` : ''}</span> ${inline(x.resumen)}</li>`).join('')}</ul>${groupOf(G.id) ? '<p><a href="#lb-grupo" data-es="go">Tomar tu parte y ver cómo va el grupo →</a></p>' : ''}</div>` : ''}`;
+}
 function opening() {
   const o = G.outline;
   const when = countdown(G.deadline);
@@ -334,9 +353,13 @@ function opening() {
       <h1>${esc(G.title)}</h1>
       ${o.hilo ? `<div class="lb-hilo">${md(o.hilo)}</div>` : ''}
       <ol class="lb-map">${temas.map((t, i) => `<li><a href="#lb-${esc(t.id)}" data-es="go"><span class="lb-n">${i + 1}</span><span><b>${esc(t.titulo)}</b>${t.peso ? `<small>${esc(t.peso)}</small>` : ''}</span></a></li>`).join('')}</ol>
-      ${o.evaluacion ? `<p class="lb-eval"><b>La evaluación:</b> ${inline(o.evaluacion)}</p>` : ''}
+      ${o.evaluacion ? `<p class="lb-eval"><b>${o.tipo === 'trabajo' ? 'Cómo se califica' : 'La evaluación'}:</b> ${inline(o.evaluacion)}</p>` : ''}
+      ${o.tipo === 'trabajo' ? trabajoOpening(o) : ''}
       ${(() => { const at = local(PLACE)[G.id]; const ok = at && sections().some((s) => s.id === at); return `<p><a class="lb-start" href="#lb-${esc(ok ? at : temas[0]?.id ?? '')}" data-es="go">${ok ? 'Seguir leyendo' : 'Empezar'} →</a></p>`; })()}
       <div class="lb-folds">
+        ${(o.requisitos ?? []).length ? `<details><summary>Lo que pide el trabajo <small>${o.requisitos.length}</small></summary><ul>${o.requisitos.map((x) => `<li><b>${esc(x.id)}</b> ${inline(x.texto)}${x.peso ? ` <small>${esc(x.peso)}</small>` : ''}${x.cita ? `<br><small class="lb-mut">«${esc(x.cita)}»</small>` : ''}</li>`).join('')}</ul></details>` : ''}
+        ${(o.reglas?.calificacion ?? []).length || o.reglas?.defensa || o.reglas?.modalidad ? `<details><summary>Cómo se califica y se defiende</summary><ul>${(o.reglas.calificacion ?? []).map((x) => `<li>${inline(x)}</li>`).join('')}${o.reglas.modalidad ? `<li>${inline(o.reglas.modalidad)}</li>` : ''}${o.reglas.defensa ? `<li><b>Defensa:</b> ${inline(o.reglas.defensa)}</li>` : ''}</ul></details>` : ''}
+        ${o.enunciado_textual ? `<details><summary>El enunciado, transcrito</summary><pre class="lb-src-text">${esc(o.enunciado_textual)}</pre></details>` : ''}
         ${o.ojo.length ? `<details><summary>Ojo con <small>${o.ojo.length}</small></summary><ul>${o.ojo.map((x) => `<li>${inline(x)}</li>`).join('')}</ul></details>` : ''}
         ${o.saber_hacer.length ? `<details><summary>Lo que tienes que saber hacer</summary><ul>${o.saber_hacer.map((x) => `<li>${inline(x)}</li>`).join('')}</ul></details>` : ''}
         ${o.fuentes.length || G.statement ? `<details><summary>El material de esta guía</summary>${o.fuentes.length ? `<ul>${o.fuentes.map((f) => {
@@ -350,6 +373,8 @@ function opening() {
       ${noticeHTML()}${pendingHTML()}${restPointerHTML()}
     </section>`;
 }
+// The first step the AI said the group does together: the meeting's timeline goes there.
+const firstMeet = () => G.outline.temas.flatMap((t) => t.secciones).find((x) => x.reunion)?.id ?? '';
 function topicHTML(t, i) {
   const data = G.topics[t.id];
   const head = `<p class="lb-kicker">Tema ${i + 1} de ${G.outline.temas.length}${t.peso ? ` · ${esc(t.peso)}` : ''}</p><h2>${esc(t.titulo)}</h2>${t.por_que ? `<p class="lb-why-topic">${inline(t.por_que)}</p>` : ''}`;
@@ -362,9 +387,12 @@ function topicHTML(t, i) {
   const bring = canBring() ? `<p class="lb-bring"><button type="button" class="lb-btn" data-es="bring" data-t="${esc(t.id)}">Traer este tema a la versión actual</button></p>` : '';
   const before = t.anterior && !G.viewing ? `<p class="lb-before">${t.fuera ? '<b>El esquema nuevo de tu IA ya no trae este tema.</b> Sigue aquí, como estaba, hasta que termines el cambio; después queda en el historial.' : '<b>Este tema sigue como estaba antes de tu cambio.</b> Tu IA lo reescribe cuando digas «Seguir con el resto».'} <button type="button" class="lb-link" data-es="hist-open">Historial</button></p>` : '';
   return `<section class="lb-topic ${t.anterior ? 'lb-old' : ''}" id="lb-${esc(t.id)}">${head}${before}${bring}
-      ${data.secciones.map((s, k) => `<article class="lb-sec" id="lb-${esc(s.id)}"><h3><span class="lb-n">${i + 1}.${k + 1}</span>${esc(titles.get(s.id) ?? '')}</h3>
+      ${t.entregable ? `<p class="lb-deliver"><b>Al terminar esta etapa:</b> ${inline(t.entregable)}${t.listo_cuando ? ` <span class="lb-mut">Está lista cuando ${inline(t.listo_cuando)}</span>` : ''}</p>` : ''}
+      ${data.secciones.map((s, k) => { const def = t.secciones.find((x) => x.id === s.id) ?? {}; return `<article class="lb-sec ${def.parte && myLetter() && def.parte !== myLetter() ? 'lb-notmine' : ''}" id="lb-${esc(s.id)}" ${def.parte ? `data-parte="${esc(def.parte)}"` : ''}><h3><span class="lb-n">${i + 1}.${k + 1}</span>${esc(titles.get(s.id) ?? '')}${def.parte ? `<span class="lb-parte" title="Quién hace este paso">Persona ${esc(def.parte)}${partHolder(def.parte) ? ` · ${esc(partHolder(def.parte))}` : ''}</span>` : ''}</h3>
+        ${isTrabajo() && def.parte && groupOf(G.id) ? doneHTML(def.old || s.id, def.parte) : ''}
+        ${def.reunion ? (s.id === firstMeet() && groupOf(G.id) ? meetHTML(def.reunion) : `<p class="lb-meet"><b>Este paso se hace juntos:</b> ${inline(def.reunion)} <a href="#cap-reunion" data-es="go">Ver cuándo se reúnen</a></p>`) : ''}
         ${s.bloques.map((b, j) => blockHTML(b, `${s.id}:${j}`)).join('')}
-        </article>`).join('')}
+        </article>`; }).join('')}
       ${gotHTML(t, i)}
       ${G.rest && G.rest.modelo === t.id && !t.anterior ? pendingRestHTML() : ''}
     </section>`;
@@ -374,8 +402,8 @@ function finalHTML() {
   const fromTopics = sim.preguntas.length ? [] : Object.values(G.topics).flatMap((t) => t.secciones.flatMap((s) => s.bloques.filter((b) => b.tipo === 'pregunta')));
   const qs = sim.preguntas.length ? sim.preguntas : fromTopics.slice(0, 12);
   return `<section class="lb-final" id="lb-final">
-      <p class="lb-kicker">Para cerrar</p><h2>Simulacro</h2>
-      ${qs.length ? `<p class="lb-mut">${sim.formato ? `${inline(sim.formato)} ` : ''}Respóndelo sin mirar la guía; al final, corrígelo.</p>${simHTML(qs)}` : '<p class="lb-mut">Esta guía no trae simulacro.</p>'}
+      <p class="lb-kicker">Para cerrar</p><h2>${isTrabajo() ? 'La defensa' : 'Simulacro'}</h2>
+      ${qs.length ? `<p class="lb-mut">${sim.formato ? `${inline(sim.formato)} ` : ''}${isTrabajo() ? 'Practícala como si te la hicieran: responde sin mirar la guía y luego compara.' : 'Respóndelo sin mirar la guía; al final, corrígelo.'}</p>${simHTML(qs)}` : `<p class="lb-mut">${isTrabajo() ? 'Esta guía no trae preguntas de defensa.' : 'Esta guía no trae simulacro.'}</p>`}
       ${(sim.avisos ?? []).map((b) => blockHTML(b, '')).join('')}
       ${G.outline.glosario.length ? `<h2>Tarjetas</h2><p class="lb-mut">Di en voz alta qué es y voltéala. <small>Espacio voltea · 1 lo sabía · 2 otra vez</small></p><div class="lb-cards" data-cards>${cardsHTML()}</div>
         <details class="lb-fold"><summary>Todos los términos</summary><dl class="lb-gloss">${G.outline.glosario.map((g) => `<dt>${esc(g.termino)}${g.siglas ? ` <small>${esc(g.siglas)}</small>` : ''}${g.en ? ` <small lang="en">${esc(g.en)}</small>` : ''}</dt><dd>${inline(g.definicion)}</dd>`).join('')}</dl></details>` : ''}
@@ -435,7 +463,7 @@ function backTo() {
   const known = Object.keys(PAGES).find((k) => cameFrom === k || cameFrom.startsWith(`${k}/`));
   if (known) return { href: cameFrom, name: PAGES[known] };
   if (cameFrom === '#/' || cameFrom === '#') return { href: '#/', name: 'Inicio' };
-  return G?.shared ? { href: '#/guias', name: 'Guías' } : { href: '#/estudiar', name: 'Estudiar' };
+  return G?.shared ? { href: '#/guias', name: 'Guías' } : isTrabajo() ? { href: '#/trabajos', name: 'Trabajos' } : { href: '#/estudiar', name: 'Estudiar' };
 }
 // The way back to Studium, on every state of a guide (the audit of 2026-11-30: a guide not written yet had no bar and
 // no way back but the browser's).
@@ -458,6 +486,7 @@ function topbar() {
         <div class="lb-row"><span>Letra</span><button type="button" class="lb-chip" data-es="size" data-v="-1">A−</button><button type="button" class="lb-chip" data-es="size" data-v="1">A+</button></div>
         <div class="lb-row"><span>Ancho del texto</span>${[['amplio', 'Amplio'], ['columna', 'Columna']].map(([v, n]) => `<button type="button" class="lb-chip ${widthNow() === v ? 'on' : ''}" data-es="width" data-v="${v}">${n}</button>`).join('')}</div>
         ${isHTML() ? '' : tplRowHTML()}
+        ${isTrabajo() && myLetter() ? `<div class="lb-row"><span>Pasos</span>${[['', 'Todos'], ['1', `Solo los míos (Persona ${myLetter()})`]].map(([v, n]) => `<button type="button" class="lb-chip ${soloNow() === v ? 'on' : ''}" data-es="solo" data-v="${v}">${n}</button>`).join('')}</div>` : ''}
         ${G.readonly ? '' : `<div class="lb-row"><span>Quién la ve</span>${[['private', 'Solo tú'], ['link', 'Con el enlace'], ['public', 'Todo Studium']].map(([v, n]) => `<button type="button" class="lb-chip ${(G.prefs.visibility ?? 'private') === v ? 'on' : ''}" data-es="vis" data-v="${v}">${n}</button>`).join('')}</div>
         ${isHTML() ? `<div class="lb-row"><span>Cómo se ve</span>${[['studium', 'Adaptada a Studium'], ['tal-cual', 'Tal cual']].map(([v, n]) => `<button type="button" class="lb-chip ${modoOf() === v ? 'on' : ''}" data-es="modo" data-v="${v}">${n}</button>`).join('')}</div>` : ''}
         <button type="button" class="lb-mi" data-es="ask-open">Pedir un cambio a tu IA</button>
@@ -477,6 +506,9 @@ function topbar() {
 /* ---------- the guide's look: templates (plantillas.js) ---------- */
 // The owner's choice is the guide's (saved with it and carried to the shared copy, with a student's CSS when it is
 // theirs); a reader's choice stays on their device. A guide in HTML keeps its own look inside its frame.
+// «Solo los míos»: a trabajo's member reads only the steps of their part (kept on this device).
+const SOLO = 'studium-lb-solo';
+const soloNow = () => (isTrabajo() && myLetter() && local(SOLO)[G?.id] ? '1' : '');
 const TPLK = 'studium-lb-plantilla';
 let tplMine = [];
 const isOwner = () => G?.owner === uid() && !G?.shared;
@@ -542,12 +574,13 @@ async function setReactions(on) {
 
 function paint() {
   if (!G) return;
+  if (isTrabajo() && myRead()) G.read = myRead();
   const r = root();
   scenes.clear();
   figs.clear();
-  if (!G.outline) { r.innerHTML = `<div class="lb-app" ${themeNow() ? `data-theme="${themeNow()}"` : ''} data-width="${widthNow()}" style="--lb-size:${16 + sizeNow()}px"><header class="lb-top">${backLink()}<span class="lb-title no-i18n">${esc(G.title)}</span><span class="lb-sp"></span></header><main class="lb-book">${unwritten()}</main></div>`; return; }
+  if (!G.outline) { r.innerHTML = `<div class="lb-app" ${themeNow() ? `data-theme="${themeNow()}"` : ''} data-width="${widthNow()}" style="--lb-size:${16 + sizeNow()}px"><header class="lb-top">${backLink()}<span class="lb-title no-i18n">${esc(G.title)}</span><span class="lb-sp"></span></header><main class="lb-book">${unwritten()}</main>${isTrabajo() ? groupHTML({ temas: [] }, { reunion: false }) : ''}</div>`; return; }
   prepareTerms();
-  r.innerHTML = `<div class="lb-app" ${themeNow() ? `data-theme="${themeNow()}"` : ''} data-width="${widthNow()}" data-plantilla="${esc(isHTML() ? 'libro' : plantillaNow())}" style="--lb-size:${16 + sizeNow()}px">${topbar()}${isHTML() ? `<main class="lb-book lb-htmlbook no-i18n" data-modo="${esc(modoOf())}">${htmlBookHTML()}</main>` : `<main class="lb-book no-i18n">${viewingHTML()}${opening()}${G.outline.temas.map(topicHTML).join('')}${finalHTML()}</main>`}${reactionsHTML()}
+  r.innerHTML = `<div class="lb-app" ${themeNow() ? `data-theme="${themeNow()}"` : ''} data-width="${widthNow()}" data-plantilla="${esc(isHTML() ? 'libro' : plantillaNow())}" ${soloNow() ? 'data-solo="1"' : ''} style="--lb-size:${16 + sizeNow()}px">${topbar()}${isHTML() ? `<main class="lb-book lb-htmlbook no-i18n" data-modo="${esc(modoOf())}">${htmlBookHTML()}</main>` : `<main class="lb-book no-i18n">${viewingHTML()}${opening()}${G.outline.temas.map(topicHTML).join('')}${finalHTML()}</main>`}${isTrabajo() && !G.viewing && !isHTML() ? groupHTML(G.outline) : ''}${reactionsHTML()}
     ${G.readonly ? '' : '<button type="button" class="lb-ask" data-es="ask-open">Pedir un cambio a tu IA</button>'}${G.readonly ? '' : askPanel()}${G.shared ? '' : historyHTML()}</div>`;
   position = where(); // never the place of the guide open before
   if (!isHTML()) applyPlantilla(); else TPL.apply('libro');
@@ -623,7 +656,7 @@ addEventListener('message', (e) => {
   if (d.studiumFrame === 'guia') { htmlErrors = []; f.contentWindow.postMessage({ studiumGuia: G.html ?? '', set: htmlSet() }, '*'); return; }
   if (typeof d.studiumGuiaH === 'number') { f.style.height = `${Math.max(200, d.studiumGuiaH)}px`; return; }
   if (Array.isArray(d.studiumGuiaMap)) { G.htmlMap = d.studiumGuiaMap; position = where(); paintProgress(); return; }
-  if (Array.isArray(d.studiumGuiaGot)) { const t = G.outline.temas[d.studiumGuiaGot[0]]; if (t && !G.readonly) setGot(t.id, !!d.studiumGuiaGot[1]); return; }
+  if (Array.isArray(d.studiumGuiaGot)) { const t = G.outline.temas[d.studiumGuiaGot[0]]; if (t && canMark()) setGot(t.id, !!d.studiumGuiaGot[1]); return; }
   if (typeof d.studiumGuiaGo === 'number') { htmlGo(d.studiumGuiaGo); return; }
   if (d.studiumGuiaErr) {
     // What the page itself reports as broken is shown, never hidden (his rule).
@@ -663,12 +696,14 @@ function restyle() {
   for (const c of app.querySelectorAll('[data-es="width"]')) c.classList.toggle('on', c.dataset.v === widthNow());
   f.contentWindow.postMessage({ studiumGuiaSet: htmlSet() }, '*');
 }
+export function repaintBook() { if (G && isOpen()) repaint(); }
 function repaint() { const sc = scroller(); const y = sc?.scrollTop ?? window.scrollY; paint(); if (sc) sc.scrollTop = y; else window.scrollTo(0, y); }
 function unwritten() {
   if (G.readonly) return '<section class="lb-open"><h1>Esta guía todavía no está escrita</h1></section>';
   return `<section class="lb-open"><p class="lb-kicker">${esc(G.course)}</p><h1>${esc(G.title)}</h1>
-      <p>${G.prefs?.sinMaterial ? 'Sin material: tu IA la escribe con lo que sabe del tema,' : 'Tu IA lee tu material y escribe la guía'} por temas, como un libro: cada concepto explicado, ejemplos resueltos juntos y preguntas como las de la evaluación, para responder ahí mismo.</p>
-      <div class="lb-card">${runHTML()}<p>${ai.ready() ? '<button type="button" class="lb-btn primary" data-es="write">Escribir la guía</button>' : '<a class="lb-btn primary" href="#/ajustes">Conectar una IA</a>'}</p><div data-live></div></div></section>`;
+      ${isTrabajo() ? '<p>Tu IA lee el enunciado y escribe la guía de solución como un libro: por etapas, cada paso con quién lo hace, qué hacer y por qué, y al final la defensa.</p>' : ''}<p ${isTrabajo() ? 'hidden' : ''}>${G.prefs?.sinMaterial ? 'Sin material: tu IA la escribe con lo que sabe del tema,' : 'Tu IA lee tu material y escribe la guía'} por temas, como un libro: cada concepto explicado, ejemplos resueltos juntos y preguntas como las de la evaluación, para responder ahí mismo.</p>
+      ${isTrabajo() ? askedHTML() : ''}
+      <div class="lb-card">${runHTML()}<p>${ai.ready() ? '<button type="button" class="lb-btn primary" data-es="write">Escribir la guía</button>' : '<a class="lb-btn primary" href="#/ajustes">Conectar una IA</a>'}</p><div data-live></div></div>${isTrabajo() && groupOf(G.id) && G.owner === uid() ? `<p><button type="button" class="lb-link" data-tj="edit-questions" data-at="ai">Volver a las preguntas del trabajo</button></p>${askedOf() ? '' : '<details class="lb-fold tj-askfriend" data-askfriend-box><summary>¿Se te acabó la cuota de tu IA? Pide a un amigo que la escriba</summary><div data-askfriend>Cargando tus amigos…</div></details>'}` : ''}</section>`;
 }
 
 /* ---------- figures: the AI's own, the material's pictures, Mermaid and formulas ---------- */
@@ -945,8 +980,8 @@ async function logAI(step, r, system) {
   await setDoc(tRef(G.id, 'ia', uid()), { log, updated: serverTimestamp() }).catch((e) => console.warn('ia log', e));
 }
 const madeBy = (r) => ({ provider: ['anthropic', 'openai', 'gemini'].includes(r.provider) ? r.provider : 'other', model: String(r.model ?? '').slice(0, 80), effort: ['', 'low', 'medium', 'high', 'xhigh'].includes(r.effort) ? r.effort : '' });
-const material = () => `El material de estudio para «${G.title}»${G.course ? ` (${G.course})` : ''}:\n\n${G.statement}`;
-const prefsFor = () => ({ ...G.prefs, exam: G.title, when: G.deadline ? dateOf(G.deadline)?.toLocaleDateString('es', { weekday: 'long', day: 'numeric', month: 'long' }) : '' });
+const material = () => `${isTrabajo() ? 'El enunciado del trabajo' : 'El material de estudio para'} «${G.title}»${G.course ? ` (${G.course})` : ''}:\n\n${G.statement}`;
+const prefsFor = () => ({ ...G.prefs, ...(isTrabajo() ? { parts: G.parts || 1 } : {}), exam: G.title, when: G.deadline ? dateOf(G.deadline)?.toLocaleDateString('es', { weekday: 'long', day: 'numeric', month: 'long' }) : '' });
 
 /* ---------- saving: every change is a version (versiones.js) ---------- */
 // The first change saved in a guide with no history yet keeps first how it was, read again from Firestore (never from
@@ -1027,11 +1062,11 @@ const topicName = (outline, id) => { const i = outline.temas.findIndex((t) => t.
 
 async function write(box) {
   if (claude() && !ai.bridgeOld()) {
-    const r = await run(L.wholePrompt({ course: G.course, deadline: prefsFor().when, prefs: prefsFor() }), material(), `Guía completa de «${G.title}»`, box, { kind: 'write' });
+    const r = await run(L.wholePrompt({ tipo: tipo(), course: G.course, deadline: prefsFor().when, prefs: prefsFor() }), material(), `Guía completa de «${G.title}»`, box, { kind: 'write' });
     await save(adopt(r).next, { tipo: 'escribir', etiqueta: 'Tu IA escribió la guía' }, { ai: madeBy(r) });
     keepLocal(PENDING, G.id, null);
   } else {
-    const r = await run(L.outlinePrompt({ course: G.course, deadline: prefsFor().when, prefs: prefsFor() }), material(), `Esquema de «${G.title}»`, box);
+    const r = await run(L.outlinePrompt({ tipo: tipo(), course: G.course, deadline: prefsFor().when, prefs: prefsFor() }), material(), `Esquema de «${G.title}»`, box);
     await save(adopt(r).next, { tipo: 'escribir', etiqueta: 'Tu IA escribió el esquema de la guía' }, { ai: madeBy(r) });
   }
   for (const id of missingIn(G.stored)) { if (stopped) break; await writeTopic(id, box); }
@@ -1042,7 +1077,7 @@ let stopped = false;
 async function writeTopic(id, box) {
   const outline = G.stored.outline;
   const t = outline.temas.find((x) => x.id === id);
-  const r = await run(L.topicPrompt({ topic: t, outline, prefs: prefsFor() }), material(), `Tema ${id} de «${G.title}»`, box);
+  const r = await run(L.topicPrompt({ tipo: tipo(), topic: t, outline, prefs: prefsFor() }), material(), `Tema ${id} de «${G.title}»`, box);
   const j = Object.keys(r.outputs ?? {}).length ? L.parseJSON(r.outputs[`${id}.json`] ?? Object.values(r.outputs)[0]) : L.parseJSON(r.text);
   const topic = L.cleanTopic(j, t);
   if (!topic.secciones.length) throw new Error(`Tu IA no escribió el tema ${id}.`);
@@ -1088,7 +1123,7 @@ async function askChange(note, first, box) {
   const changes = [{ kind: 'todo', label: 'toda la guía', note }];
   const firstId = first ? (G.legacy ? 'T1' : G.outline.temas[0]?.id) : null;
   const phase = first ? { first: `tema ${firstId} (el primero)` } : null;
-  const system = L.adjustPrompt({ guide: guideForAI(), changes, prefs: prefsFor(), files: claude() && !ai.bridgeOld(), phase, learn: true });
+  const system = L.adjustPrompt({ tipo: tipo(), guide: guideForAI(), changes, prefs: prefsFor(), files: claude() && !ai.bridgeOld(), phase, learn: true });
   const r = await run(system, material(), `Cambios en «${G.title}»`, box, { kind: 'change', note, first, ...from });
   return finishChange(r, note, first, box, from);
 }
@@ -1131,7 +1166,7 @@ async function askRest(box) {
   const anterior = G.rest.legado && G.rest.anterior
     ? { anterior: { esquema: { ...(await V.object(G.id, G.rest.anterior)), razonamiento: undefined }, temas: Object.fromEntries(Object.entries(G.stored.hitos).filter(([k]) => !/^T\d{1,3}$/.test(k))) } } : {};
   const guide = { esquema: { ...outline, razonamiento: undefined }, temas: [G.stored.hitos[model]].filter(Boolean), ...anterior };
-  const system = L.adjustPrompt({ guide, changes: [{ kind: 'todo', label: 'toda la guía', note: G.rest.nota }], prefs: prefsFor(), files: claude() && !ai.bridgeOld(), phase: { model: model ? `el tema ${model}` : 'el esquema', rest: rest.map((x) => `el tema ${x}`) }, learn: false });
+  const system = L.adjustPrompt({ tipo: tipo(), guide, changes: [{ kind: 'todo', label: 'toda la guía', note: G.rest.nota }], prefs: prefsFor(), files: claude() && !ai.bridgeOld(), phase: { model: model ? `el tema ${model}` : 'el esquema', rest: rest.map((x) => `el tema ${x}`) }, learn: false });
   const r = await run(system, material(), `El resto de «${G.title}», con tus cambios`, box, { kind: 'rest', rest });
   return finishRest(r, rest, box);
 }
@@ -1585,6 +1620,7 @@ function wire(r) {
     if (kind === 'card-ok' || kind === 'card-no') { if (kind === 'card-ok') deck.known += 1; else deck.list.push(deck.list[deck.i]); deck.i += 1; deck.flipped = false; $('[data-cards]', r).innerHTML = cardsHTML(); $('.lb-flip', r)?.focus(); return; }
     if (kind === 'cards-again') { deck = null; $('[data-cards]', r).innerHTML = cardsHTML(); return; }
     if (kind === 'vis') { await busy(b, async () => { await setVisibility(b.dataset.v); const pop = !!$('.lb-sharepop', r); repaint(); if (sharedNow()) ensureKudos().then(paintReactions); if (pop) { $('.lb-top', r).insertAdjacentHTML('afterend', sharePopHTML()); placeShare(r); } ctx?.toast?.(b.dataset.v === 'private' ? 'Ahora solo la ves tú.' : b.dataset.v === 'link' ? 'Lista: la lee quien tenga el enlace. Cópialo arriba.' : 'Lista: aparece para todos en Studium.'); }); return; }
+    if (kind === 'solo') { keepLocal(SOLO, G.id, b.dataset.v ? 1 : null); repaint(); return; }
     if (kind === 'tpl') { await busy(b, async () => { await setPlantilla(b.dataset.v); for (const c of r.querySelectorAll('[data-es="tpl"]')) { c.classList.toggle('on', c.dataset.v === plantillaNow()); c.setAttribute('aria-pressed', String(c.dataset.v === plantillaNow())); } }); return; }
     if (kind === 'tpl-bring') { b.parentElement.querySelector('[data-es-file="tpl"]')?.click(); return; }
     if (kind === 'tpl-base') { download('plantilla-studium.css', TPL.BASE_CSS, 'text/css'); return; }
@@ -1612,7 +1648,7 @@ function wire(r) {
     if (kind === 'export-html') {
       $('.lb-more', r)?.removeAttribute('open');
       if (isHTML()) { download(`${slug(G.title)}.html`, G.html ?? '', 'text/html'); return; }
-      await exportHTML({ root: $('.lb-app', r), title: `${G.title}${G.course ? ` · ${G.course}` : ''}`, frameHTML: (f) => (f.dataset.figura ? figs.get(f.dataset.figura) ?? null : null) });
+      await exportHTML({ root: $('.lb-app', r), title: `${G.title}${G.course ? ` · ${G.course}` : ''}`, frameHTML: (f) => (f.dataset.figura ? figs.get(f.dataset.figura) ?? null : null), extra: isTrabajo() && citationFor(G.id) ? `<section class="lb-book"><h2>Uso de inteligencia artificial</h2><pre style="white-space:pre-wrap;font:14px/1.5 var(--body)">${esc(citationFor(G.id))}</pre></section>` : '' });
       return;
     }
     if (kind === 'export-pdf') { $('.lb-more', r)?.removeAttribute('open'); exportPDF($('.lb-app', r)); return; }
@@ -1743,6 +1779,7 @@ export async function openEstudio(id) {
     loadLearned();
   }
   tplMine = await TPL.myTemplates().catch(() => []);
+  if (isTrabajo() && !G.shared && !groupOf(id)) await reloadGroup(id);
   paint();
   if (sharedNow()) ensureKudos().then(() => { if (G?.id === id) paintReactions(); });
   (scroller() ?? window).scrollTo?.({ top: 0 });
