@@ -33,8 +33,11 @@ let G = null; // the guide open now
 
 /* ---------- loading ---------- */
 async function loadGuide(id) {
-  const snap = await getDoc(tRef(id));
-  if (!snap.exists()) return loadShared(id);
+  // Someone else's guide is not readable to you (you are not one of its members): its shared copy is what you open
+  // (his report, 2026-11-29: a guide shared with everyone said «no existe» to his friend, because the refusal of the
+  // original stopped the page before it looked for the copy).
+  const snap = await getDoc(tRef(id)).catch((e) => { if (/permission|insufficient/i.test(`${e?.code} ${e?.message}`)) return null; throw e; });
+  if (!snap?.exists()) return loadShared(id);
   const d = snap.data();
   const statement = d.statement ? await unpack(d.statement) : '';
   const [stored, versions, mine] = await Promise.all([V.stored(id), V.history(id).catch((e) => { console.warn('historial', e); return []; }), getDoc(tRef(id, 'avance', uid())).catch(() => null)]);
@@ -437,6 +440,7 @@ function topbar() {
   return `<header class="lb-top">
       <a class="lb-back" href="${esc(back.href)}" title="Volver a ${esc(back.name)} (la guía queda guardada)"><svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="lb-back-t">${esc(back.name)}</span></a>
       <button type="button" class="lb-icon" data-es="side" aria-label="Temas" title="Temas">☰</button>
+      ${G.readonly || G.shared ? '' : `<button type="button" class="lb-share" data-es="share-open" title="Quién ve esta guía y su enlace"><span aria-hidden="true">${VIS_INFO[visNow()].icon}</span> Compartir</button>`}
       ${G.viewing || !voz.supported() ? '' : '<button type="button" class="lb-icon lb-listen-open" data-es="listen" aria-label="Escuchar la guía" title="Escuchar la guía (experimental)">🎧</button>'}
       <span class="lb-title no-i18n">${esc(G.title)}</span>
       ${of ? '<span class="lb-progress" role="img" aria-label="Hasta dónde llegaste y lo que entendiste"><i class="pos"></i><i class="got"></i></span><span class="lb-progress-n"></span>' : '<span class="lb-sp"></span>'}
@@ -899,6 +903,8 @@ async function save(next, meta, { ai: by = null, pendiente = null, exact = false
   Object.assign(G, await compose(G));
   G.notice = left;
   if (left) ctx?.toast?.(left);
+  // A shared guide stays current for whoever reads it: its copy is written again with the new version.
+  if (['link', 'public'].includes(G.prefs?.visibility)) await setVisibility(G.prefs.visibility).catch((e) => console.warn('copia compartida', e));
   return v;
 }
 // The topics of the outline with no chapter at all in the tree.
@@ -1161,6 +1167,27 @@ function viewingHTML() {
 }
 
 /* ---------- sharing ---------- */
+// Who sees a guide, from the list of guides too (his words, 2026-11-29: the ⋯ of the list should set it as well).
+export async function shareGuide(id, vis) {
+  const keep = G;
+  // Always read again: the guide may have changed since it was last open here (another tab, another device).
+  const fresh = await loadGuide(id);
+  if (!fresh) throw new Error('Esa guía ya no existe.');
+  try { G = fresh; await setVisibility(vis); } finally { if (keep?.id !== id) G = keep; }
+}
+export const guideLink = (id) => `${location.origin}${location.pathname}#/estudio/${id}`;
+const VIS_INFO = {
+  private: { name: 'Solo tú', icon: '🔒', text: 'Nadie más la ve.' },
+  link: { name: 'Con el enlace', icon: '🔗', text: 'La lee quien tenga el enlace, con su cuenta de Studium. No aparece en ninguna lista.' },
+  public: { name: 'Todo Studium', icon: '🌐', text: 'Aparece para todos en Estudiar → «De otros estudiantes» y en Guías.' },
+};
+const visNow = () => (VIS_INFO[G?.prefs?.visibility] ? G.prefs.visibility : 'private');
+function sharePopHTML() {
+  return `<div class="lb-sharepop" role="dialog" aria-label="Compartir la guía"><h3>¿Quién ve esta guía? <button type="button" class="lb-icon lb-min" data-es="share-close" aria-label="Cerrar">×</button></h3>
+      ${Object.entries(VIS_INFO).map(([v, x]) => `<button type="button" class="lb-visopt ${visNow() === v ? 'on' : ''}" data-es="vis" data-v="${v}" aria-pressed="${visNow() === v}"><span class="lb-visic" aria-hidden="true">${x.icon}</span><b>${x.name}</b><small>${x.text}</small></button>`).join('')}
+      ${visNow() !== 'private' ? `<p class="lb-sharelink"><input readonly value="${esc(guideLink(G.id))}" aria-label="El enlace de la guía"><button type="button" class="lb-btn primary" data-es="copy" data-text="${esc(guideLink(G.id))}">Copiar el enlace</button></p><p class="lb-mut">Tu progreso y tu historial siguen siendo solo tuyos. Lo que cambies en la guía les llega a quienes la leen.</p>` : ''}
+    </div>`;
+}
 async function setVisibility(vis) {
   const batch = writeBatch(db);
   const pRef = (...rest) => doc(db, 'publicas', G.id, ...rest);
@@ -1459,7 +1486,7 @@ function wire(r) {
     if (kind === 'flip') { deck.flipped = !deck.flipped; $('[data-cards]', r).innerHTML = cardsHTML(); $('.lb-flip', r)?.focus(); return; }
     if (kind === 'card-ok' || kind === 'card-no') { if (kind === 'card-ok') deck.known += 1; else deck.list.push(deck.list[deck.i]); deck.i += 1; deck.flipped = false; $('[data-cards]', r).innerHTML = cardsHTML(); $('.lb-flip', r)?.focus(); return; }
     if (kind === 'cards-again') { deck = null; $('[data-cards]', r).innerHTML = cardsHTML(); return; }
-    if (kind === 'vis') { await busy(b, async () => { await setVisibility(b.dataset.v); repaint(); ctx?.toast?.(b.dataset.v === 'private' ? 'Ahora solo la ves tú.' : b.dataset.v === 'link' ? 'Lista: la lee quien tenga el enlace.' : 'Lista: aparece en Studium para todos.'); }); return; }
+    if (kind === 'vis') { await busy(b, async () => { await setVisibility(b.dataset.v); const pop = !!$('.lb-sharepop', r); repaint(); if (pop) $('.lb-top', r).insertAdjacentHTML('afterend', sharePopHTML()); ctx?.toast?.(b.dataset.v === 'private' ? 'Ahora solo la ves tú.' : b.dataset.v === 'link' ? 'Lista: la lee quien tenga el enlace. Cópialo arriba.' : 'Lista: aparece para todos en Studium.'); }); return; }
     if (kind === 'ask-open') { openAsk(r, 'change'); return; }
     if (kind === 'rest') { openAsk(r, 'rest'); return; }
     if (kind === 'bridge-check') { await busy(b, async () => { await ai.checkBridge(); await ai.bridgeFolders().catch(() => {}); for (const box of r.querySelectorAll('.lb-run')) box.outerHTML = runHTML(); }); return; }
@@ -1469,6 +1496,8 @@ function wire(r) {
     if (kind === 'collect') { stopped = false; await busy(b, async () => { const got = await collect(boxOf(b)); if (!got) return; repaint(); ctx?.toast?.(`Aplicado lo que escribió tu IA${got.learned ? `; anotó ${got.learned} ${got.learned === 1 ? 'aprendizaje' : 'aprendizajes'}` : ''}.`); }); return; }
     if (kind === 'collect-forget') { keepLocal(PENDING, G.id, null); repaint(); return; }
     if (kind === 'stop') { stopped = true; ctl?.abort(); return; }
+    if (kind === 'share-open') { const p = $('.lb-sharepop', r); if (p) { p.remove(); return; } $('.lb-top', r).insertAdjacentHTML('afterend', sharePopHTML()); return; }
+    if (kind === 'share-close') { $('.lb-sharepop', r)?.remove(); return; }
     if (kind === 'listen') { if (L$) listenClose(); else listenOpen(); return; }
     if (kind === 'listen-close') { listenClose(); return; }
     if (kind === 'listen-play') { listenPlay(); return; }
@@ -1588,7 +1617,7 @@ export async function openEstudio(id) {
   if (G?.id !== id || G.viewer !== uid()) {
     r.innerHTML = '<p class="tjg-status">Abriendo tu guía…</p>';
     G = await loadGuide(id).catch((e) => { console.warn(e); return null; });
-    if (!G) { r.innerHTML = '<p class="tjg-status">Esa guía no existe, o no es tuya. <a href="#/estudiar">Volver</a></p>'; return; }
+    if (!G) { r.innerHTML = '<p class="tjg-status">Esa guía no existe, o su dueño no la compartió contigo (si te pasaron el enlace, pídele que en ⋯ elija «Con el enlace» o «Todo Studium»). <a href="#/estudiar">Volver a Estudiar</a></p>'; return; }
     G.viewer = uid();
     // The wait for «Seguir con el resto» used to live on one device (and hid the other topics); it lives now in the
     // guide's history (G.rest, from the latest version). The request kept on this device is longer than any other copy

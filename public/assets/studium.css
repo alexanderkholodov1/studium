@@ -4269,3 +4269,16 @@ canvas.prop { display: block; }
 .tip-more[open] > summary { margin-bottom: 10px; }
 .tip-sign { display: block; margin: 10px 0; font-size: 14px; }
 .tip-mode > div { display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* Sharing a guide: a visible button, and who sees it (estudio.js, trabajos.js) */
+.lb-share { display: inline-flex; align-items: center; gap: 6px; height: 38px; padding: 0 14px; border: 1px solid var(--lb-line); border-radius: 12px; background: var(--lb-paper); color: var(--lb-ink); font: 700 14.5px var(--display); cursor: pointer; }
+.lb-share:hover { border-color: var(--lb-accent); }
+.lb-sharepop { position: fixed; top: 64px; right: max(16px, calc(50vw - 520px)); z-index: 13; width: min(440px, calc(100vw - 32px)); padding: 16px; border: 1px solid var(--lb-line); border-radius: 20px; background: var(--lb-paper); box-shadow: 0 30px 70px -30px rgba(0, 0, 0, .6); }
+.lb-sharepop h3 { display: flex; justify-content: space-between; align-items: center; margin: 0 0 10px; font: 800 18px var(--display); }
+.lb-visopt { display: grid; grid-template-columns: 34px 1fr; gap: 2px 8px; width: 100%; margin: 0 0 8px; padding: 10px 12px; border: 2px solid var(--lb-line); border-radius: 14px; background: transparent; color: var(--lb-ink); text-align: left; font: inherit; cursor: pointer; }
+.lb-visopt .lb-visic { grid-row: span 2; font-size: 22px; align-self: center; }
+.lb-visopt small { color: var(--lb-mut); font-size: 13px; }
+.lb-visopt.on { border-color: var(--lb-accent); background: var(--lb-tint); }
+.lb-sharelink { display: flex; gap: 8px; margin: 8px 0 4px; }
+.lb-sharelink input { flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid var(--lb-line); border-radius: 10px; background: transparent; color: var(--lb-ink); font: 13px var(--body); }
+.tj-menu-list button.on { font-weight: 800; }

@@ -20,7 +20,7 @@ import { LETTERS, outlinePrompt as tjOutline, milestonePrompt as tjMilestone, wh
 // A study guide is written and read by its own engine (estudio.js, estudio-libro.js); here, only its questions are
 // asked, and the last one shows the exact instructions that engine sends.
 import * as EL from './estudio-libro.js';
-import { writeWhenOpened } from './estudio.js';
+import { writeWhenOpened, shareGuide, guideLink } from './estudio.js';
 import * as V from './versiones.js';
 import * as HG from './guia-html.js';
 import { loadLearned, lessonsOf, proposeLessons } from './aprendizajes.js';
@@ -2726,6 +2726,12 @@ function wire(root) {
     const kind = b.dataset.tj;
     if (kind === 'new') { startDraft(); return; }
     if (kind === 'study-new') { draft = newStudy(); renderDraft(); return; }
+    if (kind === 'vis-set') {
+      b.closest('details')?.removeAttribute('open');
+      try { await shareGuide(b.dataset.id, b.dataset.v); ctx.toast(b.dataset.v === 'private' ? 'Ahora solo la ves tú.' : b.dataset.v === 'link' ? 'Lista: la lee quien tenga el enlace («Copiar el enlace» en ⋯).' : 'Lista: aparece para todos en Studium.'); await renderStudyList(); } catch (e) { ctx.toast(e?.message || ctx.explain(e)); }
+      return;
+    }
+    if (kind === 'copy-link') { navigator.clipboard.writeText(b.dataset.text).then(() => ctx.toast('Enlace copiado.'), () => ctx.toast(b.dataset.text)); b.closest('details')?.removeAttribute('open'); return; }
     if (kind === 'cancel') {
       keepAnswer();
       await saveDraftNow();
@@ -3155,7 +3161,7 @@ async function renderStudyList() {
         <div class="es-act"><a class="button ${r.outline ? 'ghost' : 'primary'} small" href="#/estudio/${esc(r.id)}">${r.outline ? 'Estudiar' : 'Escribirla'}</a>
           <details class="tj-menu"><summary aria-label="Más opciones de ${esc(r.title)}">⋯</summary><div class="tj-menu-list glass">
             <a href="#/estudio/${esc(r.id)}">Abrir la guía</a>
-            <span class="tj-menu-note">${VIS_TEXT[visOf(r)] ?? ''} Cámbialo dentro de la guía, arriba.</span>
+            ${r.outline ? `<span class="tj-menu-note">Quién la ve:</span>${[['private', '🔒 Solo tú'], ['link', '🔗 Con el enlace'], ['public', '🌐 Todo Studium']].map(([v, n]) => `<button type="button" data-tj="vis-set" data-id="${esc(r.id)}" data-v="${v}" aria-pressed="${visOf(r) === v}" class="${visOf(r) === v ? 'on' : ''}">${n}${visOf(r) === v ? ' ✓' : ''}</button>`).join('')}${visOf(r) !== 'private' ? `<button type="button" data-tj="copy-link" data-text="${esc(guideLink(r.id))}">Copiar el enlace</button>` : ''}` : '<span class="tj-menu-note">Se puede compartir cuando esté escrita.</span>'}
             <button type="button" class="danger" data-tj="delete-ask" data-id="${esc(r.id)}">Eliminar…</button>
           </div></details></div>
         <div class="tj-card-extra" data-extra></div></div>`;
