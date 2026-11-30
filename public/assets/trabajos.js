@@ -1745,17 +1745,26 @@ async function generateWhole(files = [], live = null) {
     const e = new Error(`Tu IA terminó sin escribir el esquema de la guía (salida/esquema.json).${Object.keys(got).length ? ` Escribió: ${Object.keys(got).join(', ')}.` : ''}`);
     T.lastError = errInfo(e, 'Escribir la guía'); failed.set(T.id, T.lastError); throw e;
   }
-  const outline = cleanOutline(parseJSON(got['esquema.json']), T.parts);
-  await setDoc(tRef(T.id), { outline: await pack(outline), ai: madeBy(r), updated: serverTimestamp() }, { merge: true });
-  T.outline = outline; T.ai = madeBy(r);
+  // This trabajo, even if another one is opened while the AI writes (up to three run at once through the bridge).
+  const t = T;
+  const outline = cleanOutline(parseJSON(got['esquema.json']), t.parts);
+  await setDoc(tRef(t.id), { outline: await pack(outline), ai: madeBy(r), updated: serverTimestamp() }, { merge: true });
+  t.outline = outline; t.ai = madeBy(r);
+  // A chapter that does not save is said, with why, after one more try (his rule: nothing dropped in silence; on
+  // 2026-11-30 five chapters were lost to the console and the page said «Faltan 5 capítulos»).
+  const lost = [];
   for (const h of outline.hitos) {
     const file = got[`${h.id}.json`];
     if (!file) continue; // written later with «Escribir el capítulo que falta»
-    try {
-      const data = cleanMilestone(parseJSON(file), h);
-      await setDoc(tRef(T.id, 'hitos', h.id), { data: await pack(data), encoding: 'gzip', by: uid(), ai: madeBy(r), updated: serverTimestamp() });
-      T.hitos[h.id] = { ...data, by: uid(), ai: madeBy(r) };
-    } catch (e) { console.warn('chapter', h.id, e); }
+    let data = null;
+    try { data = cleanMilestone(parseJSON(file), h); } catch (e) { lost.push(`${h.id} (${e.message})`); continue; }
+    const save = async () => setDoc(tRef(t.id, 'hitos', h.id), { data: await pack(data), encoding: 'gzip', by: uid(), ai: madeBy(r), updated: serverTimestamp() });
+    try { await save(); } catch { try { await save(); } catch (e) { lost.push(`${h.id} (${e.code === 'permission-denied' ? 'la base de datos no lo aceptó' : e.message})`); continue; } }
+    t.hitos[h.id] = { ...data, by: uid(), ai: madeBy(r) };
+  }
+  if (lost.length) {
+    t.lastError = errInfo(new Error(`Tu IA escribió todo, pero no se pudieron guardar ${lost.length === 1 ? 'el capítulo' : 'los capítulos'} ${lost.join(', ')}. Lo que escribió sigue en el puente: «Más opciones» → «Recoger lo que escribió tu IA» los aplica sin volver a escribirlos.`), 'Guardar la guía');
+    failed.set(t.id, t.lastError);
   }
   await logAI({ task: 'solution', step: 'guía completa', model: r.model, provider: r.way, prompt: `${system}
 
@@ -2045,7 +2054,7 @@ function studyIntro() {
       ${T.readonly ? '' : `<div class="card source"><h3>Tu material, tal cual</h3>
         <p class="mut">Lo que leyó tu IA para escribir la guía: tus archivos${/# Studium: contexto/.test(T.statement ?? '') ? ' y lo que la comunidad sabe de la materia' : ''}.</p>
         <details class="q"><summary class="qh">Ver el material</summary><pre class="src">${esc(T.statement)}</pre></details></div>`}
-      ${missing ? `<div class="card soft"><p>${missing === o.hitos.length ? 'Los temas todavía no están escritos.' : missing === 1 ? 'Falta un tema por escribir.' : `Faltan ${missing} temas por escribir.`} Quedó lo que tu IA alcanzó a escribir.</p>${aiBlock('solution')}<p><button type="button" class="act" data-tj="gen-all">Escribir ${missing === 1 ? 'el tema que falta' : `los ${missing} temas`}</button> <span class="mut" id="tj-gen-status" role="status"></span></p></div>` : ''}
+      ${missing && failed.get(T.id) ? errorBox(failed.get(T.id)) : ''}${missing ? `<div class="card soft"><p>${missing === o.hitos.length ? 'Los temas todavía no están escritos.' : missing === 1 ? 'Falta un tema por escribir.' : `Faltan ${missing} temas por escribir.`} Quedó lo que tu IA alcanzó a escribir.</p>${aiBlock('solution')}<p><button type="button" class="act" data-tj="gen-all">Escribir ${missing === 1 ? 'el tema que falta' : `los ${missing} temas`}</button> <span class="mut" id="tj-gen-status" role="status"></span></p></div>` : ''}
       ${(o.preguntas ?? []).length && !T.prefs?.answers ? `<div class="card soft questions"><h4>Antes de seguir, tu IA quiere confirmar contigo</h4>
         ${o.preguntas.map((q, i) => `<label class="qa"><b>${esc(q.pregunta)}</b>${q.por_que ? `<span class="mut small">${esc(q.por_que)}</span>` : ''}<textarea data-tj-answer="${i}" rows="2" placeholder="Tu respuesta"></textarea></label>`).join('')}
         <p><button type="button" class="act" data-tj="answer">Responder y rehacer el esquema</button> <button type="button" class="ask" data-tj="answer-skip">Seguir sin responder</button> <span class="mut" id="tj-answer-status" role="status"></span></p></div>` : ''}
@@ -2080,7 +2089,7 @@ function intro() {
             <details ${holder === uid() ? 'open' : ''}><summary class="mut">${mine.length} ${mine.length === 1 ? 'paso' : 'pasos'}</summary><ol class="part-steps">${mine.map((s) => `<li><a href="#paso-${esc(s.id)}" data-tj="jump"><span class="num">${esc(s.num)}</span> ${esc(s.titulo)}</a>${isDone(s.id) ? ' ✓' : ''}</li>`).join('')}</ol></details></div>
           ${holder ? `<span class="who">${esc(nameOf(holder))}${holder === uid() ? ' <button type="button" class="ask" data-tj="leave">soltar</button>' : ''}</span>` : myPart() ? '<span class="mut">libre</span>' : `<button type="button" class="act" data-tj="take" data-part="${L}">Es la mía</button>`}</div>`;
       }).join('')}</div>
-      ${missing ? `<div class="card soft"><p>${missing === o.hitos.length ? 'Los capítulos todavía no están escritos.' : missing === 1 ? 'Falta un capítulo por escribir.' : `Faltan ${missing} capítulos por escribir.`} Quedó lo que tu IA alcanzó a escribir.</p>${aiBlock('solution')}<p><button type="button" class="act" data-tj="gen-all">Escribir ${missing === 1 ? 'el capítulo que falta' : `los ${missing} capítulos`}</button> <span class="mut" id="tj-gen-status" role="status"></span></p></div>` : ''}
+      ${missing && failed.get(T.id) ? errorBox(failed.get(T.id)) : ''}${missing ? `<div class="card soft"><p>${missing === o.hitos.length ? 'Los capítulos todavía no están escritos.' : missing === 1 ? 'Falta un capítulo por escribir.' : `Faltan ${missing} capítulos por escribir.`} Quedó lo que tu IA alcanzó a escribir.</p>${aiBlock('solution')}<p><button type="button" class="act" data-tj="gen-all">Escribir ${missing === 1 ? 'el capítulo que falta' : `los ${missing} capítulos`}</button> <span class="mut" id="tj-gen-status" role="status"></span></p></div>` : ''}
       ${(o.preguntas ?? []).length && !T.prefs?.answers ? `<div class="card soft questions"><h4>Antes de seguir, tu IA quiere confirmar contigo</h4>
         ${o.preguntas.map((q, i) => `<label class="qa"><b>${esc(q.pregunta)}</b>${q.por_que ? `<span class="mut small">${esc(q.por_que)}</span>` : ''}<textarea data-tj-answer="${i}" rows="2" placeholder="Tu respuesta"></textarea></label>`).join('')}
         ${T.owner === uid() ? '<p><button type="button" class="act" data-tj="answer">Responder y rehacer el esquema</button> <button type="button" class="ask" data-tj="answer-skip">Seguir sin responder</button> <span class="mut" id="tj-answer-status" role="status"></span></p>' : '<p class="mut small">Quien creó el trabajo responde estas preguntas.</p>'}</div>` : ''}
