@@ -52,6 +52,7 @@ if (!args.includes('-p')) {
   setTimeout(() => process.exit(s.exitCode ?? 0), s.exitCode !== undefined ? 300 : (s.windowOpen ?? 3000));
 } else {
 if (s.writes) { const { mkdirSync, writeFileSync } = await import('node:fs'); mkdirSync('salida', { recursive: true }); for (const [n, t] of Object.entries(s.writes)) writeFileSync('salida/' + n, t); }
+if (s.delay) await new Promise((r) => setTimeout(r, s.delay));
 if (s.sleep) { setTimeout(() => {}, s.sleep); } else {
   if (s.error) { out({ type: 'result', subtype: 'success', is_error: true, result: s.error }); process.exit(1); }
   if (s.limit) { out({ type: 'result', subtype: 'success', is_error: true, result: 'Claude AI usage limit reached|1894614400' }); process.exit(1); }
@@ -375,6 +376,14 @@ await test('a timeout ends the CLI and answers 504', async () => {
   const r = await run({ engine: 'claude', model: 'claude-sonnet-5-5', timeoutMs: 5000 });
   check(r.status === 504 && r.data.error.code === 'timeout', `status ${r.status}`);
   check(leftovers().length === 0, 'folder left behind');
+});
+await test('two runs of the same AI go at the same time, not one after the other', async () => {
+  scenario({ claude: { delay: 2500, answer: 'a la vez' } });
+  const t0 = Date.now();
+  const [a, b] = await Promise.all([run({ engine: 'claude', model: 'claude-sonnet-5-5' }), run({ engine: 'claude', model: 'claude-sonnet-5-5' })]);
+  const ms = Date.now() - t0;
+  check(a.status === 200 && b.status === 200, `status ${a.status} ${b.status}`);
+  check(ms < 4500, `took ${ms} ms: they waited for each other`);
 });
 await test('what the AI writes in «salida» comes back to Studium', async () => {
   scenario({ claude: { writes: { 'esquema.json': '{"a":1}', 'H1.json': '{"b":2}' }, answer: 'listo' } });

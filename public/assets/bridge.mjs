@@ -15,7 +15,7 @@ import path from 'node:path';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { inflateRawSync } from 'node:zlib';
 
-const VERSION = '1.13.2';
+const VERSION = '1.14.0';
 const NAME = 'studium-bridge';
 const DEFAULT_PORT = 41730;
 const MAX_BODY = 64 * 1024 * 1024;
@@ -1120,13 +1120,19 @@ function changesOf(a, b) {
   return out;
 }
 
-/* ---------- one request at a time per CLI ---------- */
+/* ---------- how many requests at once per CLI ---------- */
+// Several trabajos or guides can be written at the same time (his words, 2026-11-30: «mandé a escribir otro trabajo
+// simultáneamente y no funciona el puente con dos cosas corriendo»): up to three runs of each AI at once, each in its
+// own folder and with its own progress; a fourth waits its turn (the page says so). The folder dialog and the course
+// offering stay one at a time: there is one window for each.
+const LIMIT = { claude: 3, codex: 3, antigravity: 3 };
 const lanes = new Map();
 function inLane(id, fn) {
-  const before = lanes.get(id) ?? Promise.resolve();
-  const run = before.then(fn, fn);
-  lanes.set(id, run.catch(() => {}));
-  return run;
+  const lane = lanes.get(id) ?? { running: 0, waiting: [] };
+  lanes.set(id, lane);
+  const go = () => { lane.running += 1; return Promise.resolve().then(fn).finally(() => { lane.running -= 1; lane.waiting.shift()?.(); }); };
+  if (lane.running < (LIMIT[id] ?? 1)) return go();
+  return new Promise((resolve) => { lane.waiting.push(resolve); }).then(go);
 }
 async function handleRun(body) {
   const engine = ENGINES[body.engine];
@@ -1369,7 +1375,7 @@ const server = createServer(async (req, res) => {
     if (req.method === 'POST' && pathname === '/v1/verify') {
       let body = {};
       try { body = JSON.parse((await readBody(req)).toString('utf8') || '{}'); } catch { /* the whole check */ }
-      return send(res, 200, await inLane('claude', () => verifyAll(body)), ok);
+      return send(res, 200, await inLane('verify', () => verifyAll(body)), ok);
     }
     if (req.method === 'POST' && pathname === '/v1/catalog') {
       let body = {};
