@@ -7,6 +7,7 @@
 // - selection of one or many nodes, with what can be done with them;
 // - the panel: a node, a selection, a route or a path.
 // Active filters show as chips in the corner; «¿Para qué sirve?» and «Créditos» sit in the other, like a map's credits.
+import { tape } from './wip.js';
 import { GraphView, upcoming } from './graph.js';
 import { routeTo, routeLayout, pathBetween, neighbourhood, readAsk, mapIndex, askInstructions, readAskAnswer } from './route.js';
 import { keyOf, themeStyle, THEMES } from './themes.js';
@@ -859,6 +860,12 @@ function setup() {
 // Opens the map (and a node, or a route: «ruta/<course>/<evaluation>»).
 export function openMap(arg = '') {
   if (!view) setup();
+  // What the graph does not do yet, said on it (closed for this visit with ×).
+  const wipBox = $('#map-wip');
+  if (wipBox && !wipBox.childElementCount && sessionStorage.getItem('studium-map-wip') !== 'off') {
+    wipBox.innerHTML = `${tape("Pronto el grafo de conocimiento crecerá con cada guía de estudio, cada trabajo y cada archivo que subas, si tú quieres. Hoy crece con los aportes y las guías publicadas en Guías.")}<button type="button" class="map-wip-x" aria-label="Cerrar">×</button>`;
+    wipBox.querySelector('.map-wip-x').onclick = () => { wipBox.innerHTML = ''; try { sessionStorage.setItem('studium-map-wip', 'off'); } catch { /* this time */ } };
+  }
   const g = graph();
   const empty = !g.nodes.length;
   $('#map-empty').hidden = !empty;

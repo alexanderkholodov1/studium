@@ -62,6 +62,9 @@ try {
   await B.js(`location.hash = '#/estudiar'; return 1;`);
   await B.wait(`document.querySelector('.es-others, .es-empty')`, 20000).catch(() => {}); await W(1200);
   ok('…and finds it among the guides of other students', await B.js(`return [...document.querySelectorAll('.es-other')].some((a) => a.textContent.includes('Guía para compartir'))`), '');
+  await B.js(`location.hash = '#/'; return 1;`); await W(3000);
+  const news = await B.js(`const t = document.querySelector('#dash [data-tile="news"]'); return (t?.innerText ?? '') + ' AREA ' + (t?.style.gridArea ?? '') + ' H ' + (t?.querySelector('.tile-body')?.clientHeight ?? 0)`);
+  ok('…and in «Lo nuevo en tu comunidad», with who shared it', /Guía para compartir/.test(news) && /Guía de estudio/.test(news), news.replace(/\s+/g, ' ').slice(0, 200));
   // The owner changes it: the copy follows.
   await signIn(A);
   await B.js(`location.hash = '#/estudio/${gid}'; return 1;`);

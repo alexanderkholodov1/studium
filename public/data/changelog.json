@@ -6,6 +6,14 @@
       "date": "",
       "title": "Tu semestre, tu IA a la vista y una página que se siente tuya",
       "new": [
+        "Mi horario del próximo semestre: al terminar de inscribirte, súbelo y pasa a ser tu horario cuando empiece.",
+        "Accesibilidad: modos para quien distingue mal algunos colores, y gráficas descritas para quien no las ve.",
+        "Clases (antes Profes): cuenta cómo es una clase, un profe o los dos, bueno y malo, en tus palabras, con notas y post-its de colores; cada clase dice cuánto cambia según quién la dé.",
+        "Compartir una guía: un botón a la vista, con quién la ve (solo tú, con el enlace o todo Studium) y el enlace para copiar; también desde el ⋯ de cada guía.",
+        "Escuchar tu guía (experimental): con la voz de tu dispositivo, sección por sección, con sus gráficas descritas y preguntas con tiempo para pensar; seguir donde quedaste en otro dispositivo.",
+        "Trae tu propia guía en HTML al empezar una guía nueva: Studium lee de ella la materia, la evaluación y la fecha, y la abre completa, adaptada a Studium (con sus secciones, si le faltan) o tal cual.",
+        "Historial de cada guía, como un árbol: cada cambio es una versión que puedes ver y a la que puedes volver sin borrar nada; si vuelves y cambias, nace una rama, y puedes traer a la actual el tema que te gustó de otra.",
+        "Guías de estudio como un libro: por temas, con un hilo, preguntas como las de tu evaluación respondidas ahí mismo, un simulacro que se corrige y tarjetas que se voltean; tu IA las escribe y las cambia con tus palabras.",
         "Ármalo por mí: trae todos los paralelos de tus materias de una vez (un marcador en tu navegador o el puente), dile qué tanto te importa cada una y qué profes prefieres, y Studium te propone horarios A, B y C, sin choques y nunca con una materia y su prerrequisito juntas, con los NRC en orden y qué usar si uno se llena.",
         "Mi malla lee tu CAPP: pegas la página y marca lo que aprobaste y lo que estás cursando, que cuenta como prerrequisito. Y eliges tu minor entre los que publica la universidad.",
         "Trabajos en grupo: tu IA escribe una guía desde el enunciado y la rúbrica, con el reparto por persona y cada paso explicado; invitas a tu grupo y ven juntos cuándo reunirse.",
@@ -34,6 +42,58 @@
         "Las guías hechas en un formato antiguo se ven y funcionan.",
         "Dos pestañas abiertas a la vez ya no se pisan lo que guardan.",
         "Cuando una IA falla, Studium lo dice en palabras y prueba con otra gratis."
+      ],
+      "highlights": [
+        {
+          "title": "Guías de estudio como un libro",
+          "text": "Con historial de versiones, y tu IA las cambia con tus palabras.",
+          "href": "#/estudiar",
+          "tour": "view-trabajos",
+          "doc": "historial"
+        },
+        {
+          "title": "Trae tu propia guía",
+          "text": "Una página HTML tuya, adaptada a Studium o tal cual.",
+          "href": "#/estudiar",
+          "doc": "traer-guia"
+        },
+        {
+          "title": "Escuchar tu guía",
+          "text": "Experimental: tu guía leída, con sus gráficas descritas.",
+          "href": "#/estudiar",
+          "doc": "escuchar"
+        },
+        {
+          "title": "Compartir una guía",
+          "text": "Con el enlace o con todo Studium, y el enlace para copiar.",
+          "href": "#/estudiar",
+          "doc": "compartir"
+        },
+        {
+          "title": "Clases",
+          "text": "Cómo es cada clase y cada profe, contado por estudiantes.",
+          "href": "#/clases",
+          "tour": "view-profes",
+          "doc": "clases"
+        },
+        {
+          "title": "Trabajos en grupo",
+          "text": "Una guía de solución con el reparto por persona.",
+          "href": "#/trabajos"
+        },
+        {
+          "title": "Tu semestre",
+          "text": "Mi horario, Ármalo por mí, Mi malla con tu CAPP.",
+          "href": "#/horario",
+          "tour": "view-horario"
+        },
+        {
+          "title": "Accesibilidad",
+          "text": "Modos de color en Ajustes.",
+          "href": "#/ajustes",
+          "tour": "view-settings",
+          "doc": "accesibilidad"
+        }
       ]
     },
     {

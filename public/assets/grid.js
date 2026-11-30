@@ -34,7 +34,7 @@ export const SIZES = {
 export const DEFAULT = [
   ['countdown', 0, 0, 4, 5], ['todos', 4, 0, 4, 5], ['recent', 8, 0, 4, 3], ['timer', 8, 3, 4, 2],
   ['schedule', 0, 5, 8, 9], ['explore', 8, 5, 4, 4], ['links', 8, 9, 4, 3],
-  ['news', 0, 14, 8, 3], ['shelf', 0, 17, 8, 5], ['decor', 8, 12, 4, 5],
+  ['news', 0, 14, 8, 4], ['shelf', 0, 18, 8, 5], ['decor', 8, 12, 4, 5],
 ].map(([id, x, y, w, h]) => ({ id, x, y, w, h }));
 
 const clampItem = (it) => {

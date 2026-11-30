@@ -91,6 +91,66 @@ export const DOCS = [
       { text: 'Cada fuente lleva lo que es: del profesor, tu avance o contexto. Así tu IA sabe qué manda.' },
     ],
   },
+  {
+    id: 'historial', group: 'Tus guías', title: 'El historial de una guía',
+    lede: 'Cada cambio a tu guía queda guardado como una versión, como en Git: nada se pierde.',
+    steps: [
+      { text: 'Cuando tu IA escribe o cambia algo, cuando vuelves a otra versión o traes un tema de otra, Studium guarda una versión nueva: qué pediste, con qué IA y cuándo.' },
+      { text: 'En ⋯ → «Historial de versiones» ves el árbol: tocas una versión para verla tal como era, sin cambiar la actual.' },
+      { text: '«Volver aquí» hace de esa versión la actual, como una versión nueva; lo que pidas desde ahí crece como una rama al lado de la otra.' },
+      { text: 'Viendo otra versión, «Traer este tema» lleva ese tema a la actual sin tocar lo demás.' },
+    ],
+    more: ['Cada parte del contenido se guarda una sola vez, por su huella (SHA-256): una versión nueva solo guarda lo que cambió.', 'Solo tú escribes el historial de tu guía; nadie puede cambiar una versión ya guardada.'],
+  },
+  {
+    id: 'traer-guia', group: 'Tus guías', title: 'Traer tu propia guía en HTML',
+    lede: 'Una guía que ya tienes, en una página HTML, se abre completa en Studium, sin gastar IA.',
+    steps: [
+      { text: 'En «Empezar una guía nueva», «¿Ya tienes tu guía hecha? Tráela». Studium lee de la página la materia, la evaluación y la fecha, y te pide solo lo que no encontró.' },
+      { text: 'Eliges cómo verla: adaptada a Studium (su letra, sus colores, claro u oscuro, su índice, la barra verde, «Lo entendí» y las secciones de Studium que le falten) o tal cual.' },
+      { text: 'La página corre en un marco aislado: sus scripts funcionan, pero no llegan a tu cuenta ni a tus claves.' },
+      { text: '«Pedir un cambio» le da la página a tu Claude Code como archivo, para que cambie solo lo necesario.' },
+    ],
+  },
+  {
+    id: 'escuchar', group: 'Tus guías', title: 'Escuchar tu guía',
+    lede: 'Experimental: tu guía leída en voz alta, para repasar mientras haces otra cosa.',
+    steps: [
+      { text: 'Con 🎧, arriba en la guía. Usa la voz de tu dispositivo: no cuesta nada ni necesita cuenta. En Ajustes eliges la voz y la velocidad.' },
+      { text: 'Si una sección tiene su guion para escuchar, te la cuenta como una historia; si no, lee lo que dice la página, con sus tablas fila por fila, sus gráficas descritas y sus preguntas con tiempo para pensar.' },
+      { text: 'Dónde te quedaste se guarda en tu cuenta: en otro dispositivo te propone seguir desde ahí.' },
+      { text: 'Con la voz del dispositivo, deja la pantalla encendida: al bloquear el teléfono, el navegador deja de leer.' },
+    ],
+    more: ['En construcción: voces más humanas (Gemini con tu clave, una voz local por el puente) y podcasts guardados para cualquier dispositivo.'],
+  },
+  {
+    id: 'compartir', group: 'Tus guías', title: 'Compartir una guía',
+    lede: 'Quién ve tu guía lo eliges tú, y lo cambias cuando quieras.',
+    steps: [
+      { text: '«Compartir», arriba en la guía, o el ⋯ de la guía en Estudiar: solo tú, con el enlace (quien lo tenga, con su cuenta de Studium) o todo Studium (aparece en «De otros estudiantes»).' },
+      { text: 'Quien la abre la lee; no puede cambiarla. Tu progreso y tu historial siguen siendo solo tuyos.' },
+      { text: 'Lo que cambies en la guía les llega a quienes la leen.' },
+    ],
+  },
+  {
+    id: 'clases', group: 'Comunidad', title: 'Clases: cómo es cada clase y cada profe',
+    lede: 'Lo que estudiantes cuentan, para elegir sabiendo qué esperar.',
+    steps: [
+      { text: 'Cuentas de una clase con su profe, solo de la clase o solo del profe: si lo recomiendas y, con tus palabras, lo que quieras. Si quieres más, notas del 1 al 5 y etiquetas.' },
+      { text: 'Es anónimo, salvo que firmes con tu nombre público. Habla de las clases, nunca de la vida personal de nadie; sin enlaces ni datos de contacto.' },
+      { text: 'Cada tarjeta cuenta, sin IA, lo que dijeron: si lo recomiendan, lo que destaca, lo que hay que tener en cuenta y si cambió en el último semestre.' },
+      { text: 'La variabilidad de una clase dice cuánto cambia según quién la da: lo que dicen los estudiantes y lo que muestran sus notas (qué parte de la diferencia entre opiniones explica el profe).' },
+    ],
+  },
+  {
+    id: 'accesibilidad', group: 'Tu Studium', title: 'Accesibilidad',
+    lede: 'Studium es para todo tipo de personas.',
+    steps: [
+      { text: 'En Ajustes, «Cómo ves los colores»: si distingues mal el rojo y el verde, o el azul y el amarillo, Studium corrige los colores de toda la página, también de las gráficas de tus guías. O sin colores, con más contraste.' },
+      { text: 'Las guías que escribe tu IA describen cada gráfica para quien no la ve; los lectores de pantalla leen esa descripción.' },
+      { text: 'Cualquier guía se puede escuchar (experimental).' },
+    ],
+  },
 ];
 const byId = (id) => DOCS.find((d) => d.id === id);
 

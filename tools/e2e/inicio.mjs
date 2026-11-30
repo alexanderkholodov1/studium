@@ -21,6 +21,8 @@ try {
   await B.wait(`document.querySelector('input[type=password]')?.offsetParent`);
   await B.js(`const f = [...document.querySelectorAll('input')].filter((i) => i.offsetParent); const em = f.find((i) => i.type === 'email' || /mail/i.test(i.name)); const pw = f.find((i) => i.type === 'password'); em.value = ${JSON.stringify(email)}; pw.value = ${JSON.stringify(password)}; em.dispatchEvent(new Event('input', { bubbles: true })); pw.dispatchEvent(new Event('input', { bubbles: true })); pw.form.requestSubmit();`);
   await B.wait(`document.querySelector('#nav')?.dataset.mode === 'member'`, 20000); await W(1000);
+  // The test account may have been left in English by another test.
+  await B.js(`localStorage.setItem('studium-lang', 'es'); (await import('/studium/assets/prefs.js')).prefs.set({ lang: 'es' }); (await import('/studium/assets/i18n.js')).setLang?.('es'); return 1;`).catch(() => {});
   // A week of classes, as the person would have put it; Inicio as it comes.
   await B.js(`const { saveSchedule, auth } = await import('/studium/assets/data.js');
     const cls = (id, name, slots, color) => ({ id, name, code: 'X', room: 'H' + id.length, credits: 3, color, slots });
@@ -116,6 +118,21 @@ try {
   await B.shot('06-mes');
   const ics = await B.js(`let got = ''; const orig = URL.createObjectURL; URL.createObjectURL = (b) => { b.text().then((t) => { window.__ics = t; }); return orig.call(URL, b); }; document.querySelector('[data-ics]').click(); await new Promise((r) => setTimeout(r, 500)); URL.createObjectURL = orig; return window.__ics ?? ''`);
   ok('«Descargar .ics» has the exam with its hour and the holidays', /BEGIN:VCALENDAR/.test(ics) && /SUMMARY:Examen final de Redes/.test(ics) && /DTSTART:20261214T090000/.test(ics) && /Sin clases: Fundación de Quito/.test(ics), ics.slice(0, 120).replace(/\r\n/g, ' | '));
+  // What is new, on Inicio (his words, 2026-11-29): a card for whoever has not seen this version's news, each part
+  // with its section, how it works and a tour; dismissed, not again for this version, also after reloading.
+  await B.js(`localStorage.removeItem('studium-news-seen'); const { prefs } = await import('/studium/assets/prefs.js'); prefs.set({ newsSeen: '' }); location.hash = '#/'; return 1;`); await W(2000);
+  const card = await B.js(`const c = document.querySelector('#home-news .news-card'); return c ? { head: c.querySelector('h2').textContent, kicker: c.querySelector('.kicker').textContent, n: c.querySelectorAll('.news-hl li').length, tours: c.querySelectorAll('[data-news-tour]').length, docs: [...c.querySelectorAll('a[href^="#/como-funciona/"]')].map((a) => a.getAttribute('href')), above: c.getBoundingClientRect().top < document.querySelector('#dash').getBoundingClientRect().top } : null`);
+  ok('Inicio shows the news of this version as a card above the tiles, each with its section, a tour and how it works', card && /Novedades de Studium 0\.6\.0/.test(card.kicker) && card.n >= 6 && card.tours >= 3 && card.docs.includes('#/como-funciona/clases') && card.above, JSON.stringify(card));
+  await B.shot('08-novedades');
+  const docOk = await B.js(`location.hash = '#/como-funciona/historial'; await new Promise((r) => setTimeout(r, 1500)); return document.querySelector('#doc-historial')?.open ?? false`);
+  ok('…«Cómo funciona» opens the page of that part', docOk);
+  await B.js(`location.hash = '#/'; return 1;`); await W(1500);
+  await B.js(`document.querySelector('#home-news [data-news-dismiss]').click(); return 1;`); await W(1500);
+  const gone = await B.js(`const { prefs } = await import('/studium/assets/prefs.js'); return { card: !!document.querySelector('#home-news .news-card'), pref: prefs.get().newsSeen }`);
+  await B.js(`location.reload(); return 1;`).catch(() => {}); await W(3500);
+  await B.wait(`document.querySelector('#nav')?.dataset.mode === 'member'`, 20000).catch(() => {}); await W(1500);
+  const after = await B.js(`return !!document.querySelector('#home-news .news-card')`);
+  ok('«Ya lo vi»: gone, kept in the account, and not back after reloading', !gone.card && gone.pref === '0.6.0' && !after, JSON.stringify({ ...gone, after }));
   // Inicio: the next exam prepares it
   await B.js(`location.hash = '#/';`); await W(1500);
   const cd = await B.js(`return document.querySelector('#dash [data-tile="countdown"]')?.innerText ?? ''`);

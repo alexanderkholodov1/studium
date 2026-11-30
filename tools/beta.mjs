@@ -19,6 +19,24 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const dry = process.argv.includes('--dry');
+
+// When the beta goes to production (his words, 2026-11-29): the beta link sends whoever still opens it, by habit, to
+// Studium in production, keeping where they were going (#/estudio/… travels with the redirect). Usage, at the release:
+//   node tools/beta.mjs --retire     (the rules are not touched)
+// A preview channel lives 30 days from its last deploy: run it again within a month to keep the redirect.
+if (process.argv.includes('--retire')) {
+  const PROD = 'https://alexanderkholodov.web.app/studium/';
+  const out = mkdtempSync(path.join(tmpdir(), 'studium-beta-retire-'));
+  mkdirSync(path.join(out, 'site'), { recursive: true });
+  // A page for whatever the redirect does not catch, with the hash carried in script (a server never sees it).
+  writeFileSync(path.join(out, 'site', 'index.html'), `<!doctype html><meta charset="utf-8"><title>Studium</title><meta http-equiv="refresh" content="0; url=${PROD}"><script>location.replace(${JSON.stringify(PROD)} + location.hash)</script><p>Studium ya no está en beta: <a href="${PROD}">ábrelo aquí</a>.</p>\n`);
+  writeFileSync(path.join(out, 'firebase.json'), JSON.stringify({ hosting: { site: 'studium101', public: 'site', redirects: [{ source: '**', destination: PROD, type: 301 }] } }, null, 2));
+  if (dry) { console.log(`Retired beta in ${out} (not published)`); process.exit(0); }
+  const r = spawnSync('firebase', ['hosting:channel:deploy', 'beta', '--project', JSON.parse(readFileSync(path.join(ROOT, '.firebaserc'), 'utf8')).projects.default, '--config', path.join(out, 'firebase.json'), '--expires', '30d', '--json'], { cwd: out, encoding: 'utf8', shell: process.platform === 'win32' });
+  if (r.status !== 0) { console.error(r.stdout, r.stderr); process.exit(1); }
+  console.log(`The beta link now sends everyone to ${PROD} (for 30 days; run again to keep it)`);
+  process.exit(0);
+}
 const git = (...a) => execFileSync('git', a, { cwd: ROOT, encoding: 'utf8' }).trim();
 
 if (!dry && git('status', '--porcelain', '--', 'public', 'firestore.rules')) { console.error('public/ or firestore.rules has uncommitted changes: commit them first, so the beta is a commit.'); process.exit(1); }

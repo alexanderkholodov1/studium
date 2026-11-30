@@ -30,29 +30,30 @@ export async function renderNews(el) {
   }
 }
 
-// Once per version, in this browser: a short card with what is new, and a link to the whole page.
-export async function newsOnce(returning = true) {
-  let seen = '';
-  try { seen = localStorage.getItem(SEEN) ?? ''; } catch { return; }
-  if (seen === VERSION) return;
-  try { localStorage.setItem(SEEN, VERSION); } catch { return; }
-  // Someone new does not need «what changed»: only those who had used an earlier version.
-  if (!seen && !returning) return;
+// What is new in this version, on Inicio (his words, 2026-11-29): a card, not a window, for whoever has not seen this
+// version's news yet; each new part with where it is, how it works («Cómo funciona») and a short tour by Specter.
+// Dismissed, it does not come back for this version (in the account, so on every device), only with the next one.
+// A beta build counts as its version (0.6.0-beta.4-… is 0.6.0).
+export const baseVersion = (v = VERSION) => String(v).replace(/-.*$/, '');
+const seenNow = () => { try { return [localStorage.getItem(SEEN) ?? '', prefsNow?.().newsSeen ?? ''].includes(baseVersion()); } catch { return false; } };
+let prefsNow = null;
+let setPref = null;
+export function newsWith(prefs) { prefsNow = () => prefs.get(); setPref = (v) => prefs.set({ newsSeen: v }); }
+export async function newsCard(el) {
+  if (!el) return;
+  el.innerHTML = '';
+  if (seenNow()) return;
   try {
     const { versions } = await load();
-    const v = versions.find((x) => x.version === VERSION);
-    if (!v?.new?.length) return;
-    const d = document.createElement('dialog');
-    d.className = 'sheet-dialog news-dialog';
-    // Read in two seconds: the names of what is new (the words before each «:»), and the whole list one tap away.
-    const names = v.new.map((x) => x.split(/[:,.]/)[0].trim()).filter((x) => x.length <= 40);
-    const shown = names.slice(0, 4);
-    d.innerHTML = `<h2>Novedades de la v${esc(v.version)}</h2>
-      <p>${esc(shown.join(', '))}${names.length > shown.length ? ` y ${names.length - shown.length} cosas más` : ''}.</p>
-      <div class="actions"><button class="button primary" type="button" data-close>Listo</button><a class="button ghost" href="#/novedades">Ver todo</a></div>`;
-    document.body.append(d);
-    d.addEventListener('click', (e) => { if (e.target.closest('[data-close], a') || e.target === d) d.close(); });
-    d.addEventListener('close', () => d.remove());
-    d.showModal();
+    const v = versions.find((x) => x.version === baseVersion());
+    if (!v?.highlights?.length || seenNow()) return;
+    el.innerHTML = `<section class="news-card glass" aria-label="Novedades de la versión ${esc(v.version)}">
+        <div class="news-card-head"><p class="kicker">Novedades de Studium ${esc(v.version)}</p><h2>${esc(v.title || 'Lo nuevo')}</h2>
+          <button type="button" class="link" data-news-dismiss>Ya lo vi</button></div>
+        <ul class="news-hl">${v.highlights.map((h) => `<li><a class="news-hl-main" href="${esc(h.href)}"><b>${esc(h.title)}</b><span>${esc(h.text)}</span></a>
+          <span class="news-hl-more">${h.tour ? `<button type="button" class="link" data-news-tour="${esc(h.tour)}" data-href="${esc(h.href)}">Que Specter me lo muestre</button>` : ''}${h.doc ? `<a class="link" href="#/como-funciona/${esc(h.doc)}">Cómo funciona</a>` : ''}</span></li>`).join('')}</ul>
+        <p class="fine"><a class="link" href="#/novedades">Todo lo nuevo de la ${esc(v.version)}</a> · <a class="link" href="#/como-funciona">Cómo funciona Studium</a></p>
+      </section>`;
+    el.querySelector('[data-news-dismiss]').onclick = () => { try { localStorage.setItem(SEEN, baseVersion()); } catch { /* the account keeps it */ } setPref?.(baseVersion()); el.innerHTML = ''; };
   } catch { /* the page works without it */ }
 }

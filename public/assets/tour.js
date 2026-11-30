@@ -42,9 +42,10 @@ const SECTIONS = {
   'view-malla': [{ sel: '#malla', text: 'Tu malla: lo que aprobaste, lo que puedes tomar ahora y lo que te falta para abrir cada materia.' }],
   'view-student': [{ sel: '#student-guide', text: 'La Guía del estudiante: las reglas y trámites de la universidad, en corto, con su página del manual.' }],
   'view-profes': [
-    { sel: '#p-q', text: 'Busca un profe o una materia.' },
-    { sel: '#tip-new', text: 'Cuenta lo que sabes de un profe: cómo evalúa, qué recomiendas.' },
-    { sel: '#profs', text: 'Lo que la comunidad dice de cada profe.' },
+    { sel: '[data-clases-tab]', text: 'Clases y Profes: cómo es cada clase, y cómo es cada profe, contado por estudiantes.' },
+    { sel: '#tip-new', text: 'Cuenta cómo es una clase, un profe o los dos: si lo recomiendas y, con tus palabras, lo que quieras. Anónimo, salvo que firmes.' },
+    { sel: '#profs', text: 'Cada tarjeta resume lo que dijeron, con post-its de colores. En una clase, la variabilidad dice cuánto cambia según quién la dé.' },
+    { sel: '#p-q', text: 'Busca una materia o un profe.' },
   ],
   'view-library': [
     { sel: '#l-q', text: 'Busca documentos de tus materias.' },

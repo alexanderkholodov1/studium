@@ -13,7 +13,9 @@ import { celebrate, wearCostume } from './play.js';
 import { themeStyle, keyOf } from './themes.js';
 import { rise } from './fx.js';
 import { infoButton } from './docs.js';
-import { auth } from './data.js';
+import { auth, db } from './data.js';
+import { collection, getDocs, query, where, limit } from 'https://www.gstatic.com/firebasejs/12.8.0/firebase-firestore-lite.js';
+import { weekClasses } from './schedule.js';
 import { communityLabel, communityOf, flag, settings } from './settings.js';
 import { seen, markSeen, unmarkSeen, hintsOn, setHints } from './hints.js';
 import { luckyHit, found, radioOn, openRadio, radioDocked, placeRadio, rescueRadio, critCount, eggCount, prop3d, poke, backdrop, EGGS, openStations } from './eggs.js';
@@ -290,19 +292,52 @@ function recentTile(span) {
   return tile('recent', span, `<h2>Sigue donde quedaste</h2>
     ${list.length ? `<div class="mini-guides">${list.map(guideRow).join('')}</div>` : '<p class="muted">Las guías que abras aparecen aquí, con cuáles ya terminaste.</p>'}`);
 }
+// The study guides shared with everyone (publicas): «Lo nuevo en tu comunidad» counts them too (his report,
+// 2026-11-29: he shared new study guides and the tile did not change, because it only looked at the guides of Guías).
+let shared = null;
+let sharedAt = 0;
+let sharedFor = '';
+const sharedFresh = () => shared && sharedFor === (auth.currentUser?.uid ?? '') && Date.now() - sharedAt < 15000;
+async function loadShared() {
+  if (sharedFresh()) return shared;
+  const snap = await getDocs(query(collection(db, 'publicas'), where('visibility', '==', 'public'), limit(60))).catch(() => null);
+  shared = (snap?.docs ?? []).map((d) => ({ id: d.id, title: d.data().title ?? '', course: d.data().course ?? '', by: d.data().ownerName ?? '', kind: d.data().kind ?? 'estudio', updated: d.data().updated?.toMillis?.() ?? 0 }));
+  sharedAt = Date.now();
+  sharedFor = auth.currentUser?.uid ?? '';
+  return shared;
+}
+const sharedRow = (g) => `<a class="mini-guide" href="#/${g.kind === 'estudio' ? 'estudio' : 'trabajos'}/${encodeURIComponent(g.id)}" style="${themeStyle(ctx.state.themes.get(keyOf(g.course)) ?? 'estrellas')}">
+    <span class="swatch-sq" aria-hidden="true"></span>
+    <span><strong class="no-i18n">${esc(g.title)}</strong><span class="muted"><span class="no-i18n">${esc(g.course)}</span>${g.by ? ` · de <span class="no-i18n">${esc(g.by)}</span>` : ''}</span></span>
+    <span class="state">${g.kind === 'estudio' ? 'Guía de estudio' : 'Trabajo'}</span></a>`;
 function newsTile(span) {
+  // Read again on every visit to Inicio (a guide just shared shows at once); the tile is drawn again when it arrives.
+  if (!sharedFresh()) { if (sharedFor !== (auth.currentUser?.uid ?? '')) shared = null; loadShared().then(() => refreshTile('news')).catch(() => {}); }
   // A guide already in «Sigue donde quedaste» is not shown twice.
   const mine = chosen().includes('recent') ? new Set(recent().slice(0, 4)) : new Set();
-  const latest = [...ctx.state.catalog].filter((g) => !mine.has(g.id)).sort((a, b) => b.updated - a.updated).slice(0, 4);
+  const latest = [...ctx.state.catalog.map((g) => ({ g, at: g.updated ?? 0, row: () => guideRow(g) })).filter((x) => !mine.has(x.g.id)), ...(shared ?? []).map((g) => ({ g, at: g.updated, row: () => sharedRow(g) }))]
+    .sort((a, b) => b.at - a.at).slice(0, 4);
   const concepts = ctx.state.graph?.nodes.filter((n) => n.type === 'concept').length ?? 0;
-  return tile('news', span, `<h2>Lo nuevo en tu comunidad <small>${ctx.state.catalog.length} ${ctx.state.catalog.length === 1 ? 'guía' : 'guías'} · ${ctx.state.contributions.length} aportes · ${concepts} conceptos en el grafo</small></h2>
-    ${latest.length ? `<div class="mini-guides wide">${latest.map(guideRow).join('')}</div>` : `<p class="muted">${ctx.state.catalog.length ? 'Nada nuevo fuera de lo que ya estás leyendo.' : 'Todavía no hay guías. La primera puede ser la tuya.'}</p>`}
-    <div class="actions"><a class="button ghost" href="#/guias">Todas las guías</a><a class="button ghost" href="#/grafo">El grafo</a><a class="button ghost" href="#/profes">Profes</a></div>`);
+  const nGuides = ctx.state.catalog.length + (shared?.length ?? 0);
+  return tile('news', span, `<h2>Lo nuevo en tu comunidad <small>${nGuides} ${nGuides === 1 ? 'guía' : 'guías'} · ${ctx.state.contributions.length} aportes · ${concepts} conceptos en el grafo · <a class="link" href="#/guias">Todas las guías</a> · <a class="link" href="#/grafo">El grafo</a> · <a class="link" href="#/clases">Clases</a></small></h2>
+    ${latest.length ? `<div class="mini-guides wide">${latest.map((x) => x.row()).join('')}</div>` : `<p class="muted">${ctx.state.catalog.length || shared?.length ? 'Nada nuevo fuera de lo que ya estás leyendo.' : 'Todavía no hay guías. La primera puede ser la tuya.'}</p>`}`);
 }
+// A concept of what you study or want to study (his words, 2026-11-29): your courses and interests (Ajustes → Tu
+// grafo, as the map filters them) and the classes of «Mi horario»; only when none of them has a concept yet, any other,
+// and it says so.
+let myClassNames = null;
 function exploreTile(span) {
-  const concepts = ctx.state.graph?.nodes.filter((n) => n.type === 'concept' && !n.ghost && n.summaries?.length) ?? [];
-  const c = concepts[Math.floor(Math.random() * concepts.length)];
-  return tile('explore', span, `<h2>Un concepto al azar</h2>
+  if (!myClassNames) weekClasses().then((cs) => { myClassNames = new Set(cs.map((c) => keyOf(c.name))); refreshTile('explore'); }).catch(() => { myClassNames = new Set(); });
+  const all = ctx.state.graph?.nodes.filter((n) => n.type === 'concept' && !n.ghost && n.summaries?.length) ?? [];
+  const p = prefs.get();
+  const areas = new Set(p.interests.filter((x) => x.startsWith('area:')).map((x) => x.slice(5)));
+  const picked = new Set([...p.courses, ...p.interests.filter((x) => x.startsWith('course:')).map((x) => x.slice(7)), ...(myClassNames ?? [])]);
+  const myCourses = new Set((ctx.state.graph?.courses ?? []).filter((c) => picked.has(c.key) || areas.has(c.theme)).map((c) => c.id));
+  const mineOnes = all.filter((n) => [...n.courses].some((id) => myCourses.has(id)));
+  const pool = mineOnes.length ? mineOnes : all;
+  const c = pool[Math.floor(Math.random() * pool.length)];
+  const note = c && !mineOnes.length ? `<p class="fine">${myCourses.size ? 'Tus materias todavía no tienen conceptos en el grafo; este es de otra.' : 'Elige tus materias e intereses en <a href="#/ajustes">Ajustes → Tu grafo</a> para que salgan los tuyos.'}</p>` : '';
+  return tile('explore', span, `<h2>Un concepto al azar</h2>${note}
     ${c ? `<h3 style="font-size:24px;letter-spacing:-.03em">${esc(c.name)}</h3><p class="muted">${esc(c.summaries[0].text)}</p><div class="actions"><a class="button primary" href="#/grafo/${encodeURIComponent(c.id)}">Verlo en el grafo</a><button class="button ghost" data-reroll>Otro</button></div>`
     : '<p class="muted">Cuando el grafo tenga conceptos, aquí aparece uno distinto cada vez.</p>'}`);
 }

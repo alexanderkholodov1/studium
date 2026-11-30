@@ -23,6 +23,7 @@ import * as EL from './estudio-libro.js';
 import { writeWhenOpened, shareGuide, guideLink } from './estudio.js';
 import * as V from './versiones.js';
 import * as HG from './guia-html.js';
+import { tape } from './wip.js';
 import { loadLearned, lessonsOf, proposeLessons } from './aprendizajes.js';
 import { escenaHTML, escenaShow, cleanEscena } from './escena.js';
 import { prefs } from './prefs.js';
@@ -1396,7 +1397,8 @@ function renderDraft(error = '') {
     control = `<p class="tj-sentence">${sentence}</p>
       ${ai.ready() ? ai.pickerHTML('solution') : '<p class="tj-warn">Para escribirla necesitas una IA conectada. <button type="button" class="link" data-tj="connect" data-vendor="gemini">Conectar Gemini, gratis</button>, o créala ahora y escríbela después.</p>'}
       ${ai.promptHTML((ai.choice('solution').provider === 'bridge:claude' && draft.prefs.writeAll !== 'outline' && !ai.bridgeOld() ? wholePrompt : outlinePrompt)({ parts: draft.parts, course: draft.course, deadline: deadlineText(draftDeadline()), prefs: s ? studyPrefs(draft) : draft.prefs }), '', s ? 'tu material' : 'el enunciado y lo que trajiste')}
-      <p class="tj-vis">${s ? 'La guía es privada: solo tú la ves en Studium.' : 'Lo ven solo tú y quienes invites después: tus amigos de Studium, o quien tenga su enlace.'}</p>`;
+      <p class="tj-vis">${s ? 'La guía es privada: solo tú la ves en Studium.' : 'Lo ven solo tú y quienes invites después: tus amigos de Studium, o quien tenga su enlace.'}</p>
+      <div class="tj-graph-wip"><label class="toggle set-off" aria-disabled="true"><input type="checkbox" disabled><span class="knob"></span>Sumar ${s ? 'esta guía' : 'este trabajo'} al grafo de conocimiento</label>${tape("Pronto el grafo de conocimiento crecerá con cada guía de estudio, cada trabajo y cada archivo que subas, si tú quieres. Hoy crece con los aportes y las guías publicadas en Guías.")}</div>`;
   }
   root.innerHTML = `<form class="tj-wizard panel glass" id="tj-wizard" data-d="${esc(draft.id)}" data-at="${draft.at}">
       <div class="tj-dots" aria-hidden="true">${dots}</div>

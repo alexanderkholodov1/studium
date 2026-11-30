@@ -33,7 +33,7 @@ function visionFilters() {
 export const AVATARS = ['blue', 'red', 'teal', 'butter', 'sky', 'peach'];
 const LANG = /^en\b/i.test(globalThis.navigator?.language ?? '') ? 'en' : 'es';
 const DEFAULTS = { mode: 'examenes', ambience: 'vivo', sound: false, theme: 'auto', lang: LANG, avatar: 'blue', semester: 0, career: '', nickname: '', name: '', goals: [], progress: {},
-  deadlines: [], todos: [], tiles: [], notes: '', links: [], focus: { study: 25, rest: 5 }, bubbles: false, courses: [], interests: [], known: [], malla: '', passed: [], plan: [], planner: {}, vision: '' };
+  deadlines: [], todos: [], tiles: [], notes: '', links: [], focus: { study: 25, rest: 5 }, bubbles: false, courses: [], interests: [], known: [], malla: '', passed: [], plan: [], planner: {}, vision: '', newsSeen: '' };
 // The tiles the home page can show (space.js draws them).
 const TILE_IDS = ['shelf', 'decor', 'schedule', 'todos', 'countdown', 'deadlines', 'week', 'goals', 'timer', 'notes', 'links', 'recent', 'news', 'explore', 'grade'];
 // The kinds of a dated event (Fechas y entregas, the month of «Mi horario»).
@@ -51,6 +51,7 @@ const clean = (p) => {
   if (!(out.ambience in AMBIENCES)) out.ambience = DEFAULTS.ambience;
   if (!(out.theme in THEMES)) out.theme = DEFAULTS.theme;
   if (!(out.vision in VISIONS)) out.vision = '';
+  out.newsSeen = /^\d+\.\d+\.\d+$/.test(String(out.newsSeen ?? '')) ? out.newsSeen : '';
   out.sound = !!out.sound;
   out.bubbles = !!out.bubbles;
   out.semester = Math.max(0, Math.min(20, Number(out.semester) || 0));
