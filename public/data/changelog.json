@@ -2,9 +2,8 @@
   "about": "Lo que trae cada versión de Studium, en palabras simples. Las mejoras de seguridad se anuncian sin detalles.",
   "versions": [
     {
-      "version": "0.6.0",
+      "version": "0.6.0-beta.4",
       "date": "",
-      "title": "Tu semestre, tu IA a la vista y una página que se siente tuya",
       "new": [
         "Mi horario del próximo semestre: al terminar de inscribirte, súbelo y pasa a ser tu horario cuando empiece.",
         "Accesibilidad: modos para quien distingue mal algunos colores, y gráficas descritas para quien no las ve.",
@@ -26,7 +25,11 @@
         "Pasar al formato actual cualquier guía que ya tenías (otra página, un PDF, Markdown), con tu propia IA, sin perder nada.",
         "Feedback desde cualquier parte, también para cuando algo sale mal con la IA.",
         "Specter, la mascota de Studium, en 3D, y recorridos guiados: uno general y uno para cada parte, con el botón «?».",
-        "Secretos nuevos que dejan algo en tu Inicio, y una radio antigua con estaciones."
+        "Secretos nuevos que dejan algo en tu Inicio, y una radio antigua con estaciones.",
+        "Reacciones en las guías compartidas: agradece una guía que te sirvió (Me salvó, Por fin lo entendí, Me sirvió en el examen, Gracias); quien la escribió decide si los demás ven el número, y las guías públicas de Estudiar y Trabajos aparecen en Guías.",
+        "Plantillas de la guía: Libro, Cuaderno, Pizarra o Revista, o tu propia plantilla en CSS (Studium la limpia y la usa solo dentro de la guía).",
+        "Trabajos y Estudiar con el mismo lector: un trabajo se lee como un libro, con quién hace cada paso, qué hacer, «Lo hice», la reunión, la defensa y el grupo; los trabajos que ya tenías se abren así, sin perder nada.",
+        "«Lo entendí» paso a paso, en las guías de estudio y en los trabajos."
       ],
       "improved": [
         "Tu IA, clara: eliges cuál y qué modelo para cada cosa, ves las instrucciones exactas y el registro de cada pedido, y nunca se usa un modelo que pueda cobrarte sin avisarte.",
@@ -49,6 +52,11 @@
           "text": "Con historial de versiones, y tu IA las cambia con tus palabras.",
           "href": "#/estudiar",
           "doc": "historial"
+        },
+        {
+          "title": "Plantillas y reacciones",
+          "text": "Cambia cómo se ve tu guía y agradece las guías que te sirvieron.",
+          "href": "#/estudiar"
         },
         {
           "title": "Trae tu propia guía",

@@ -36,6 +36,9 @@ export async function renderNews(el) {
 // for this version on every device (profile newsSeen); it comes back with the next version. Closed without dismissing
 // («Más tarde», ×, Esc), it shows again on the next visit (not again in this tab). A beta build counts as its version.
 export const baseVersion = (v = VERSION) => String(v).replace(/-.*$/, '');
+// The version as people should read it: a beta says it is a beta (his words, 2026-11-30: «estás gritando NOVEDADES DE
+// LA 0.6.0, PERO ES LA 0.6.0-BETA.4, NUNCA DES PROMESAS DE LO QUE NO ESTÁ»).
+export const shownVersion = (v = VERSION) => (String(v).replace(/^v/, '').match(/^\d+\.\d+\.\d+(?:-beta\.\d+)?/) ?? [String(v)])[0];
 const LATER = 'studium-news-later';
 let prefsNow = null;
 let setPref = null;
@@ -46,17 +49,17 @@ export async function newsWindow({ force = false } = {}) {
   if (!force && (seenNow() || laterNow() || document.querySelector('dialog.news-window'))) return;
   try {
     const { versions } = await load();
-    const v = versions.find((x) => x.version === baseVersion());
+    const v = versions.find((x) => x.version === shownVersion()) ?? versions.find((x) => x.version === baseVersion());
     if (!v?.highlights?.length || (!force && seenNow())) return;
     const d = document.createElement('dialog');
     d.className = 'news-window';
     d.setAttribute('aria-labelledby', 'news-window-title');
-    d.innerHTML = `<div class="nw-head"><p class="nw-kicker">Novedades · Studium ${esc(v.version)}</p><h2 id="news-window-title">${esc(v.title || 'Lo nuevo')}</h2>
+    d.innerHTML = `<div class="nw-head"><h2 id="news-window-title">Novedades de la versión ${esc(shownVersion())}</h2>
         <p class="nw-lede">Esto es lo nuevo desde tu última visita. Revisa cada parte: Studium te lleva a ella y Specter te la muestra.</p>
         <button type="button" class="nw-x" data-nw-later aria-label="Cerrar; me lo recuerdas después">×</button></div>
       <ul class="nw-list">${v.highlights.map((h) => `<li><div><b>${esc(h.title)}</b><span>${esc(h.text)}</span></div>
         <div class="nw-acts"><button type="button" class="nw-go" data-news-tour="1" data-href="${esc(h.href)}">Revisarlo con Specter →</button>${h.doc ? `<a class="nw-doc" href="#/como-funciona/${esc(h.doc)}">Leer cómo funciona</a>` : ''}</div></li>`).join('')}</ul>
-      <div class="nw-foot"><a class="nw-all" href="#/novedades">Todo lo nuevo de la ${esc(v.version)}</a><span></span>
+      <div class="nw-foot"><a class="nw-all" href="#/novedades">Todo lo nuevo de la versión ${esc(shownVersion())}</a><span></span>
         <button type="button" class="nw-later" data-nw-later>Más tarde</button><button type="button" class="nw-dismiss" data-nw-dismiss>Descartar</button></div>`;
     document.body.append(d);
     const later = () => { try { sessionStorage.setItem(LATER, baseVersion()); } catch { /* this time */ } };

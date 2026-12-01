@@ -92,7 +92,7 @@ if (existsSync(CONFIG)) {
     try { log = JSON.parse(readFileSync(file, 'utf8')); } catch { errors.push('data/changelog.json is not valid JSON'); }
     const REVEALING = /vulnerab|exploit|inyecci|injection|bypass|xss|csrf|fuga|leak|parche de seguridad|security patch|agujero|hueco de seguridad|escalad|privilege|sin autenticar|unauthenticated|cve-/i;
     for (const v of log?.versions ?? []) {
-      if (!/^\d+\.\d+\.\d+$/.test(v.version ?? '')) errors.push(`data/changelog.json: a version without a valid number (${v.version})`);
+      if (!/^\d+\.\d+\.\d+(-beta\.\d+)?$/.test(v.version ?? '')) errors.push(`data/changelog.json: a version without a valid number (${v.version})`);
       for (const line of [v.title, ...(v.new ?? []), ...(v.improved ?? []), ...(v.fixed ?? [])]) {
         if (REVEALING.test(String(line))) errors.push(`data/changelog.json ${v.version}: security details are never public; say «Mejoras de seguridad» («${String(line).slice(0, 60)}…»)`);
       }
