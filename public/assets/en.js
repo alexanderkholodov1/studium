@@ -1840,3 +1840,21 @@ Object.assign(EN, {
 PATTERNS.push([/^Lo que hace la persona ([A-H])$/, (m, l) => `What person ${l} does`]);
 PATTERNS.push([/^Persona ([A-H])$/, (m, l) => `Person ${l}`]);
 PATTERNS.push([/^Solo los míos \(Persona ([A-H])\)$/, (m, l) => `Only mine (Person ${l})`]);
+// The guide's ⋯ menu in groups and «Compartir» with the group of a trabajo (2026-11-30).
+Object.assign(EN, {
+  'Esta guía': 'This guide', 'Llevártela': 'Take it with you', 'Cómo la ves': 'How you see it', 'Ancho': 'Width', 'Página': 'Page',
+  'Corregir, ampliar o reescribir una parte o toda la guía': 'Correct, extend or rewrite a part or the whole guide',
+  'Vuelve a como estaba antes': 'Goes back to how it was before',
+  'Ver cualquier versión y volver a ella sin borrar nada': 'See any version and go back to it without deleting anything',
+  'Un archivo que se abre sin Studium': 'A file that opens without Studium',
+  'Para imprimirla o leerla sin conexión': 'To print it or read it offline',
+  '¿Tu propio estilo?': 'Your own style?',
+  'Letra más pequeña': 'Smaller text', 'Letra más grande': 'Larger text',
+  'Compartir el trabajo': 'Share the project', 'Tu grupo': 'Your group', 'Quién lee la guía': 'Who reads the guide',
+  'Entran al trabajo, toman su parte y avanzan contigo.': 'They join the project, take their part and move forward with you.',
+  'Invitar a un amigo o a tu grupo': 'Invite a friend or your group',
+  'Solo tú y tu grupo.': 'Only you and your group.',
+  'La lee quien tenga el enlace, con su cuenta de Studium, sin entrar al grupo ni cambiarla. No aparece en ninguna lista.': 'Whoever has the link reads it, with their Studium account, without joining the group or changing it. It is not listed anywhere.',
+  'La leen todos en Guías, sin entrar al grupo ni cambiarla.': 'Everyone reads it in Guides, without joining the group or changing it.',
+  'Invita a tu grupo aquí o desde «Compartir», arriba.': 'Invite your group here or from “Share”, at the top.',
+});

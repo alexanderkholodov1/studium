@@ -2635,7 +2635,7 @@ export function groupHTML(outline, { reunion = true } = {}) {
       const pOwn = pct(own.filter((x) => a[x.id]?.d).length, own.length);
       return `<div class="prow">${avatar(L)}<b>${esc(m.name)}</b><span>${L ? `hizo ${pOwn}% de su parte` : 'sin parte'}</span>${bar(pOwn, L ? colorOf(L) : 'var(--muted)')}<span>entiende ${pU}% de la guía</span>${bar(pU, 'var(--blue)')}</div>`;
     }).join('')}</div>
-    <p class="lb-mut">${T.owner === uid() ? 'Invita a tu grupo desde «Compartir» → «Invitar a alguien a cambiarla», o con el enlace de invitación.' : ''}</p>
+    <p class="lb-mut">${T.owner === uid() ? 'Invita a tu grupo aquí o desde «Compartir», arriba.' : ''}</p>
     ${T.owner === uid() ? `<p><button type="button" class="ask" data-tj="invite">Invitar a alguien del grupo</button></p>` : ''}
     ${meet}
     <h3>La cita del uso de IA</h3>
@@ -3206,7 +3206,10 @@ function wire(root) {
     if (kind === 'invite') {
       // From the sharing panel: it closes, and the invitation opens under the guide's header.
       if (b.closest('.tj-sharepop')) b.closest('.tj-sharepop').remove();
-      const head = b.closest('header') ?? gRoot().querySelector('header');
+      // From the book's «Compartir» (estudio.js): its window closes and the invitation opens under the book's bar.
+      const book = b.closest('.lb-app');
+      b.closest('.lb-sharepop')?.remove();
+      const head = book?.querySelector('.lb-top') ?? b.closest('header') ?? gRoot().querySelector('header');
       const open = gRoot().querySelector('.tj-invite');
       if (open) { open.remove(); return; }
       await busy(b, async () => head.insertAdjacentHTML('afterend', `<div class="tj-invite-pop">${await invitePanel(T.id, T.title, T.code)}</div>`)).catch(() => {});

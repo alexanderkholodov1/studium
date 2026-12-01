@@ -520,26 +520,39 @@ function topbar() {
       ${G.viewing || !voz.supported() ? '' : '<button type="button" class="lb-icon lb-listen-open" data-es="listen" aria-label="Escuchar la guía" title="Escuchar la guía (experimental)">🎧</button>'}
       <span class="lb-title no-i18n">${esc(G.title)}</span>
       ${of ? '<span class="lb-progress" role="img" aria-label="Hasta dónde llegaste y lo que entendiste"><i class="pos"></i><i class="got"></i></span><span class="lb-progress-n"></span>' : '<span class="lb-sp"></span>'}
-      <details class="lb-more"><summary class="lb-icon" aria-label="Más opciones" title="Más opciones">⋯</summary><div class="lb-menu">
-        <div class="lb-row"><span>Tema</span>${[['', 'Como Studium'], ['light', 'Claro'], ['dark', 'Oscuro']].map(([v, n]) => `<button type="button" class="lb-chip ${themeNow() === v ? 'on' : ''}" data-es="theme" data-v="${v}">${n}</button>`).join('')}</div>
-        <div class="lb-row"><span>Letra</span><button type="button" class="lb-chip" data-es="size" data-v="-1">A−</button><button type="button" class="lb-chip" data-es="size" data-v="1">A+</button></div>
-        <div class="lb-row"><span>Ancho del texto</span>${[['amplio', 'Amplio'], ['columna', 'Columna']].map(([v, n]) => `<button type="button" class="lb-chip ${widthNow() === v ? 'on' : ''}" data-es="width" data-v="${v}">${n}</button>`).join('')}</div>
-        ${isHTML() ? '' : tplRowHTML()}
-        ${isTrabajo() && myLetter() ? `<div class="lb-row"><span>Pasos</span>${[['', 'Todos'], ['1', `Solo los míos (Persona ${myLetter()})`]].map(([v, n]) => `<button type="button" class="lb-chip ${soloNow() === v ? 'on' : ''}" data-es="solo" data-v="${v}">${n}</button>`).join('')}</div>` : ''}
-        ${G.readonly ? '' : `<div class="lb-row"><span>Quién la ve</span>${[['private', 'Solo tú'], ['link', 'Con el enlace'], ['public', 'Todo Studium']].map(([v, n]) => `<button type="button" class="lb-chip ${(G.prefs.visibility ?? 'private') === v ? 'on' : ''}" data-es="vis" data-v="${v}">${n}</button>`).join('')}</div>
-        ${isHTML() ? `<div class="lb-row"><span>Cómo se ve</span>${[['studium', 'Adaptada a Studium'], ['tal-cual', 'Tal cual']].map(([v, n]) => `<button type="button" class="lb-chip ${modoOf() === v ? 'on' : ''}" data-es="modo" data-v="${v}">${n}</button>`).join('')}</div>` : ''}
-        <button type="button" class="lb-mi" data-es="ask-open">Pedir un cambio a tu IA</button>
-        ${canUndo() ? '<button type="button" class="lb-mi" data-es="undo">Deshacer el último cambio</button>' : ''}`}
-        ${G.shared ? '' : '<button type="button" class="lb-mi" data-es="hist-open">Historial de versiones</button>'}
-        <button type="button" class="lb-mi" data-es="export-html">Descargar en HTML</button>
-        <button type="button" class="lb-mi" data-es="export-pdf">Guardar en PDF</button>
-        <a class="lb-mi" href="${esc(back.href)}">Volver a ${esc(back.name)}</a>
-      </div></details>
+      <details class="lb-more"><summary class="lb-icon" aria-label="Más opciones" title="Más opciones">⋯</summary>${menuHTML()}</details>
     </header>
     <aside class="lb-side no-i18n" hidden><p class="lb-side-h">Temas <button type="button" class="lb-icon" data-es="side" aria-label="Cerrar">×</button></p>
       <ol>${G.outline.temas.map((t, i) => `<li><a href="#lb-${esc(t.id)}" data-es="go" data-lb-tema="${esc(t.id)}" class="${isGot(t.id) ? 'read' : ''}"><span class="lb-n">${i + 1}</span>${esc(t.titulo)}</a>
         ${G.topics[t.id] ? `<ol>${t.secciones.filter((s) => G.topics[t.id].secciones.some((x) => x.id === s.id)).map((s) => `<li><a href="#lb-${esc(s.id)}" data-es="go">${esc(s.titulo)}</a></li>`).join('')}</ol>` : ''}</li>`).join('')}
         ${isHTML() ? '' : '<li><a href="#lb-final" data-es="go"><span class="lb-n">✓</span>Simulacro y tarjetas</a></li>'}</ol></aside>`;
+}
+
+// The ⋯ menu (his words, 2026-11-30: «TODO ESTE MENU YA ES UNA ABOMINACION DESORDENADA»): three groups with a title
+// each, what you do with the guide first, how you take it away, then how you see it. Who sees it lives in «Compartir»
+// (with the group of a trabajo), and the way back is the «‹» at the top left: neither is repeated here.
+function menuHTML() {
+  const item = (es, name, what) => `<button type="button" class="lb-mi" data-es="${es}"><b>${name}</b><small>${what}</small></button>`;
+  const chips = (es, list, now) => list.map(([v, n]) => `<button type="button" class="lb-chip ${now === v ? 'on' : ''}" data-es="${es}" data-v="${v}" aria-pressed="${now === v}">${n}</button>`).join('');
+  const row = (label, body) => `<div class="lb-row"><span>${label}</span><div class="lb-chips">${body}</div></div>`;
+  const guide = [
+    G.readonly ? '' : item('ask-open', 'Pedir un cambio a tu IA', 'Corregir, ampliar o reescribir una parte o toda la guía'),
+    !G.readonly && canUndo() ? item('undo', 'Deshacer el último cambio', 'Vuelve a como estaba antes') : '',
+    G.shared ? '' : item('hist-open', 'Historial de versiones', 'Ver cualquier versión y volver a ella sin borrar nada'),
+  ].join('');
+  return `<div class="lb-menu">
+      ${guide ? `<p class="lb-mh">Esta guía</p>${guide}` : ''}
+      <p class="lb-mh">Llevártela</p>
+      ${item('export-html', 'Descargar en HTML', 'Un archivo que se abre sin Studium')}
+      ${item('export-pdf', 'Guardar en PDF', 'Para imprimirla o leerla sin conexión')}
+      <p class="lb-mh">Cómo la ves</p>
+      ${isHTML() ? row('Página', chips('modo', [['studium', 'Adaptada a Studium'], ['tal-cual', 'Tal cual']], modoOf())) : ''}
+      ${row('Tema', chips('theme', [['', 'Como Studium'], ['light', 'Claro'], ['dark', 'Oscuro']], themeNow()))}
+      ${row('Letra', `<button type="button" class="lb-chip" data-es="size" data-v="-1" aria-label="Letra más pequeña">A−</button><button type="button" class="lb-chip" data-es="size" data-v="1" aria-label="Letra más grande">A+</button>`)}
+      ${row('Ancho', chips('width', [['amplio', 'Amplio'], ['columna', 'Columna']], widthNow()))}
+      ${isTrabajo() && myLetter() ? row('Pasos', chips('solo', [['', 'Todos'], ['1', `Solo los míos (Persona ${myLetter()})`]], soloNow())) : ''}
+      ${isHTML() ? '' : tplRowHTML()}
+    </div>`;
 }
 
 /* ---------- the guide's look: templates (plantillas.js) ---------- */
@@ -567,9 +580,8 @@ function tplRowHTML() {
   const now = plantillaNow();
   const chip = (k, name, cls = '') => `<button type="button" class="lb-chip ${cls} ${now === k ? 'on' : ''}" data-es="tpl" data-v="${esc(k)}" aria-pressed="${now === k}">${esc(name)}</button>`;
   const shared = !isOwner() && G?.estilo && G?.prefs?.plantilla?.startsWith('u-') && !tplMine.some((t) => t.key === G.prefs.plantilla) ? chip(G.prefs.plantilla, 'La de la guía', 'mine') : '';
-  return `<div class="lb-row lb-tplrow"><span>Plantilla</span>${Object.entries(TPL.BUILTIN).map(([k, v]) => chip(k, v.name)).join('')}${tplMine.map((t) => chip(t.key, t.name, 'mine')).join('')}${shared}
-    <button type="button" class="lb-chip" data-es="tpl-bring" title="Un archivo .css con tus colores y letras: Studium lo limpia y lo usa solo dentro de la guía">Traer mi plantilla…</button>
-    <button type="button" class="lb-chip" data-es="tpl-base" title="El archivo de partida, con cada variable explicada">Descargar la base</button>
+  return `<div class="lb-row lb-tplrow"><span>Plantilla</span><div class="lb-chips">${Object.entries(TPL.BUILTIN).map(([k, v]) => chip(k, v.name)).join('')}${tplMine.map((t) => chip(t.key, t.name, 'mine')).join('')}${shared}</div>
+    <p class="lb-tplmore">¿Tu propio estilo? <button type="button" class="lb-link" data-es="tpl-bring" title="Un archivo .css con tus colores y letras: Studium lo limpia y lo usa solo dentro de la guía">Traer mi plantilla…</button> · <button type="button" class="lb-link" data-es="tpl-base" title="El archivo de partida, con cada variable explicada">Descargar la base</button></p>
     <input type="file" accept=".css,text/css" data-es-file="tpl" hidden></div>`;
 }
 async function setPlantilla(k) {
@@ -1343,9 +1355,21 @@ function placeShare(r) {
   const x = b.getBoundingClientRect();
   p.style.left = `${Math.max(12, Math.min(innerWidth - p.offsetWidth - 12, x.left))}px`; p.style.right = 'auto'; p.style.top = `${x.bottom + 8}px`;
 }
+// In a trabajo, «Compartir» says two different things apart (his report, 2026-11-30: inviting a friend was not among
+// the options): the group, who enter the trabajo and change it with you, and who only reads the guide.
+const VIS_TRABAJO = {
+  private: 'Solo tú y tu grupo.',
+  link: 'La lee quien tenga el enlace, con su cuenta de Studium, sin entrar al grupo ni cambiarla. No aparece en ninguna lista.',
+  public: 'La leen todos en Guías, sin entrar al grupo ni cambiarla.',
+};
 function sharePopHTML() {
-  return `<div class="lb-sharepop" role="dialog" aria-label="Compartir la guía"><h3>¿Quién ve esta guía? <button type="button" class="lb-icon lb-min" data-es="share-close" aria-label="Cerrar">×</button></h3>
-      ${Object.entries(VIS_INFO).map(([v, x]) => `<button type="button" class="lb-visopt ${visNow() === v ? 'on' : ''}" data-es="vis" data-v="${v}" aria-pressed="${visNow() === v}"><span class="lb-visic" aria-hidden="true">${x.icon}</span><b>${x.name}</b><small>${x.text}</small></button>`).join('')}
+  const trabajo = isTrabajo();
+  const group = trabajo && G.owner === uid() && groupOf(G.id)
+    ? `<div class="lb-sharegroup"><p class="lb-mh">Tu grupo</p><p class="lb-mut">Entran al trabajo, toman su parte y avanzan contigo.</p><button type="button" class="lb-btn primary" data-tj="invite">Invitar a un amigo o a tu grupo</button></div><p class="lb-mh">Quién lee la guía</p>`
+    : '';
+  return `<div class="lb-sharepop" role="dialog" aria-label="Compartir la guía"><h3>${trabajo ? 'Compartir el trabajo' : '¿Quién ve esta guía?'} <button type="button" class="lb-icon lb-min" data-es="share-close" aria-label="Cerrar">×</button></h3>
+      ${group}
+      ${Object.entries(VIS_INFO).map(([v, x]) => `<button type="button" class="lb-visopt ${visNow() === v ? 'on' : ''}" data-es="vis" data-v="${v}" aria-pressed="${visNow() === v}"><span class="lb-visic" aria-hidden="true">${x.icon}</span><b>${x.name}</b><small>${trabajo ? VIS_TRABAJO[v] : x.text}</small></button>`).join('')}
       ${visNow() !== 'private' ? `<p class="lb-sharelink"><input readonly value="${esc(guideLink(G.id))}" aria-label="El enlace de la guía"><button type="button" class="lb-btn primary" data-es="copy" data-text="${esc(guideLink(G.id))}">Copiar el enlace</button></p><p class="lb-mut">Tu progreso y tu historial siguen siendo solo tuyos. Lo que cambies en la guía les llega a quienes la leen.</p><label class="lb-reac-opt"><input type="checkbox" data-es="reac" ${countsShown() ? 'checked' : ''}> Mostrar cuántas reacciones tiene, en Guías y en la guía</label>` : ''}
     </div>`;
 }
@@ -1356,10 +1380,15 @@ async function setVisibility(vis) {
     for (const h of (await getDocs(collection(db, 'publicas', G.id, 'hitos')).catch(() => null))?.docs ?? []) batch.delete(h.ref);
     batch.delete(pRef());
   } else {
-    if (!G.outline || G.legacy) throw new Error(G.legacy ? 'Primero pide a tu IA que la pase al formato nuevo («Pedir un cambio»).' : 'Primero tu IA tiene que escribir la guía.');
+    if (!G.outline) throw new Error('Primero tu IA tiene que escribir la guía.');
     const name = String(auth.currentUser?.displayName || (auth.currentUser?.email ?? '').split('@')[0] || 'Yo').slice(0, 40);
-    batch.set(pRef(), { title: String(G.title).slice(0, 160), course: String(G.course).slice(0, 120), kind: 'estudio', visibility: vis, owner: uid(), ownerName: name, outline: await pack({ ...G.outline, razonamiento: undefined }), template: isHTML() ? 'html' : 'libro', deadline: String(G.deadline).slice(0, 40), reacciones: G.prefs?.reacciones !== false, ...(isHTML() ? {} : { plantilla: plantillaNow() }), ...(!isHTML() && plantillaNow().startsWith('u-') && estiloOf(plantillaNow()) ? { estilo: estiloOf(plantillaNow()).slice(0, TPL.MAX_CSS) } : {}), encoding: 'gzip', updated: serverTimestamp() });
-    for (const [id, t] of Object.entries(isHTML() ? HG.split(G.html) : G.topics)) batch.set(pRef('hitos', id), { data: await pack(t), encoding: 'gzip', updated: serverTimestamp() });
+    // A guide written before the book (a trabajo by steps, an older study guide) is shared as it is stored: whoever
+    // opens the copy converts it on reading, as its owner does (his report, 2026-11-30: «publicar con link no funciona»
+    // in a trabajo; such guides were refused). The copy says what it is, so a trabajo reads as a trabajo.
+    const outline = G.legacy ? G.raw : G.outline;
+    const parts = isHTML() ? HG.split(G.html) : G.legacy ? G.chapters : G.topics;
+    batch.set(pRef(), { title: String(G.title).slice(0, 160), course: String(G.course).slice(0, 120), kind: isTrabajo() ? 'trabajo' : 'estudio', visibility: vis, owner: uid(), ownerName: name, outline: await pack({ ...outline, razonamiento: undefined }), template: isHTML() ? 'html' : 'libro', deadline: String(G.deadline).slice(0, 40), reacciones: G.prefs?.reacciones !== false, ...(isHTML() ? {} : { plantilla: plantillaNow() }), ...(!isHTML() && plantillaNow().startsWith('u-') && estiloOf(plantillaNow()) ? { estilo: estiloOf(plantillaNow()).slice(0, TPL.MAX_CSS) } : {}), encoding: 'gzip', updated: serverTimestamp() });
+    for (const [id, t] of Object.entries(parts ?? {})) batch.set(pRef('hitos', id), { data: await pack(t), encoding: 'gzip', updated: serverTimestamp() });
   }
   await batch.commit();
   G.prefs = { ...G.prefs, visibility: vis };
@@ -1669,7 +1698,7 @@ function wire(r) {
     if (kind === 'vis') { await busy(b, async () => { await setVisibility(b.dataset.v); const pop = !!$('.lb-sharepop', r); repaint(); if (sharedNow()) ensureKudos().then(paintReactions); if (pop) { $('.lb-top', r).insertAdjacentHTML('afterend', sharePopHTML()); placeShare(r); } ctx?.toast?.(b.dataset.v === 'private' ? 'Ahora solo la ves tú.' : b.dataset.v === 'link' ? 'Lista: la lee quien tenga el enlace. Cópialo arriba.' : 'Lista: aparece para todos en Studium.'); }); return; }
     if (kind === 'solo') { keepLocal(SOLO, G.id, b.dataset.v ? 1 : null); repaint(); return; }
     if (kind === 'tpl') { await busy(b, async () => { await setPlantilla(b.dataset.v); for (const c of r.querySelectorAll('[data-es="tpl"]')) { c.classList.toggle('on', c.dataset.v === plantillaNow()); c.setAttribute('aria-pressed', String(c.dataset.v === plantillaNow())); } }); return; }
-    if (kind === 'tpl-bring') { b.parentElement.querySelector('[data-es-file="tpl"]')?.click(); return; }
+    if (kind === 'tpl-bring') { b.closest('.lb-tplrow')?.querySelector('[data-es-file="tpl"]')?.click(); return; }
     if (kind === 'tpl-base') { download('plantilla-studium.css', TPL.BASE_CSS, 'text/css'); return; }
     if (kind === 'reac') { const on = b.checked; b.disabled = true; try { await setReactions(on); paintReactions(); for (const x of r.querySelectorAll('[data-es="reac"]')) x.checked = on; ctx?.toast?.(on ? 'Los demás verán cuántas reacciones tiene.' : 'El número queda oculto para los demás.'); } catch (e) { b.checked = !on; ctx?.toast?.(`No se pudo guardar: ${e?.message ?? e}`); } finally { b.disabled = false; } return; }
     if (kind === 'ask-open') { openAsk(r, 'change'); return; }

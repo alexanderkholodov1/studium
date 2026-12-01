@@ -3876,6 +3876,23 @@ canvas.prop { display: block; }
 .lb-chip.on { border-color: var(--lb-accent); background: var(--lb-tint); color: var(--lb-accent); }
 .lb-mi { display: block; padding: 9px 10px; border: 0; border-radius: 10px; background: none; color: var(--lb-ink); font: 600 15px var(--body); text-align: left; text-decoration: none; cursor: pointer; }
 .lb-mi:hover { background: var(--lb-tint); }
+/* The ⋯ menu in three titled groups (his review, 2026-11-30): an action says what it does under its name; each look
+   setting is one line, its name on the left and its choices on the right. */
+.lb-menu { gap: 0; width: min(380px, calc(100vw - 24px)); max-height: calc(100vh - 90px); overflow: auto; padding: 6px 10px 12px; }
+.lb-mh { margin: 12px 4px 4px; font: 800 11px var(--body); letter-spacing: .08em; text-transform: uppercase; color: var(--lb-mut); }
+.lb-mh:first-child { margin-top: 6px; }
+.lb-menu .lb-mi { display: grid; gap: 1px; padding: 8px 10px; }
+.lb-menu .lb-mi b { font: 700 15px var(--body); }
+.lb-menu .lb-mi small { font: 400 12.5px var(--body); color: var(--lb-mut); }
+.lb-menu .lb-row { display: grid; grid-template-columns: 74px 1fr; align-items: center; gap: 8px; padding: 5px 4px; }
+.lb-menu .lb-row > span { font-size: 13px; color: var(--lb-ink-2); }
+.lb-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.lb-menu .lb-tplmore { grid-column: 2; margin: 2px 0 0; font-size: 12.5px; color: var(--lb-mut); }
+.lb-link { padding: 0; border: 0; background: none; color: var(--lb-accent); font: 600 12.5px var(--body); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.lb-sharegroup { display: grid; gap: 6px; margin: 0 0 6px; padding: 10px 12px 12px; border-radius: 14px; background: var(--lb-tint); }
+.lb-sharegroup .lb-mh { margin: 0; }
+.lb-sharegroup p { margin: 0; }
+.lb-sharegroup .lb-btn { justify-self: start; }
 .lb-side { position: fixed; z-index: 9; left: 0; top: 0; bottom: 0; width: min(360px, 88vw); overflow: auto; padding: 14px 16px 30px; background: var(--lb-paper); border-right: 1px solid var(--lb-line); box-shadow: 30px 0 60px -40px rgba(0, 0, 0, .5); }
 .lb-side-h { display: flex; justify-content: space-between; align-items: center; margin: 0 0 8px; font: 800 18px var(--display); }
 .lb-side ol { list-style: none; margin: 0; padding: 0; }
