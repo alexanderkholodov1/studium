@@ -501,7 +501,11 @@ addEventListener('hashchange', (e) => {
 const closeMenus = (except) => { for (const d of document.querySelectorAll('.lb-more[open]')) if (d !== except) d.open = false; };
 document.addEventListener('click', (e) => closeMenus(e.target.closest?.('.lb-more')));
 const menuItems = (d) => [...d.querySelectorAll('[role="menuitem"]')].filter((x) => x.offsetParent !== null);
-document.addEventListener('toggle', (e) => { const d = e.target; if (d.classList?.contains('lb-more') && d.open) requestAnimationFrame(() => menuItems(d)[0]?.focus()); }, true);
+document.addEventListener('toggle', (e) => {
+  const d = e.target;
+  if (d.classList?.contains('lb-more') && d.open) requestAnimationFrame(() => menuItems(d)[0]?.focus());
+  if (d.classList?.contains('lb-sub') && d.open) for (const o of d.parentElement.querySelectorAll(':scope > .lb-sub[open]')) if (o !== d) o.open = false;
+}, true);
 document.addEventListener('keydown', (e) => {
   const d = document.querySelector('.lb-more[open]');
   if (!d) return;
@@ -573,7 +577,7 @@ function menuHTML() {
       ${row('Tema', chips('theme', [['', 'Como Studium'], ['light', 'Claro'], ['dark', 'Oscuro']], themeNow()))}
       ${row('Letra', '<button type="button" class="lb-chip" data-es="size" data-v="-1" aria-label="Letra más pequeña">A−</button><button type="button" class="lb-chip" data-es="size" data-v="1" aria-label="Letra más grande">A+</button>')}
       ${row('Ancho', chips('width', [['amplio', 'Amplio'], ['columna', 'Columna']], widthNow()))}
-      ${isTrabajo() && myLetter() ? row('Pasos', chips('solo', [['', 'Todos'], ['1', `Solo los míos (Persona ${myLetter()})`]], soloNow())) : ''}
+      ${isTrabajo() && myLetter() ? row(`Pasos (eres la Persona ${myLetter()})`, chips('solo', [['', 'Todos'], ['1', 'Solo los míos']], soloNow())) : ''}
       ${isHTML() ? '' : tplRowHTML()}`)],
   ].map((g) => g.join('')).filter(Boolean);
   return `<div class="lb-menu" role="menu" aria-label="Opciones de la guía">${groups.join('<hr class="lb-msep" role="separator">')}</div>`;

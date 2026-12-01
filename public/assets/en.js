@@ -1860,3 +1860,5 @@ Object.assign(EN, {
 });
 Object.assign(EN, { 'Compartir…': 'Share…', 'Apariencia': 'Appearance', 'Invitar a tu grupo, ': 'Invite your group, ', 'quién la ve: ': 'who sees it: ' });
 Object.assign(EN, { 'Invitar a tu grupo…': 'Invite your group…', 'Descargar': 'Download', 'Página web': 'Web page', 'Opciones de la guía': 'Guide options' });
+Object.assign(EN, { 'Solo los míos': 'Only mine' });
+PATTERNS.push([/^Pasos \(eres la Persona ([A-H])\)$/, (m, l) => `Steps (you are Person ${l})`]);

@@ -3887,13 +3887,21 @@ canvas.prop { display: block; }
 .lb-mi-r { color: var(--lb-mut); font-size: 13px; }
 .lb-chev { font-size: 18px; line-height: 1; transition: transform .15s; }
 .lb-sub[open] > summary .lb-chev { transform: rotate(90deg); }
-.lb-subbody { padding: 0 0 6px 30px; }
-.lb-subbody .lb-row { display: grid; grid-template-columns: 62px 1fr; align-items: center; gap: 8px; padding: 5px 10px; }
-.lb-subbody .lb-row > span { font-size: 13px; color: var(--lb-ink-2); }
-.lb-msep { height: 1px; margin: 5px 6px; border: 0; background: var(--lb-line); }
+.lb-subbody { padding: 0 10px 8px 40px; }
+.lb-subbody > .lb-mi { margin-left: -30px; width: calc(100% + 30px); }
+/* A setting: its name above, a segmented control the width of the menu below (one line, never wrapped). */
+.lb-subbody .lb-row { display: block; padding: 6px 0; }
+.lb-subbody .lb-row > span { display: block; margin: 0 0 5px; font-size: 12.5px; color: var(--lb-mut); }
+.lb-subbody .lb-chips { display: flex; flex-wrap: nowrap; gap: 2px; padding: 2px; border-radius: 10px; background: color-mix(in oklab, var(--lb-ink) 7%, transparent); }
+.lb-subbody .lb-chips .lb-chip { flex: 1 1 0; min-width: 0; padding: 6px 4px; border: 0; border-radius: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lb-subbody .lb-chips .lb-chip.on { background: var(--lb-paper); color: var(--lb-ink); box-shadow: 0 1px 3px rgba(0, 0, 0, .18); }
+.lb-subbody .lb-tplrow .lb-chips { flex-wrap: wrap; }
+.lb-subbody .lb-tplrow .lb-chips .lb-chip { flex: 1 1 40%; }
+.lb-subbody .lb-tplmore { margin: 6px 0 0; }
+.lb-msep { height: 1px; margin: 5px 6px; border: 0; background: color-mix(in oklab, var(--lb-ink) 14%, transparent); }
 .lb-mh { margin: 12px 4px 4px; font: 800 11px var(--body); letter-spacing: .08em; text-transform: uppercase; color: var(--lb-mut); }
 .lb-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.lb-menu .lb-tplmore { grid-column: 2; margin: 2px 0 0; font-size: 12.5px; color: var(--lb-mut); }
+.lb-menu .lb-tplmore { font-size: 12.5px; color: var(--lb-mut); }
 .lb-link { padding: 0; border: 0; background: none; color: var(--lb-accent); font: 600 12.5px var(--body); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .lb-sharegroup { display: grid; gap: 6px; margin: 0 0 6px; padding: 10px 12px 12px; border-radius: 14px; background: var(--lb-tint); }
 .lb-sharegroup .lb-mh { margin: 0; }
