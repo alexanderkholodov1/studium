@@ -3208,6 +3208,7 @@ function wire(root) {
       if (b.closest('.tj-sharepop')) b.closest('.tj-sharepop').remove();
       // From the book's «Compartir» (estudio.js): its window closes and the invitation opens under the book's bar.
       const book = b.closest('.lb-app');
+      b.closest('.lb-more')?.removeAttribute('open');
       b.closest('.lb-sharepop')?.remove();
       const head = book?.querySelector('.lb-top') ?? b.closest('header') ?? gRoot().querySelector('header');
       const open = gRoot().querySelector('.tj-invite');

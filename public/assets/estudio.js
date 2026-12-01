@@ -500,7 +500,17 @@ addEventListener('hashchange', (e) => {
 // The ⋯ menu closes on a click outside it or on Esc (it stayed open over «Compartir», seen 2026-11-30).
 const closeMenus = (except) => { for (const d of document.querySelectorAll('.lb-more[open]')) if (d !== except) d.open = false; };
 document.addEventListener('click', (e) => closeMenus(e.target.closest?.('.lb-more')));
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenus(null); });
+const menuItems = (d) => [...d.querySelectorAll('[role="menuitem"]')].filter((x) => x.offsetParent !== null);
+document.addEventListener('toggle', (e) => { const d = e.target; if (d.classList?.contains('lb-more') && d.open) requestAnimationFrame(() => menuItems(d)[0]?.focus()); }, true);
+document.addEventListener('keydown', (e) => {
+  const d = document.querySelector('.lb-more[open]');
+  if (!d) return;
+  if (e.key === 'Escape') { closeMenus(null); d.querySelector('summary')?.focus(); return; }
+  if (!d.contains(document.activeElement) || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+  const list = menuItems(d); const i = list.indexOf(document.activeElement);
+  const next = e.key === 'Home' ? 0 : e.key === 'End' ? list.length - 1 : (i + (e.key === 'ArrowDown' ? 1 : -1) + list.length) % list.length;
+  e.preventDefault(); list[next]?.focus();
+});
 const PAGES = { '#/estudiar': 'Estudiar', '#/guias': 'Guías', '#/comunidad': 'Comunidad', '#/amigos': 'Comunidad', '#/trabajos': 'Trabajos', '#/horario': 'Mi horario', '#/admin': 'Admin' };
 function backTo() {
   const known = Object.keys(PAGES).find((k) => cameFrom === k || cameFrom.startsWith(`${k}/`));
@@ -524,7 +534,7 @@ function topbar() {
       ${G.viewing || !voz.supported() ? '' : '<button type="button" class="lb-icon lb-listen-open" data-es="listen" aria-label="Escuchar la guía" title="Escuchar la guía (experimental)">🎧</button>'}
       <span class="lb-title no-i18n">${esc(G.title)}</span>
       ${of ? '<span class="lb-progress" role="img" aria-label="Hasta dónde llegaste y lo que entendiste"><i class="pos"></i><i class="got"></i></span><span class="lb-progress-n"></span>' : '<span class="lb-sp"></span>'}
-      <details class="lb-more"><summary class="lb-icon" aria-label="Más opciones" title="Más opciones">⋯</summary>${menuHTML()}</details>
+      <details class="lb-more"><summary class="lb-icon" aria-label="Más opciones" aria-haspopup="menu" title="Más opciones">⋯</summary>${menuHTML()}</details>
     </header>
     <aside class="lb-side no-i18n" hidden><p class="lb-side-h">Temas <button type="button" class="lb-icon" data-es="side" aria-label="Cerrar">×</button></p>
       <ol>${G.outline.temas.map((t, i) => `<li><a href="#lb-${esc(t.id)}" data-es="go" data-lb-tema="${esc(t.id)}" class="${isGot(t.id) ? 'read' : ''}"><span class="lb-n">${i + 1}</span>${esc(t.titulo)}</a>
@@ -532,31 +542,41 @@ function topbar() {
         ${isHTML() ? '' : '<li><a href="#lb-final" data-es="go"><span class="lb-n">✓</span>Simulacro y tarjetas</a></li>'}</ol></aside>`;
 }
 
-// The ⋯ menu (his words, 2026-11-30: «TODO ESTE MENU YA ES UNA ABOMINACION DESORDENADA»): three groups with a title
-// each, what you do with the guide first, how you take it away, then how you see it. Who sees it lives in «Compartir»
-// (with the group of a trabajo), and the way back is the «‹» at the top left: neither is repeated here.
+// The ⋯ menu (his words, 2026-11-30: «HAZ UN BUEN MENU SIGUIENDO BUENOS ESTANDARES DE UX UI»). A menu as people know
+// it from any editor: one line per action, an icon and a verb, no explanations; groups split by a line, most used
+// first (share, then the history, then downloading); what has choices opens them in place with a «›» (Descargar → the
+// format; Apariencia, folded, since few change it); the current state at the right in grey (Compartir · Solo tú).
+// Keyboard: it opens on its first item, arrows move, Esc closes it and returns to ⋯ (role menu / menuitem).
+// «Pedir un cambio a tu IA» is the floating button at the bottom and the way back the «‹» at the top left.
+const ICON = {
+  share: '<path d="M12 3v12M7 8l5-5 5 5M5 14v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/>',
+  group: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M16 4.6a3.2 3.2 0 0 1 0 6.3M18 14.3c1.8.8 3 2.6 3 5.7"/>',
+  history: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/>',
+  undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
+  download: '<path d="M12 3v12M7 10l5 5 5-5M5 21h14"/>',
+  look: '<path d="M4 20 10 4h1l6 16M6.5 14h8"/><path d="M17.5 20c2 0 3-1.2 3-3s-3-5-3-5-3 3.2-3 5 1 3 3 3z"/>',
+};
+const icon = (k) => `<svg class="lb-mi-ic" aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICON[k]}</svg>`;
 function menuHTML() {
-  const item = (es, name, what) => `<button type="button" class="lb-mi" data-es="${es}"><b>${name}</b><small>${what}</small></button>`;
   const chips = (es, list, now) => list.map(([v, n]) => `<button type="button" class="lb-chip ${now === v ? 'on' : ''}" data-es="${es}" data-v="${v}" aria-pressed="${now === v}">${n}</button>`).join('');
   const row = (label, body) => `<div class="lb-row"><span>${label}</span><div class="lb-chips">${body}</div></div>`;
-  const guide = [
-    G.readonly ? '' : item('ask-open', 'Pedir un cambio a tu IA', 'Corregir, ampliar o reescribir una parte o toda la guía'),
-    !G.readonly && canUndo() ? item('undo', 'Deshacer el último cambio', 'Vuelve a como estaba antes') : '',
-    G.shared ? '' : item('hist-open', 'Historial de versiones', 'Ver cualquier versión y volver a ella sin borrar nada'),
-  ].join('');
-  return `<div class="lb-menu">
-      ${guide ? `<p class="lb-mh">Esta guía</p>${guide}` : ''}
-      <p class="lb-mh">Llevártela</p>
-      ${item('export-html', 'Descargar en HTML', 'Un archivo que se abre sin Studium')}
-      ${item('export-pdf', 'Guardar en PDF', 'Para imprimirla o leerla sin conexión')}
-      <p class="lb-mh">Cómo la ves</p>
+  const mi = (attr, ic, name, right = '') => `<button type="button" role="menuitem" class="lb-mi" ${attr}>${ic ? icon(ic) : '<span class="lb-mi-ic"></span>'}<span class="lb-mi-t">${name}</span>${right ? `<span class="lb-mi-r">${right}</span>` : ''}</button>`;
+  const sub = (ic, name, body) => `<details class="lb-sub"><summary role="menuitem" aria-haspopup="true" class="lb-mi">${icon(ic)}<span class="lb-mi-t">${name}</span><span class="lb-mi-r lb-chev" aria-hidden="true">›</span></summary><div class="lb-subbody" role="group">${body}</div></details>`;
+  const groups = [
+    [G.readonly || G.shared ? '' : mi('data-es="share-open"', 'share', 'Compartir…', VIS_INFO[visNow()].name),
+      isTrabajo() && G.owner === uid() && groupOf(G.id) ? mi('data-tj="invite"', 'group', 'Invitar a tu grupo…') : ''],
+    [G.shared ? '' : mi('data-es="hist-open"', 'history', 'Historial de versiones'),
+      !G.readonly && canUndo() ? mi('data-es="undo"', 'undo', 'Deshacer el último cambio') : ''],
+    [sub('download', 'Descargar', `${mi('data-es="export-html"', '', 'Página web', '.html')}${mi('data-es="export-pdf"', '', 'PDF', '.pdf')}`)],
+    [sub('look', 'Apariencia', `
       ${isHTML() ? row('Página', chips('modo', [['studium', 'Adaptada a Studium'], ['tal-cual', 'Tal cual']], modoOf())) : ''}
       ${row('Tema', chips('theme', [['', 'Como Studium'], ['light', 'Claro'], ['dark', 'Oscuro']], themeNow()))}
-      ${row('Letra', `<button type="button" class="lb-chip" data-es="size" data-v="-1" aria-label="Letra más pequeña">A−</button><button type="button" class="lb-chip" data-es="size" data-v="1" aria-label="Letra más grande">A+</button>`)}
+      ${row('Letra', '<button type="button" class="lb-chip" data-es="size" data-v="-1" aria-label="Letra más pequeña">A−</button><button type="button" class="lb-chip" data-es="size" data-v="1" aria-label="Letra más grande">A+</button>')}
       ${row('Ancho', chips('width', [['amplio', 'Amplio'], ['columna', 'Columna']], widthNow()))}
       ${isTrabajo() && myLetter() ? row('Pasos', chips('solo', [['', 'Todos'], ['1', `Solo los míos (Persona ${myLetter()})`]], soloNow())) : ''}
-      ${isHTML() ? '' : tplRowHTML()}
-    </div>`;
+      ${isHTML() ? '' : tplRowHTML()}`)],
+  ].map((g) => g.join('')).filter(Boolean);
+  return `<div class="lb-menu" role="menu" aria-label="Opciones de la guía">${groups.join('<hr class="lb-msep" role="separator">')}</div>`;
 }
 
 /* ---------- the guide's look: templates (plantillas.js) ---------- */
@@ -1714,7 +1734,7 @@ function wire(r) {
     if (kind === 'collect') { stopped = false; await busy(b, async () => { const got = await collect(boxOf(b)); if (!got) return; repaint(); ctx?.toast?.(`Aplicado lo que escribió tu IA${got.learned ? `; anotó ${got.learned} ${got.learned === 1 ? 'aprendizaje' : 'aprendizajes'}` : ''}.`); }); return; }
     if (kind === 'collect-forget') { keepLocal(PENDING, G.id, null); repaint(); return; }
     if (kind === 'stop') { stopped = true; ctl?.abort(); return; }
-    if (kind === 'share-open') { const p = $('.lb-sharepop', r); if (p) { p.remove(); return; } $('.lb-top', r).insertAdjacentHTML('afterend', sharePopHTML()); placeShare(r); return; }
+    if (kind === 'share-open') { closeMenus(null); const p = $('.lb-sharepop', r); if (p) { p.remove(); return; } $('.lb-top', r).insertAdjacentHTML('afterend', sharePopHTML()); placeShare(r); return; }
     if (kind === 'share-close') { $('.lb-sharepop', r)?.remove(); return; }
     if (kind === 'listen') { if (L$) listenClose(); else listenOpen(); return; }
     if (kind === 'listen-close') { listenClose(); return; }

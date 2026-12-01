@@ -1858,3 +1858,5 @@ Object.assign(EN, {
   'La leen todos en Guías, sin entrar al grupo ni cambiarla.': 'Everyone reads it in Guides, without joining the group or changing it.',
   'Invita a tu grupo aquí o desde «Compartir», arriba.': 'Invite your group here or from “Share”, at the top.',
 });
+Object.assign(EN, { 'Compartir…': 'Share…', 'Apariencia': 'Appearance', 'Invitar a tu grupo, ': 'Invite your group, ', 'quién la ve: ': 'who sees it: ' });
+Object.assign(EN, { 'Invitar a tu grupo…': 'Invite your group…', 'Descargar': 'Download', 'Página web': 'Web page', 'Opciones de la guía': 'Guide options' });
