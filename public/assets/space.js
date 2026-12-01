@@ -18,9 +18,10 @@ import { collection, getDocs, query, where, limit } from 'https://www.gstatic.co
 import { weekClasses } from './schedule.js';
 import { communityLabel, communityOf, flag, settings } from './settings.js';
 import { seen, markSeen, unmarkSeen, hintsOn, setHints } from './hints.js';
-import { luckyHit, found, radioOn, openRadio, radioDocked, placeRadio, rescueRadio, critCount, eggCount, prop3d, poke, backdrop, EGGS, openStations } from './eggs.js';
+import { luckyHit, found, radioOn, openRadio, radioDocked, placeRadio, rescueRadio, critCount, eggCount, prop3d, poke, backdrop, EGGS, RARITIES, openStations } from './eggs.js';
+import { ruletaHTML } from './ruleta.js';
 import { props, pokeProp } from './props3d.js';
-import { SKINS, skinOpen, specterSkin, setSpecterSkin } from './specter.js';
+import { SKINS, skinOpen, anySkinOpen, specterSkin, setSpecterSkin } from './specter.js';
 import { renderHomeSchedule, myFinals, addFinal } from './schedule.js';
 import * as grid from './grid.js';
 import * as decor from './decor.js';
@@ -386,12 +387,18 @@ function gradeTile(span) {
       <button type="button" class="link small" data-grade-add>+ otra parte</button>
       <p class="grade-out" aria-live="polite">${msg}</p></form>`);
 }
+// A costume of Specter on Inicio: pressed, or dragged onto him, he puts it on (again, he takes it off).
+function costumeButton(skin, label) {
+  const on = specterSkin() === skin;
+  return `<button type="button" class="trinket costume ${on ? 'worn' : ''}" data-costume="${skin}" data-costume-toggle="${skin}" aria-pressed="${on}" aria-label="${label}: ${on ? 'puesto; púlsalo para quitárselo' : 'guardado; púlsalo o arrástralo sobre Specter para ponérselo'}" title="${on ? 'Puesto. Púlsalo para quitárselo' : 'Púlsalo, o arrástralo sobre Specter, para ponérselo'}">${prop3d('specter', '', `data-skin="${skin}" data-mood="glad" data-fixed`)}<small>${label}</small><span class="worn-badge" aria-hidden="true">${on ? '✓ Puesto' : 'Ponérselo'}</span></button>`;
+}
 function shelfTile(span) {
   const f = found();
   const crits = critCount();
   const items = [
     f.has('cake') ? `<button type="button" class="trinket" data-trinket="cake" aria-label="La torta: sopla la vela" title="Sopla la vela">${prop3d('cake')}<small>La torta</small></button>` : '',
-    f.has('medic') ? `<button type="button" class="trinket costume ${specterSkin() === 'doctor' ? 'worn' : ''}" data-costume="doctor" data-costume-toggle="doctor" aria-pressed="${specterSkin() === 'doctor'}" aria-label="Disfraz de médico: ${specterSkin() === 'doctor' ? 'puesto; púlsalo para quitárselo' : 'guardado; púlsalo o arrástralo sobre Specter para ponérselo'}" title="${specterSkin() === 'doctor' ? 'Puesto. Púlsalo para quitárselo' : 'Púlsalo, o arrástralo sobre Specter, para ponérselo'}">${prop3d('specter', '', 'data-skin="doctor" data-mood="glad" data-fixed')}<small>Disfraz de médico</small><span class="worn-badge" aria-hidden="true">${specterSkin() === 'doctor' ? '✓ Puesto' : 'Ponérselo'}</span></button>` : '',
+    f.has('medic') ? costumeButton('doctor', 'Disfraz de médico') : '',
+    f.has('hatter') ? costumeButton('sombrerero', 'Sombrero de copa') : '',
     f.has('portal') ? `<button type="button" class="trinket" data-trinket="portal" aria-label="Los portales: suelta una canica" title="Suelta una canica">${prop3d('portals')}<small>Portales</small></button>` : '',
     f.has('crit') ? `<button type="button" class="trinket" data-trinket="crit" aria-label="Golpes críticos: ${crits}" title="Golpes críticos">${prop3d('trophy')}<small>× ${crits} crítico${crits === 1 ? '' : 's'}</small></button>` : '',
     f.has('cafe') ? `<button type="button" class="trinket" data-trinket="cafe" aria-pressed="${backdrop() === 'cafe'}" title="Enciende o apaga la «Noche de estudio»">${prop3d('cup')}<small>Noche de estudio</small></button>` : '',
@@ -737,19 +744,42 @@ async function fillCareer() {
   const list = await careers();
   if (list.length) box.innerHTML = careerPicker(list, prefs.get().malla, 'Carrera');
 }
-// The secrets in Ajustes: which ones were found and what each left, where to find them, and a «?» for the rest
-// (how to find a hidden one is not told: that is the game).
-function secretsSection() {
-  const f = found();
-  if (!f.size) return '';
-  const stations = openStations();
-  return `<section class="set glass" id="set-secrets"><h2>Tus secretos <small>${f.size} de ${EGGS.length}</small></h2>
-    <p>Lo que desbloqueaste vive en tu Inicio, en «Easter eggs»: ahí se presiona cada cosa. La radio tiene ${stations.length} ${stations.length === 1 ? 'estación abierta' : 'estaciones abiertas'}; se cambia con su perilla del medio.</p>
-    <ul class="secrets">${EGGS.filter((e) => f.has(e.id)).map((e) => `<li><strong>${esc(e.name)}</strong><span>${esc(e.what)}</span></li>`).join('')}</ul>
-    ${EGGS.length > f.size ? `<p class="fine">${EGGS.length - f.size === 1 ? 'Te falta un secreto por encontrar.' : `Te faltan ${EGGS.length - f.size} secretos por encontrar.`}</p>` : ''}
-    ${skinOpen('doctor') ? `<fieldset class="seg"><legend>Cómo se viste Specter</legend>${Object.entries(SKINS).filter(([id]) => skinOpen(id)).map(([id, k]) => `<label><input type="radio" name="specter-skin" value="${id}" data-specter-skin ${specterSkin() === id ? 'checked' : ''}><span>${esc(k.name)}</span></label>`).join('')}</fieldset>` : ''}
-    <div class="actions"><button class="button primary" data-shelf-show>Ver los Easter eggs en Inicio</button>${f.has('radio') && !radioOn() ? '<button class="button ghost" data-radio-add>Encender la radio</button>' : ''}</div></section>`;
+// The secrets in Ajustes, as collectible cards (his idea, 2026-11-30): a found one shows its face, colorful and
+// shinier by rarity (común, rara, secreta), with what it left; one not found shows its back and its rarity only (how
+// to find it is not told: that is the game, except the hint of the wheel, ruleta.js). Every design is Studium's own.
+const CARD_ART = { radio: ['gramophone'], portal: ['portals'], cake: ['cake'], medic: ['specter', 'data-skin="doctor" data-mood="glad" data-fixed'],
+  crit: ['trophy'], cafe: ['cup'], starve: ['fire'], hatter: ['specter', 'data-skin="sombrerero" data-mood="wink" data-fixed'] };
+function eggCard(e, have) {
+  const r = esc(RARITIES[e.rarity] ?? '');
+  if (!have) return `<li class="egg-card back r-${e.rarity}" aria-label="Carta sin descubrir: ${r}"><span class="egg-rarity">${r}</span><b aria-hidden="true">?</b><small>Sin descubrir</small></li>`;
+  const [kind, attrs = ''] = CARD_ART[e.id] ?? [];
+  return `<li class="egg-card face r-${e.rarity}"><span class="egg-rarity">${r}</span>
+    <div class="egg-art">${kind ? prop3d(kind, '', attrs) : ''}</div>
+    <strong>${esc(e.name)}</strong><span>${esc(e.what)}</span></li>`;
 }
+export function secretsSection() {
+  const f = found();
+  // The admins can switch the secrets off (settings «eggs»): then only what was already found is shown.
+  if (!f.size && !flag('eggs')) return '';
+  const stations = openStations();
+  const order = ['comun', 'rara', 'secreta'];
+  const cards = [...EGGS].sort((a, b) => (f.has(b.id) - f.has(a.id)) || (order.indexOf(a.rarity) - order.indexOf(b.rarity)));
+  return `<section class="set glass" id="set-secrets"><h2>Tus secretos <small>${f.size} de ${EGGS.length}</small> ${infoButton('secretos', 'Cómo funcionan los secretos')}</h2>
+    ${f.size ? `<p>Lo que desbloqueaste vive en tu Inicio, en «Easter eggs»: ahí se presiona cada cosa.${f.has('radio') ? ` La radio tiene ${stations.length} ${stations.length === 1 ? 'estación abierta' : 'estaciones abiertas'}; se cambia con su perilla del medio.` : ''}</p>` : '<p>Studium esconde secretos. Cada uno que encuentres será una carta aquí.</p>'}
+    <ul class="egg-cards">${cards.map((e) => eggCard(e, f.has(e.id))).join('')}</ul>
+    ${ruletaHTML()}
+    ${anySkinOpen() ? `<fieldset class="seg"><legend>Cómo se viste Specter</legend>${Object.entries(SKINS).filter(([id]) => skinOpen(id)).map(([id, k]) => `<label><input type="radio" name="specter-skin" value="${id}" data-specter-skin ${specterSkin() === id ? 'checked' : ''}><span>${esc(k.name)}</span></label>`).join('')}</fieldset>` : ''}
+    ${f.size ? `<div class="actions"><button class="button primary" data-shelf-show>Ver los Easter eggs en Inicio</button>${f.has('radio') && !radioOn() ? '<button class="button ghost" data-radio-add>Encender la radio</button>' : ''}</div>` : ''}</section>`;
+}
+// A spin of the wheel, or a secret found while Ajustes is open: the section is drawn again.
+function redrawSecrets() {
+  const el = document.getElementById('set-secrets');
+  if (!el) return;
+  el.outerHTML = secretsSection();
+  const now = document.getElementById('set-secrets');
+  if (now) props(now);
+}
+if (typeof window !== 'undefined') { addEventListener('studium-ruleta', redrawSecrets); addEventListener('studium-egg', redrawSecrets); }
 export function renderSettings() {
   const p = prefs.get();
   $('#settings').innerHTML = `
@@ -811,6 +841,8 @@ export function renderSettings() {
     $('#settings [data-voz-test]').onclick = () => { voz.stop(); voz.say('Hola. Así sonará tu guía: te la cuento como una historia, te explico cada gráfica paso a paso y, de vez en cuando, te pregunto si lo entendiste.'); };
   });
   fillCareer();
+  const secrets = $('#settings #set-secrets');
+  if (secrets) props(secrets);
   rise($('#settings'));
 }
 

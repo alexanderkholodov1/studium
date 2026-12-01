@@ -151,15 +151,31 @@ export const DOCS = [
       { text: 'Cualquier guía se puede escuchar (experimental).' },
     ],
   },
+  {
+    id: 'secretos', group: 'Studium', title: 'Los secretos de Studium',
+    lede: 'Studium esconde secretos (easter eggs): pequeñas sorpresas que nunca estorban, y que dejan algo tuyo en Inicio.',
+    steps: [
+      { text: 'Cada secreto se encuentra haciendo algo en la página: escribir una palabra fuera de un campo de texto, tocar algo varias veces, o pura suerte. Nunca cuesta nada ni cambia tus guías.' },
+      { text: 'Al encontrar uno, pasa algo en la pantalla y te queda un objeto en Inicio, en «Easter eggs»: una torta que se sopla, un disfraz para mí, una radio con estaciones…' },
+      { text: 'Cada secreto es una carta en «Tus secretos», en Ajustes. Hay tres rarezas: comunes, raras y secretas. Mientras más rara, más brilla su carta.', sel: '#set-secrets' },
+      { text: 'Las cartas que no has encontrado se ven por detrás, con su rareza. Cómo se encuentran no lo digo: ese es el juego.' },
+      { text: 'Pero te ayudo con una: tu cuenta tiene un giro de la ruleta de pistas. Te dice cómo encontrar un secreto común que aún no tienes. Los raros y los secretos nunca salen en la ruleta.', sel: '[data-ruleta]' },
+    ],
+    more: [
+      'Los secretos que encontraste se guardan en este navegador; el giro de la ruleta y su pista, en tu cuenta.',
+      'Studium cuenta, sin saber quién, cuántas personas encontraron cada secreto (para el panel de administración).',
+      'Todo lo que se ve y se oye en los secretos es original; los guiños son a juegos y libros que nos gustan, sin copiar su música ni su arte.',
+    ],
+  },
 ];
 const byId = (id) => DOCS.find((d) => d.id === id);
 
 // The ⓘ beside a control: Specter says the entry's steps, lighting up each thing when it is on screen.
 export const infoButton = (id, label = '') => `<button type="button" class="info-i" data-explain="${esc(id)}" aria-label="${esc(label || `Cómo funciona: ${byId(id)?.title ?? ''}`)}" title="¿Cómo funciona?">i</button>`;
-export function explain(id, at = null) {
+export function explain(id, at = null, { done = null, last = '' } = {}) {
   const d = byId(id);
   if (!d) return;
-  explainTour([{ text: d.lede }, ...d.steps], { at, more: `#/como-funciona/${d.id}` });
+  explainTour([{ text: d.lede }, ...d.steps], { at, more: `#/como-funciona/${d.id}`, done, last });
 }
 if (typeof document !== 'undefined') {
   document.addEventListener('click', (e) => {

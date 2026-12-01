@@ -98,7 +98,7 @@ const camera = (fov, pos, look, aspect = 1) => { const c = new T.PerspectiveCame
 // Specter's body and face, shared by his own canvas and by the scenes he walks into (as a billboard in 3D, lit by
 // the scene and hidden by what stands in front of him). uOutfit: 0 none, 2 apron, 3 backpack.
 const SPECTER_FRAG = (billboard) => `precision highp float;
-uniform vec2 uRes; uniform float uT, uYaw, uPitch, uRoll, uBlinkL, uBlinkR, uHappy, uWide, uHeart, uDizzy, uBrow, uSmile, uMouth, uBlush, uTear, uDoctor, uRed, uCream, uOutfit, uAlpha;
+uniform vec2 uRes; uniform float uT, uYaw, uPitch, uRoll, uBlinkL, uBlinkR, uHappy, uWide, uHeart, uDizzy, uBrow, uSmile, uMouth, uBlush, uTear, uDoctor, uHatter, uRed, uCream, uOutfit, uAlpha;
 uniform vec3 uTint, uHandL, uHandR;
 ${billboard ? 'varying vec2 vUv;' : ''}
 mat3 rY(float a){ float c=cos(a), s=sin(a); return mat3(c,0.,s, 0.,1.,0., -s,0.,c); }
@@ -107,7 +107,7 @@ mat3 rZ(float a){ float c=cos(a), s=sin(a); return mat3(c,-s,0., s,c,0., 0.,0.,1
 float smin(float a, float b, float k){ float h = clamp(.5 + .5*(b-a)/k, 0., 1.); return mix(b, a, h) - k*h*(1.-h); }
 float sdTorus(vec3 p, vec2 t){ vec2 q = vec2(length(p.xz) - t.x, p.y); return length(q) - t.y; }
 vec3 toObj(vec3 p){ p = rZ(uRoll) * rX(uPitch) * rY(uYaw) * p; return vec3(p.x, p.y, p.z*1.12); }
-// id 0: his body; 1: the band of the head mirror; 2: the mirror
+// id 0: his body; 1: the band of the head mirror; 2: the mirror; 7: the hatter's hat; 8: the hatter's orange curls
 vec2 map(vec3 w){
   vec3 q = toObj(w);
   float head = length(q - vec3(0., .24, 0.)) - .6;
@@ -127,6 +127,26 @@ vec2 map(vec3 w){
     float swoop = length((q - vec3(.05, .76, .42)) / vec3(1.6, .5, .9)) - .075;
     float hair = smin(shell, max(swoop, line + .04 - q.y), .06);
     if (hair < res.x) res = vec2(hair, 6.);
+  }
+  // the hatter (an original design after Carroll's tea party, public domain): a tall top hat that flares toward its
+  // crown, tilted to one side and set on the top of his head; wild orange curls bursting out under its brim
+  if (uHatter > .5){
+    vec3 hp = rZ(.16) * (q - vec3(.04, .74, 0.));
+    float rr = .25 + .07 * clamp(hp.y / .4, 0., 1.);
+    float crown = max(length(hp.xz) - rr, abs(hp.y - .21) - .21);
+    vec3 bp = hp; bp.y -= .22 * bp.x * bp.x;
+    float brim = max(length(bp.xz) - .47, abs(bp.y) - .022) * .8;
+    float hat = min(crown, brim);
+    if (hat < res.x) res = vec2(hat, 7.);
+    float curls = 9.;
+    for (int k = 0; k < 9; k++){
+      float a = 2.27 + float(k) * .61;
+      vec3 c = vec3(cos(a) * .58, .56 + .07 * sin(float(k) * 2.3), sin(a) * .5);
+      c.y -= .1 * smoothstep(.0, -.5, c.z);
+      curls = smin(curls, length(q - c) - (.12 + .025 * sin(float(k) * 3.7)), .07);
+    }
+    curls += .012 * sin(q.x * 38. + q.y * 22.) * sin(q.z * 31.);
+    if (curls < res.x) res = vec2(curls, 8.);
   }
   // the medic's pack on his back: a metal case with a red cross
   if (uDoctor > .5){
@@ -257,7 +277,8 @@ vec3 face(vec3 col, vec2 f, float dif){
 }
 void main(){
   vec2 uv = ${billboard ? 'vUv - .5' : '(gl_FragCoord.xy - .5*uRes) / uRes.y'};
-  vec3 ro = vec3(0., .08, 3.55);
+  // a tall hat needs a little more room above him
+  vec3 ro = vec3(0., .08 + .12 * uHatter, 3.55);
   vec3 rd = normalize(vec3(uv, -1.62));
   float t = 0.; vec2 h = vec2(1.); float dmin = 9.; bool hit = false;
   for (int i = 0; i < 80; i++){
@@ -281,7 +302,21 @@ void main(){
   float fres = pow(1. - clamp(dot(n, v), 0., 1.), 2.6);
   float ao = clamp(map(p + n*.08).x / .08, .35, 1.);
   vec3 col;
-  if (h.y > 5.5) {
+  if (h.y > 7.5) {
+    // the hatter's curls: bright orange, warm in the shade, a glossy light on each curl
+    col = mix(vec3(.75,.24,.04), vec3(1.,.55,.16), dif) * (.55 + .5*dif) + vec3(1.,.8,.5) * spec * .7 + vec3(1.,.4,.2) * fres * .35;
+  } else if (h.y > 6.5) {
+    // the hat: deep plum felt with a soft sheen, a teal band with a cream card tucked in it (a heart on the card)
+    vec3 hp = rZ(.16) * (q - vec3(.04, .74, 0.));
+    col = vec3(.24,.1,.24) * (.4 + .75*dif) + vec3(.6,.45,.7) * pow(spec, .6) * .35 + vec3(.5,.3,.6) * fres * .4;
+    if (hp.y > .045 && hp.y < .13) col = vec3(.08,.55,.55) * (.45 + .7*dif) + spec*.4;
+    vec2 cd = vec2(hp.x - .13, hp.y - .16);
+    if (hp.z > 0. && abs(cd.x) < .06 && abs(cd.y) < .085){
+      col = vec3(.98,.94,.84) * (.55 + .55*dif);
+      vec2 hc = (cd - vec2(0., -.03)) / .045;
+      if (heart(hc) < 0.) col = vec3(.85,.12,.2) * (.6 + .5*dif);
+    }
+  } else if (h.y > 5.5) {
     // the hair: dark brown, a broad soft sheen along the grooves, a little light at the rim
     float comb = .5 + .5 * sin(q.x * 46.);
     col = vec3(.16,.11,.09) * (.45 + .6*dif) + vec3(.55,.45,.4) * pow(spec, .5) * (.35 + .4*comb) + vec3(.2,.16,.2) * fres * .5;
@@ -342,10 +377,21 @@ void main(){
       col = mix(col, vec3(1.) * (.6 + .5*dif), frill);
       if (ap > .5 && length((q.xy - vec2(.0, -.22)) / vec2(.09, .07)) < 1.) col = vec3(.95,.45,.6) * (.6 + .4*dif);
     }
+    // the hatter: an oversized bow tie at his neck, teal with yellow polka dots, and its knot
+    if (uHatter > .5 && q.z > 0.){
+      vec2 bw = vec2(q.x, q.y + .03);
+      float wing = .03 + .42 * abs(bw.x);
+      if (abs(bw.x) < .2 && abs(bw.y) < wing){
+        col = vec3(.06,.5,.52) * (.5 + .6*dif) + spec*.35;
+        vec2 dot2 = fract(bw * 14.) - .5;
+        if (length(dot2) < .2) col = vec3(1.,.82,.2) * (.6 + .5*dif);
+        if (abs(bw.x) < .035) col = vec3(.04,.38,.4) * (.5 + .6*dif) + spec*.4;
+      }
+    }
     // the backpack's straps over his shoulders
     if (uOutfit > 2.5 && uDoctor < .5 && q.z > 0. && abs(abs(q.x) - .4) < .045 && q.y < .42 && q.y > -.3) col = vec3(.4,.28,.18) * (.5 + .6*dif);
     if (q.z > .15) {
-      if (uDoctor < .5){
+      if (uDoctor < .5 && uHatter < .5){
         vec2 g = (q.xy - vec2(0., .64)) / vec2(.065, .08);
         if (abs(g.x) + abs(g.y) < 1.) col = mix(vec3(.3,.36,1.), vec3(.75,.8,1.), smoothstep(.2, -1., g.x + g.y)) * (.6 + .5*dif) + spec*.6;
       }
@@ -358,7 +404,7 @@ const specterUniforms = () => ({
   uHandL: { value: new T.Vector3(-0.66, -0.12, 0.12) }, uHandR: { value: new T.Vector3(0.66, -0.12, 0.12) },
   uRes: { value: new T.Vector2(1, 1) }, uT: { value: 0 }, uYaw: { value: 0 }, uPitch: { value: 0 }, uRoll: { value: 0 },
   uBlinkL: { value: 1 }, uBlinkR: { value: 1 }, uHappy: { value: 0 }, uWide: { value: 0 }, uHeart: { value: 0 }, uDizzy: { value: 0 },
-  uBrow: { value: 0 }, uSmile: { value: 0.35 }, uMouth: { value: 0 }, uBlush: { value: 0.4 }, uTear: { value: 0 }, uDoctor: { value: 0 }, uRed: { value: 0 }, uCream: { value: 0 },
+  uBrow: { value: 0 }, uSmile: { value: 0.35 }, uMouth: { value: 0 }, uBlush: { value: 0.4 }, uTear: { value: 0 }, uDoctor: { value: 0 }, uHatter: { value: 0 }, uRed: { value: 0 }, uCream: { value: 0 },
   uOutfit: { value: 0 }, uAlpha: { value: 1 }, uTint: { value: new T.Color(1, 1, 1) },
 });
 // What each emotion does to each feature; anything not named goes back to rest.
@@ -429,6 +475,7 @@ function specterFace(U) {
     // Talking, the mouth opens and closes with the syllables.
     U.uMouth.value = Math.max(now.mouth, d.talk === '1' || d.talk === true ? 0.25 + 0.55 * Math.abs(Math.sin(t * 13) * Math.sin(t * 5.3)) : 0);
     U.uDoctor.value = d.skin === 'doctor' ? 1 : 0;
+    U.uHatter.value = d.skin === 'sombrerero' ? 1 : 0;
     U.uCream.value += ((d.cream === 'messy' ? 2 : d.cream === '1' || d.cream === true ? 1 : 0) - U.uCream.value) * k;
   };
 }
@@ -1233,7 +1280,8 @@ const PROPS = {
   // every angle. His face shows every emotion (canvas.dataset.mood): '' | 'glad' | 'shut' (asleep) | 'sad' |
   // 'surprised' | 'angry' | 'love' | 'dizzy' | 'wink' | 'scared'; canvas.dataset.talk = '1' moves his mouth;
   // canvas.dataset.look (-1 to 1) turns him toward the pointer. Each feature eases from one emotion to the next.
-  // canvas.dataset.skin: '' | 'doctor' (an original doctor's look: a head mirror on a band and a white coat).
+  // canvas.dataset.skin: '' | 'doctor' (an original doctor's look: a head mirror on a band and a white coat) |
+  // 'sombrerero' (an original hatter: a tall plum top hat, orange curls, a polka-dot bow tie).
   specter(canvas) {
     const scene = new T.Scene();
     const U = specterUniforms();

@@ -9,7 +9,11 @@
 //   · type «medico» or «medic»: Specter jumps up in his doctor's look and shouts, with the pulse; his costume stays
 //     on Inicio, and the look opens for him;
 //   · type «café» or «hambre»: a study desk behind the page, or night with a campfire, each with its station;
+//   · type «sombrerero» or «hatter»: Specter jumps up as a hatter (an original design after Carroll's tea party,
+//     which is public domain), with his hat on Inicio, and the look opens for him;
 //   · now and then, a goal checked off is a lucky hit; Inicio counts them with a trophy.
+// Each secret has a rarity: «común» (the hint wheel, ruleta.js, may tell how to find one), «rara» and «secreta» (never
+// told: that is the game). Ajustes shows them as cards, shinier by rarity.
 import { offerDecor } from './decor.js';
 import { sfx } from './sfx.js';
 import { t } from './i18n.js';
@@ -25,16 +29,18 @@ const FOUND = 'studium-eggs';
 const RADIO = 'studium-radio';
 const CRITS = 'studium-crits';
 // Every easter egg, as the admin panel lists them. The ids are the ones the rules accept for the counters (eggs/{id}).
+export const RARITIES = { comun: 'Común', rara: 'Rara', secreta: 'Secreta' };
 export const EGGS = [
-  { id: 'radio', name: 'La radio', how: 'Escribir «radio» en cualquier página, fuera de un campo de texto, o el código ↑ ↑ ↓ ↓ ← → ← → B A.',
+  { id: 'radio', rarity: 'comun', name: 'La radio', how: 'Escribir «radio» en cualquier página, fuera de un campo de texto, o el código ↑ ↑ ↓ ↓ ← → ← → B A.',
     what: 'Una radio antigua en 3D, con estaciones que abren otros secretos. Se puede dejar en Inicio o llevar a todas las pestañas.' },
-  { id: 'portal', name: 'Portales', how: 'Pulsar tres veces seguidas el punto rojo de «studium» en la portada.',
+  { id: 'portal', rarity: 'rara', name: 'Portales', how: 'Pulsar tres veces seguidas el punto rojo de «studium» en la portada.',
     what: 'Un portal azul y uno naranja, y una canica de vidrio que entra por uno y sale por el otro. Los portales se quedan en Inicio.' },
-  { id: 'cake', name: 'La torta', how: 'Escribir «torta» o «cake».', what: 'Cae una torta con su vela en la pantalla, y se queda en Inicio: se sopla y se vuelve a encender.' },
-  { id: 'medic', name: '¡Médico!', how: 'Escribir «medico» o «medic».', what: 'Specter salta vestido de médico y grita «¡Médico!», con el pulso. En Inicio queda su disfraz: arrástralo sobre Specter para vestirlo (otra vez, para quitárselo).' },
-  { id: 'crit', name: 'Golpe crítico', how: 'Marcar una meta como cumplida: una de cada diez veces.', what: '«¡CRÍTICO!» en verde y una celebración doble; en Inicio, un trofeo los cuenta. Abre la estación «8 bits».' },
-  { id: 'cafe', name: 'Noche de estudio', how: 'Escribir «café» o «cafe».', what: 'Un fondo de lámpara cálida con una taza humeante, que se enciende y se apaga desde Inicio. Abre la estación «Lluvia y lo-fi».' },
-  { id: 'starve', name: 'No te mueras de hambre', how: 'Escribir «hambre» o «starve».', what: 'Cae la noche sobre la página y se enciende una fogata. Deja un fonógrafo en Inicio y abre la estación «El fonógrafo».' },
+  { id: 'cake', rarity: 'comun', name: 'La torta', how: 'Escribir «torta» o «cake».', what: 'Cae una torta con su vela en la pantalla, y se queda en Inicio: se sopla y se vuelve a encender.' },
+  { id: 'medic', rarity: 'rara', name: '¡Médico!', how: 'Escribir «medico» o «medic».', what: 'Specter salta vestido de médico y grita «¡Médico!», con el pulso. En Inicio queda su disfraz: arrástralo sobre Specter para vestirlo (otra vez, para quitárselo).' },
+  { id: 'crit', rarity: 'secreta', name: 'Golpe crítico', how: 'Marcar una meta como cumplida: una de cada diez veces.', what: '«¡CRÍTICO!» en verde y una celebración doble; en Inicio, un trofeo los cuenta. Abre la estación «8 bits».' },
+  { id: 'cafe', rarity: 'comun', name: 'Noche de estudio', how: 'Escribir «café» o «cafe».', what: 'Un fondo de lámpara cálida con una taza humeante, que se enciende y se apaga desde Inicio. Abre la estación «Lluvia y lo-fi».' },
+  { id: 'starve', rarity: 'rara', name: 'No te mueras de hambre', how: 'Escribir «hambre» o «starve».', what: 'Cae la noche sobre la página y se enciende una fogata. Deja un fonógrafo en Inicio y abre la estación «El fonógrafo».' },
+  { id: 'hatter', rarity: 'secreta', name: 'La merienda loca', how: 'Escribir «sombrerero» o «hatter».', what: 'Specter salta vestido de sombrerero: sombrero de copa, rizos naranjas y corbatín de lunares. En Inicio queda su sombrero: arrástralo sobre Specter para vestirlo.' },
 ];
 const ALL = EGGS.map((e) => e.id);
 let toast = () => {};
@@ -56,6 +62,7 @@ function discover(id, message) {
   }
   toast(fresh ? `${t(message)} ${t('Secreto')} ${s.size} de ${ALL.length}, en tu Inicio.` : t(message));
   onFound(id, fresh);
+  dispatchEvent(new CustomEvent('studium-egg', { detail: { id, fresh } }));
   // What it unlocked for Inicio, offered with «Agregar al inicio».
   if (fresh) setTimeout(() => offerDecor(id), 2600);
 }
@@ -90,6 +97,7 @@ function onKey(e) {
   else if (typed.endsWith('medico') || typed.endsWith('medic')) { typed = ''; medic(); discover('medic', '¡Médico! +25 de ánimo para seguir estudiando.'); }
   else if (typed.endsWith('café') || typed.endsWith('cafe')) { typed = ''; setBackdrop('cafe'); discover('cafe', 'Noche de estudio: lámpara, café y la estación «Lluvia y lo-fi».'); }
   else if (typed.endsWith('hambre') || typed.endsWith('starve')) { typed = ''; nightfall(); discover('starve', 'Se hizo de noche. Come algo, y sigue: hay un fonógrafo en tu Inicio.'); }
+  else if (typed.endsWith('sombrerero') || typed.endsWith('hatter')) { typed = ''; hatter(); discover('hatter', '¡Taza limpia, todos un puesto más! Specter ya tiene sombrero.'); }
 }
 
 /* ---------- «Noche de estudio»: a background with a warm lamp and a cup of coffee ---------- */
@@ -177,6 +185,18 @@ function medic() {
     setTimeout(() => line.remove(), 3200);
   });
 }
+/* ---------- La merienda loca ---------- */
+// Specter jumps up in his hatter's look (an original design: Carroll's tea party is public domain, no film's look),
+// with a line of the tea party and a shower of tea-colored confetti. Finding it opens that look for him.
+function hatter() {
+  if (still()) return;
+  specter.leave();
+  setTimeout(() => specter.comeBack(), 3700);
+  moment('egg-medic egg-hatter', `${prop3d('specter', 'specter', 'data-skin="sombrerero" data-mood="wink" data-fixed')}<b class="bubble">${t('¡Taza limpia!')}</b>`, 2600).then(() => {
+    sfx.pop();
+    setTimeout(() => { sfx.chime(); confetti(innerWidth * 0.3, innerHeight * 0.6, 30); }, 700);
+  });
+}
 function heal() {
   if (still()) return;
   sfx.chime();
@@ -238,6 +258,8 @@ export function poke(id, el) {
   } else if (id === 'medic') {
     // His doctor's costume: pressed, Specter puts it on (or takes it off); it can be dragged onto him too.
     wearCostume('doctor');
+  } else if (id === 'hatter') {
+    wearCostume('sombrerero');
   } else if (id === 'portal') {
     sfx.portal(); pokeProp(canvas);
   } else if (id === 'cafe') {

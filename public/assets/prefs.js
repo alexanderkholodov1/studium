@@ -33,7 +33,7 @@ function visionFilters() {
 export const AVATARS = ['blue', 'red', 'teal', 'butter', 'sky', 'peach'];
 const LANG = /^en\b/i.test(globalThis.navigator?.language ?? '') ? 'en' : 'es';
 const DEFAULTS = { mode: 'examenes', ambience: 'vivo', sound: false, theme: 'auto', lang: LANG, avatar: 'blue', semester: 0, career: '', nickname: '', name: '', goals: [], progress: {},
-  deadlines: [], todos: [], tiles: [], notes: '', links: [], focus: { study: 25, rest: 5 }, bubbles: false, courses: [], interests: [], known: [], malla: '', passed: [], plan: [], planner: {}, vision: '', newsSeen: '' };
+  deadlines: [], todos: [], tiles: [], notes: '', links: [], focus: { study: 25, rest: 5 }, bubbles: false, courses: [], interests: [], known: [], malla: '', passed: [], plan: [], planner: {}, vision: '', newsSeen: '', ruleta: null };
 // The tiles the home page can show (space.js draws them).
 const TILE_IDS = ['shelf', 'decor', 'schedule', 'todos', 'countdown', 'deadlines', 'week', 'goals', 'timer', 'notes', 'links', 'recent', 'news', 'explore', 'grade'];
 // The kinds of a dated event (Fechas y entregas, the month of «Mi horario»).
@@ -121,6 +121,10 @@ const clean = (p) => {
   // Untouched, it is not written: a profile without it is accepted by the rules of every published version.
   const np = out.planner;
   if (!np.cursando.length && !np.minors.length && !Object.keys(np.prio).length && !Object.keys(np.profs).length && np.comfort.max === 16 && np.comfort.start === 420 && !np.comfort.prefer) delete out.planner;
+  // The hint wheel (ruleta.js): which secret it told, and how many spins the account used. Never written untouched.
+  const ru = out.ruleta && typeof out.ruleta === 'object' ? out.ruleta : null;
+  if (ru && /^[a-z]{2,12}$/.test(ru.egg ?? '') && Number.isInteger(ru.n) && ru.n >= 1 && ru.n <= 9) out.ruleta = { egg: ru.egg, n: ru.n };
+  else delete out.ruleta;
   out.progress = Object.fromEntries(Object.entries(out.progress && typeof out.progress === 'object' ? out.progress : {})
     .filter(([, v]) => v === 'reading' || v === 'done').slice(0, 300));
   return out;

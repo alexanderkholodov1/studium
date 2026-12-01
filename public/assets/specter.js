@@ -4,11 +4,14 @@ const KEY = 'studium-specter-skin';
 const FOUND = 'studium-eggs';
 const found = () => { try { return new Set(JSON.parse(localStorage.getItem(FOUND) ?? '[]')); } catch { return new Set(); } };
 
-// Each look: its name, and the secret that opens it ('' is always open). The doctor's look is an original design.
+// Each look: its name, and the secret that opens it ('' is always open). Every look is an original design.
 export const SKINS = {
   '': { name: 'Como siempre', opens: '' },
   doctor: { name: 'De doctor', opens: 'medic' },
+  sombrerero: { name: 'De sombrerero', opens: 'hatter' },
 };
+// Whether any look besides his usual one is open.
+export const anySkinOpen = () => Object.keys(SKINS).some((id) => id && skinOpen(id));
 export const skinOpen = (id) => !SKINS[id]?.opens || found().has(SKINS[id].opens);
 export function specterSkin() {
   let id = '';

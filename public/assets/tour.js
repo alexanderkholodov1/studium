@@ -128,7 +128,7 @@ function place() {
 function go(i) {
   if (!tour) return;
   if (i < 0) return;
-  if (i >= tour.steps.length) { close(); return; }
+  if (i >= tour.steps.length) { const then = tour.done; close(); if (then) setTimeout(then, 340); return; }
   tour.i = i;
   const step = tour.steps[i];
   const el = step.el ?? document.querySelector(step.sel);
@@ -142,7 +142,7 @@ function go(i) {
   pic.dataset.talk = '1'; clearTimeout(pic._talk); pic._talk = setTimeout(() => { pic.dataset.talk = ''; }, 300 + step.text.length * 45);
   card.querySelector('.tour-count').textContent = `${i + 1} de ${tour.steps.length}`;
   card.querySelector('[data-tour-prev]').disabled = i === 0;
-  card.querySelector('[data-tour-next]').textContent = i === tour.steps.length - 1 ? 'Listo' : 'Siguiente';
+  card.querySelector('[data-tour-next]').textContent = i === tour.steps.length - 1 ? (tour.last || 'Listo') : 'Siguiente';
   sfx.tick();
   place();
   setTimeout(place, 420); // after the smooth scroll
@@ -153,10 +153,11 @@ export function startTour(kind = 'section') {
 }
 // Specter explains one thing step by step (the ⓘ beside a control; docs.js): each step lights up the thing it talks
 // about (its selector, or the place of the ⓘ), and the card links to the whole entry in «Cómo funciona».
-export function explainTour(steps, { at = null, more = '' } = {}) {
-  begin(steps.map((x) => ({ ...x, el: (x.sel && [...document.querySelectorAll(x.sel)].find(visible)) || at })).filter((x) => visible(x.el)), { label: 'Specter te lo explica', more });
+// done: what follows when the person reaches the end (not when they close it early); last: the last button's words.
+export function explainTour(steps, { at = null, more = '', done = null, last = '' } = {}) {
+  begin(steps.map((x) => ({ ...x, el: (x.sel && [...document.querySelectorAll(x.sel)].find(visible)) || at })).filter((x) => visible(x.el)), { label: 'Specter te lo explica', more, done, last });
 }
-function begin(steps, { label = 'Recorrido con Specter', more = '' } = {}) {
+function begin(steps, { label = 'Recorrido con Specter', more = '', done = null, last = '' } = {}) {
   if (tour) { tour.root.remove(); tour = null; specter.comeBack(); }
   if (!steps.length) return;
   const root = document.createElement('div');
@@ -169,7 +170,7 @@ function begin(steps, { label = 'Recorrido con Specter', more = '' } = {}) {
         <button type="button" class="link tour-close" data-tour-close>${more ? 'Cerrar' : 'Salir del recorrido'}</button>${more ? ` <a class="link tour-more" href="${more}" target="_blank" rel="noopener" data-tour-close>Leerlo todo en «Cómo funciona»</a>` : ''}</div>
     </section>`;
   document.body.append(root);
-  tour = { steps, i: 0, root };
+  tour = { steps, i: 0, root, done, last };
   // Only one Specter: the one of the page spins away, and is the one in the card now.
   specter.leave();
   root.addEventListener('click', (e) => {

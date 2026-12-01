@@ -4491,3 +4491,86 @@ a.lb-btn { text-decoration: none; display: inline-block; }
 .lb-app .lb-group.tjg-app h2 { margin: 0 0 6px; font: 800 32px var(--display); }
 .lb-app .lb-group.tjg-app h3 { margin: 26px 0 8px; font: 750 20px var(--display); }
 .lb-app .lb-text, .lb-app .lb-tarea, .lb-app .lb-ex, .lb-app .lb-q, .lb-app .lb-open { overflow-wrap: anywhere; }
+
+/* ---------- The secrets as collectible cards, and the hint wheel (eggs.js, space.js secretsSection, ruleta.js) ----------
+   Studium's own design: a card with depth (layers of shadow, a lit edge, a soft curve of light); the rarer, the shinier:
+   común a calm glossy gradient, rara a sheen that sweeps across it, secreta a holographic foil with sparkles. */
+.egg-cards { list-style: none; padding: 0; margin: 14px 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; }
+.egg-card { position: relative; overflow: hidden; display: flex; flex-direction: column; gap: 4px; min-height: 210px; padding: 12px 12px 14px;
+  border-radius: 16px; color: #fff; isolation: isolate;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, .55) inset, 0 -2px 0 rgba(0, 0, 0, .18) inset, 0 0 0 1px rgba(0, 0, 0, .12),
+    0 10px 22px -10px rgba(20, 10, 60, .55), 0 2px 4px rgba(20, 10, 60, .18);
+  transition: transform .25s cubic-bezier(.2, .8, .3, 1), box-shadow .25s; }
+.egg-card::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit;
+  background: radial-gradient(120% 70% at 30% 0%, rgba(255, 255, 255, .45), transparent 55%); pointer-events: none; }
+.egg-card.face:hover { transform: translateY(-4px) rotate(-1deg); }
+.egg-card strong { font: 800 16px/1.15 var(--display); text-shadow: 0 1px 2px rgba(0, 0, 0, .35); }
+.egg-card > span:not(.egg-rarity) { font-size: 12.5px; line-height: 1.35; opacity: .95; text-shadow: 0 1px 1px rgba(0, 0, 0, .3); }
+.egg-rarity { align-self: flex-start; padding: 2px 8px; border-radius: 99px; font-weight: 700; font-size: 10.5px; line-height: 1.6; letter-spacing: .06em; text-transform: uppercase;
+  background: rgba(255, 255, 255, .26); box-shadow: 0 0 0 1px rgba(255, 255, 255, .4) inset; }
+.egg-art { height: 92px; margin: 2px -4px 4px; border-radius: 12px; background: radial-gradient(70% 80% at 50% 60%, rgba(255, 255, 255, .35), rgba(255, 255, 255, .06)); box-shadow: inset 0 2px 8px rgba(0, 0, 0, .18); }
+.egg-art canvas.prop { width: 100%; height: 100%; }
+/* común */
+.egg-card.face.r-comun { background: linear-gradient(155deg, #48b9ff, #2c6cf0 55%, #2a3fb8); }
+/* rara: a sheen that sweeps across now and then */
+.egg-card.face.r-rara { background: linear-gradient(155deg, #c77dff, #8a3ff0 50%, #e2409a); }
+.egg-card.face.r-rara::after { content: ''; position: absolute; inset: -40% -60%; z-index: 1; pointer-events: none;
+  background: linear-gradient(105deg, transparent 42%, rgba(255, 255, 255, .55) 50%, transparent 58%); animation: card-sheen 4.5s ease-in-out infinite; }
+@keyframes card-sheen { 0%, 55% { transform: translateX(-60%); } 100% { transform: translateX(60%); } }
+/* secreta: holographic foil, its colors drifting, and sparkles; a golden edge */
+.egg-card.face.r-secreta { background: linear-gradient(155deg, #1d1440, #3a1b6b 60%, #102a52);
+  box-shadow: 0 0 0 2px #ffd86b inset, 0 0 0 1px rgba(0, 0, 0, .2), 0 0 26px -6px rgba(255, 200, 90, .65), 0 12px 24px -10px rgba(20, 10, 60, .7); }
+.egg-card.face.r-secreta::after { content: ''; position: absolute; inset: 0; z-index: 1; border-radius: inherit; pointer-events: none; mix-blend-mode: color-dodge; opacity: .5;
+  background: radial-gradient(circle at 20% 30%, #fff 0 1.5px, transparent 2px), radial-gradient(circle at 75% 18%, #fff 0 1px, transparent 1.6px),
+    radial-gradient(circle at 62% 70%, #fff 0 1.5px, transparent 2px),
+    conic-gradient(from var(--foil, 0deg) at 50% 40%, #ff5a7a, #ffc53d, #2fd39a, #21c4d6, #4b86ff, #b07cff, #ff5a7a);
+  animation: card-foil 7s linear infinite; }
+@property --foil { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+@keyframes card-foil { to { --foil: 360deg; } }
+/* the back of a card not found: a pattern, its rarity, a «?» */
+.egg-card.back { align-items: center; justify-content: center; text-align: center; color: rgba(255, 255, 255, .85);
+  background: radial-gradient(circle at 50% 50%, rgba(255, 255, 255, .1) 0 22%, transparent 23%) 0 0 / 26px 26px, linear-gradient(155deg, #2b3250, #1a1f36); }
+.egg-card.back .egg-rarity { position: absolute; top: 12px; left: 12px; }
+.egg-card.back b { font: 900 52px/1 var(--display); text-shadow: 0 3px 0 rgba(0, 0, 0, .35), 0 0 18px rgba(255, 255, 255, .25); }
+.egg-card.back small { font-size: 12px; opacity: .75; }
+.egg-card.back.r-rara { box-shadow: 0 0 0 2px rgba(199, 125, 255, .7) inset, 0 10px 22px -10px rgba(20, 10, 60, .55); }
+.egg-card.back.r-secreta { box-shadow: 0 0 0 2px rgba(255, 216, 107, .75) inset, 0 10px 22px -10px rgba(20, 10, 60, .55); }
+.ruleta-hint { display: grid; gap: 6px; justify-items: start; margin: 10px 0 14px; padding: 12px 14px; border-radius: 14px; background: var(--well); box-shadow: inset 0 0 0 1px var(--line); }
+.ruleta-hint span { color: var(--ink-2); font-size: 14px; }
+
+/* the wheel: a lit disc with depth, a wooden rim of bulbs, a glossy hub and a pointer at the top */
+.ruleta-dlg { width: min(420px, calc(100vw - 32px)); padding: 22px; border: 0; border-radius: 26px; background: var(--card); color: var(--ink);
+  box-shadow: 0 30px 60px -20px rgba(0, 0, 0, .5); text-align: center; }
+.ruleta-dlg[open] { animation: pop .5s var(--spring); }
+.ruleta-dlg::backdrop { background: rgba(4, 6, 14, .55); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+.ruleta-dlg h2 { margin: 0 0 4px; font-family: var(--display); }
+.ruleta-dlg .actions { justify-content: center; }
+.ruleta { --size: min(300px, 74vw); position: relative; width: var(--size); aspect-ratio: 1; margin: 14px auto 10px; }
+.ruleta-rim { position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(circle, transparent 62%, #6a3a12 63%, #b8752c 70%, #7a4517 76%, #3a1d06 77%);
+  box-shadow: 0 14px 28px -10px rgba(0, 0, 0, .6), inset 0 2px 3px rgba(255, 220, 160, .6); }
+.ruleta-rim i { position: absolute; left: 50%; top: 50%; width: 9px; height: 9px; margin: -4.5px; border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #fff, #ffe27a 45%, #e0a000); box-shadow: 0 0 8px #ffd34d;
+  transform: rotate(var(--a)) translateY(calc(var(--size) * -.465)); animation: bulb 1.2s steps(2) infinite; }
+.ruleta-rim i:nth-child(odd) { animation-delay: .6s; }
+@keyframes bulb { 50% { filter: brightness(.55); box-shadow: none; } }
+.ruleta-disc { position: absolute; inset: 9%; border-radius: 50%; box-shadow: inset 0 0 0 3px rgba(255, 255, 255, .7), inset 0 -10px 24px rgba(0, 0, 0, .3); }
+.ruleta-disc b { position: absolute; left: 50%; top: 50%; color: #fff; font: 900 26px/1 var(--display); text-shadow: 0 2px 0 rgba(0, 0, 0, .3);
+  transform: translate(-50%, -50%) rotate(var(--a)) translateY(calc(var(--size) * -.27)); }
+.ruleta-shine { position: absolute; inset: 9%; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(90% 60% at 35% 20%, rgba(255, 255, 255, .45), transparent 60%), radial-gradient(circle, transparent 60%, rgba(0, 0, 0, .18)); }
+.ruleta-hub { position: absolute; left: 50%; top: 50%; width: 22%; aspect-ratio: 1; transform: translate(-50%, -50%); border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fff, #d9dbe6 40%, #8b8fa8); box-shadow: 0 6px 12px rgba(0, 0, 0, .4), inset 0 -3px 6px rgba(0, 0, 0, .25); }
+.ruleta-pointer { position: absolute; left: 50%; top: -2%; width: 30px; height: 40px; transform: translateX(-50%); filter: drop-shadow(0 4px 3px rgba(0, 0, 0, .45));
+  background: linear-gradient(180deg, #ff6b6b, #c41d3a); clip-path: polygon(50% 100%, 0 0, 100% 0); }
+.ruleta-out .egg-card { min-height: 0; margin: 10px auto 6px; max-width: 300px; text-align: left; }
+.ruleta-dlg.done .ruleta-out { animation: bubble-pop .45s cubic-bezier(.2, 1.6, .4, 1) both; }
+
+/* La merienda loca: the same jump as the medic's, a plum bubble */
+.egg-hatter .bubble { color: #5a1f6b; }
+
+@media (prefers-reduced-motion: reduce) {
+  .egg-card.face.r-rara::after, .egg-card.face.r-secreta::after, .ruleta-rim i { animation: none; }
+  .egg-card.face:hover { transform: none; }
+}
+:root[data-ambience="enfoque"] .egg-card.face.r-rara::after, :root[data-ambience="enfoque"] .egg-card.face.r-secreta::after,
+:root[data-ambience="enfoque"] .ruleta-rim i { animation: none; }

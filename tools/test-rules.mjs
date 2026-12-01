@@ -374,6 +374,9 @@ try {
   expect('student saves its plan for next semester', await commit(s.token, [put(`profiles/${s.uid}`, profile({ plan: ['CMP 4005', 'MAT 2203'] }))]), 200);
   expect('a plan of more than 12 classes is refused', await commit(s.token, [put(`profiles/${s.uid}`, profile({ plan: Array.from({ length: 13 }, (_, i) => `MAT ${1000 + i}`) }))]), 403);
   expect('more than 80 to-dos is refused', await commit(s.token, [put(`profiles/${s.uid}`, profile({ todos: Array.from({ length: 81 }, (_, i) => ({ id: `t${i}`, text: 'x', done: false })) }))]), 403);
+  expect('student saves what the hint wheel told it', await commit(s.token, [put(`profiles/${s.uid}`, profile({ ruleta: { egg: 'cake', n: 1 } }))]), 200);
+  expect('a hint wheel with other fields is refused', await commit(s.token, [put(`profiles/${s.uid}`, profile({ ruleta: { egg: 'cake', n: 1, all: true } }))]), 403);
+  expect('a hint wheel with too many spins is refused', await commit(s.token, [put(`profiles/${s.uid}`, profile({ ruleta: { egg: 'cake', n: 99 } }))]), 403);
   expect('a profile whose known concepts are not a list is refused', await commit(s.token, [put(`profiles/${s.uid}`, profile({ known: 'subred' }))]), 403);
   expect('student keeps its drafts of «Crea tu guía»', await commit(s.token, [put(`drafts/${s.uid}`, { material: { course: 'Redes' }, guide: { course: 'Cálculo II', level: 'standard' } })]), 200);
   expect('student reads its drafts', await status(s.token, 'GET', `/drafts/${s.uid}`), 200);
@@ -672,6 +675,8 @@ try {
     expect('the count goes up by one', await commit(c.token, [put('eggs/radio', { count: 2 }, { stamp: false })]), 200);
     expect('the count cannot jump', await commit(c.token, [put('eggs/radio', { count: 9 }, { stamp: false })]), 403);
     expect('an unknown egg is refused', await commit(s.token, [put(`eggs/${tag}`, { count: 1 }, { stamp: false, create: true })]), 403);
+    await call(admin, 'POST', `${firestore}:commit`, { writes: [remove('eggs/hatter')] });
+    expect('a member counts the Hatter', await commit(s.token, [put('eggs/hatter', { count: 1 }, { stamp: false, create: true })]), 200);
     expect('otherDomain cannot count an egg', await commit(accounts.otherDomain.token, [put('eggs/portal', { count: 1 }, { stamp: false, create: true })]), 403);
     expect('student cannot read the counts', await status(s.token, 'GET', '/eggs/radio'), 403);
     expect('admin reads the counts', await list(A.token, 'eggs'), 200);
