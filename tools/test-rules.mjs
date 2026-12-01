@@ -843,6 +843,27 @@ try {
     expect('classmate accepts the student\'s link: friends on both sides', await commit(c.token, pair(c, s, sCode)), 200);
     expect('student lists their friends', await status(s.token, 'GET', `/amigos/${s.uid}/lista`), 200);
     expect('classmate cannot list the student\'s friends', await status(c.token, 'GET', `/amigos/${s.uid}/lista`), 403);
+    // Their schedules (juntos.js): each shares with a friend only what they choose; a meeting is proposed among friends.
+    const hs = `horarioAmigos/${s.uid}__${c.uid}`;
+    const share = (who, friend, extra = {}) => [stamped(`horarioAmigos/${who.uid}__${friend}`, { owner: who.uid, friend, share: 'busy', busy: [{ d: 0, s: 510, e: 590 }], ...extra }, ['updated'])];
+    expect('student shares their busy hours with a friend', await commit(s.token, share(s, c.uid)), 200);
+    expect('…in detail too, with the classes', await commit(s.token, share(s, c.uid, { share: 'detail', busy: [{ d: 0, s: 510, e: 590, n: 'Redes' }] })), 200);
+    expect('the friend reads it', await status(c.token, 'GET', `/${hs}`), 200);
+    expect('nobody else reads it', await status(accounts.otherDomain.token, 'GET', `/${hs}`), 403);
+    expect("a share in someone else's name is refused", await commit(c.token, [stamped(hs, { owner: s.uid, friend: c.uid, share: 'busy', busy: [] }, ['updated'])]), 403);
+    expect('sharing with someone who is not a friend is refused', await commit(s.token, share(s, accounts.otherDomain.uid ?? 'nadie')), 403);
+    expect('another kind of share is refused', await commit(s.token, share(s, c.uid, { share: 'todo' })), 403);
+    const qid = appId();
+    const quedada = (by, para, extra = {}) => [stamped(`quedadas/${qid}`, { by, para, title: 'Estudiar juntos', date: '2026-12-03', s: 600, e: 660, si: [by], no: [], ...extra }, ['created'], true)];
+    expect('a meeting with someone who is not a friend is refused', await commit(s.token, quedada(s.uid, [s.uid, 'x'.repeat(28)])), 403);
+    expect("a meeting proposed in someone else's name is refused", await commit(c.token, quedada(s.uid, [s.uid, c.uid])), 403);
+    expect('student proposes a meeting to a friend', await commit(s.token, quedada(s.uid, [s.uid, c.uid])), 200);
+    expect('the friend finds it among theirs', await list(c.token, 'quedadas', { fieldFilter: { field: { fieldPath: 'para' }, op: 'ARRAY_CONTAINS', value: { stringValue: c.uid } } }), 200);
+    const vote = (si, no) => [{ update: { name: `${base}/quedadas/${qid}`, fields: fields({ si, no }) }, updateMask: { fieldPaths: ['si', 'no'] } }];
+    expect('the friend says «Puedo» for themselves', await commit(c.token, vote([s.uid, c.uid], [])), 200);
+    expect('nobody says it for someone else', await commit(c.token, vote([c.uid], [s.uid])), 403);
+    expect('the friend cannot cancel it; its author can', await commit(c.token, [remove(`quedadas/${qid}`)]), 403);
+    expect('…its author cancels it', await commit(s.token, [remove(`quedadas/${qid}`)]), 200);
     // An invitation to a trabajo, between friends.
     const tid = appId();
     const tcode = randomBytes(24).toString('base64url');
@@ -871,6 +892,8 @@ try {
     expect('the friend drops the request', await commit(c.token, [remove(`amigos/${c.uid}/pedidos/${tid}`)]), 200);
     expect('classmate ends the friendship, on both sides', await commit(c.token, [remove(`amigos/${c.uid}/lista/${s.uid}`), remove(`amigos/${s.uid}/lista/${c.uid}`)]), 200);
     expect('no invitation once they are not friends', await commit(s.token, invite()), 403);
+    expect('a schedule shared with an old friend is no longer read', await status(c.token, 'GET', `/${hs}`), 403);
+    expect('…and either of the two removes it', await commit(c.token, [remove(hs)]), 200);
     expect('a renewed code voids the old one', await commit(s.token, [stamped(`amigos/${s.uid}`, { code: `${sCode}x` }, ['updated']), remove(`amigoCodes/${sCode}`), stamped(`amigoCodes/${sCode}x`, { uid: s.uid, name: 'Ana' }, ['updated'], true)]), 200);
     expect('the old link no longer makes friends', await commit(c.token, pair(c, s, sCode)), 403);
   }

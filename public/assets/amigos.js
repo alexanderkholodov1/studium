@@ -78,6 +78,9 @@ export async function end(other) {
   batch.delete(doc(db, 'amigos', uid(), 'lista', other));
   batch.delete(doc(db, 'amigos', other, 'lista', uid()));
   await batch.commit();
+  // The schedules they shared with each other go away with the friendship (juntos.js).
+  await deleteDoc(doc(db, 'horarioAmigos', `${uid()}__${other}`)).catch(() => {});
+  await deleteDoc(doc(db, 'horarioAmigos', `${other}__${uid()}`)).catch(() => {});
 }
 
 /* ---------- invitations to a trabajo ---------- */
@@ -128,7 +131,7 @@ function html() {
       : offer.bad
       ? '<p><b>Ese enlace de amigo ya no sirve.</b> Quizá lo cambió quien te lo pasó: pídele el nuevo.</p><p><button type="button" class="link" data-am="offer-close">Entendido</button></p>'
       : `<i class="am-av big" aria-hidden="true">${initial(offer.name)}</i><div><p><b class="no-i18n">${esc(offer.name)}</b> te propone ser amigos en Studium.</p>
-        <p class="fine">Al aceptar, cada uno ve el nombre del otro y pueden invitarse a trabajos. Nada más: no ven tu correo, tu horario ni tus notas.</p>
+        <p class="fine">Al aceptar, cada uno ve el nombre del otro y pueden invitarse a trabajos. Nada más: no ven tu correo ni tus notas, y tu horario solo si tú se lo compartes.</p>
         <p><button type="button" class="button primary" data-am="accept">Aceptar</button> <button type="button" class="link" data-am="offer-close">Ahora no</button></p></div>`}</div>` : ''}
     <div class="am-head"><h2 id="am-title">Tus amigos</h2><span class="fine">${friends.length ? `${friends.length} ${friends.length === 1 ? 'amigo' : 'amigos'}` : ''}</span></div>
     ${friends.length ? `<ul class="am-list">${friends.map((f) => `<li><i class="am-av" aria-hidden="true">${initial(f.name)}</i><span><b class="no-i18n">${esc(f.name)}</b>${f.since ? `<small>amigos desde el ${esc(since(f.since))}</small>` : ''}</span>

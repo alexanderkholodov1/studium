@@ -4574,3 +4574,37 @@ a.lb-btn { text-decoration: none; display: inline-block; }
 }
 :root[data-ambience="enfoque"] .egg-card.face.r-rara::after, :root[data-ambience="enfoque"] .egg-card.face.r-secreta::after,
 :root[data-ambience="enfoque"] .ruleta-rim i { animation: none; }
+
+/* ---------- «Tu horario con tus amigos» and «¿Cuándo podemos todos?» (juntos.js, in Comunidad) ---------- */
+.hj-panel { margin: 0 0 18px; padding: 20px 22px; border-radius: 22px; display: grid; gap: 14px; }
+.hj-panel h2 { margin: 0; }
+.hj-panel h3 { margin: 0 0 4px; font-size: 17px; }
+.hj-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; }
+.hj-list li { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; align-items: center; padding: 10px 12px; border-radius: 16px; background: var(--card); border: 1px solid var(--line); }
+.hj-list li small { grid-column: 1 / -1; color: var(--muted); font-size: 12px; }
+.hj-list select, .hj-len select { font: inherit; font-size: 13px; padding: 4px 8px; border-radius: 10px; border: 1px solid var(--line); background: var(--card-2, var(--card)); color: var(--ink); }
+.hj-who { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+.hj-who .chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 99px; background: var(--card); border: 1px solid var(--line); cursor: pointer; }
+.hj-len { display: inline-flex; gap: 6px; align-items: center; font-size: 14px; }
+.hj-week { margin-left: auto; font-size: 14px; color: var(--ink-2); }
+.hj-best { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0; }
+.hj-best .chip { padding: 5px 12px; border-radius: 99px; border: 0; background: var(--ok); color: #05301f; font: 700 13px var(--body); cursor: pointer; box-shadow: 0 2px 0 rgba(0, 0, 0, .18); }
+.hj-grid { display: grid; grid-template-columns: 44px repeat(6, 1fr); gap: 2px 3px; padding: 10px; border-radius: 14px; background: var(--well); box-shadow: inset 0 0 0 1px var(--line); }
+.hj-grid > b { text-align: center; font: 700 13px var(--display); color: var(--ink-2); }
+.hj-grid > b small { display: block; font-weight: 500; color: var(--muted); }
+.hj-grid .hj-h { font-size: 11px; line-height: 12px; color: var(--muted); text-align: right; padding-right: 4px; transform: translateY(-5px); }
+.hj-grid i, .hj-legend i { display: block; height: 12px; border-radius: 3px; cursor: pointer;
+  background: color-mix(in oklab, var(--ok) calc(var(--k, 0) * 70%), var(--glass-2)); box-shadow: inset 0 0 0 1px var(--line); }
+.hj-grid i.all, .hj-legend i.all { background: var(--ok); box-shadow: inset 0 -2px 0 rgba(0, 0, 0, .2); }
+.hj-grid i.past { opacity: .35; cursor: default; }
+.hj-grid i.sel { outline: 2px solid var(--ink); outline-offset: 0; }
+.hj-legend { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.hj-legend i { display: inline-block; width: 18px; cursor: default; }
+.hj-propose { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; padding: 12px; border-radius: 14px; background: var(--card); border: 1px solid var(--line); }
+.hj-propose .field { flex: 1 1 200px; }
+.hj-props ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 8px; }
+.hj-q { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 10px 12px; border-radius: 12px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); }
+.hj-q small { color: var(--muted); }
+.hj-q.fixed { box-shadow: inset 0 0 0 2px var(--ok); }
+.hj-vote { display: flex; gap: 6px; align-items: center; }
+@media (max-width: 640px) { .hj-week { margin-left: 0; } .hj-grid { grid-template-columns: 34px repeat(6, 1fr); padding: 6px; } }

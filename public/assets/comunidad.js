@@ -4,6 +4,7 @@ import { doc, getDoc, writeBatch, increment } from 'https://www.gstatic.com/fire
 import { db, auth } from './data.js';
 import { burst } from './play.js';
 import { renderFriends, mountFriends } from './amigos.js';
+import { renderJuntos, mountJuntos } from './juntos.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const $ = (s, r = document) => r.querySelector(s);
@@ -43,12 +44,13 @@ export async function renderComunidad(arg = []) {
   const box = $('#cm-body');
   box.innerHTML = '<p class="status">Cargando…</p>';
   try { await load(); } catch { /* the counts stay empty */ }
-  box.innerHTML = `<div id="am-panel"></div>
+  box.innerHTML = `<div id="am-panel"></div><div id="hj-panel"></div>
     <p class="cm-note" data-cm-note ${localStorage.getItem?.('studium-cm-note') === 'off' ? 'hidden' : ''}>Aquí vendrán los amigos, los grupos, la música y los juegos: cosas divertidas que también distraen. Studium es para estudiar; entra con eso en mente. <button type="button" class="link" data-cm-close>Entendido</button></p>
-    <div class="cm-build"><span class="cm-tape" aria-hidden="true">En construcción</span><p>La Comunidad se está construyendo: <b>tus amigos ya funcionan, arriba</b>. Esto es lo que viene, <b>y mucho más</b>. Pulsa «Yo quiero» en lo que más esperas: así sé qué hacer primero.</p></div>
-    <div class="cm-grid">${IDEAS.filter((i) => i.id !== 'amigos').map(card).join('')}</div>
+    <div class="cm-build"><span class="cm-tape" aria-hidden="true">En construcción</span><p>La Comunidad se está construyendo: <b>tus amigos y el horario compartido ya funcionan, arriba</b>. Esto es lo que viene, <b>y mucho más</b>. Pulsa «Yo quiero» en lo que más esperas: así sé qué hacer primero.</p></div>
+    <div class="cm-grid">${IDEAS.filter((i) => !['amigos', 'horario'].includes(i.id)).map(card).join('')}</div>
     <div class="cm-more glass"><h3>¿Qué más te gustaría?</h3><p>Propón cualquier funcionalidad: la leo y te respondo.</p><button type="button" class="button primary" data-feedback="funcion">Proponer una idea</button></div>`;
   await renderFriends($('#am-panel'), arg[0] ?? '');
+  await renderJuntos($('#hj-panel'));
 }
 
 async function toggle(el) {
@@ -76,6 +78,7 @@ async function toggle(el) {
 
 export function mountComunidad(context = {}) {
   mountFriends((t) => context.toast?.(t));
+  mountJuntos((t) => context.toast?.(t));
   document.addEventListener('click', (e) => {
     const want = e.target.closest('#view-comunidad .cm-want');
     if (want) toggle(want.closest('[data-idea]'));
