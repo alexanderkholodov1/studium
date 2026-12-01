@@ -497,6 +497,10 @@ addEventListener('hashchange', (e) => {
   // Leaving the guide (or opening another) stops its voice.
   if (L$ && to !== from) listenClose();
 });
+// The ⋯ menu closes on a click outside it or on Esc (it stayed open over «Compartir», seen 2026-11-30).
+const closeMenus = (except) => { for (const d of document.querySelectorAll('.lb-more[open]')) if (d !== except) d.open = false; };
+document.addEventListener('click', (e) => closeMenus(e.target.closest?.('.lb-more')));
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenus(null); });
 const PAGES = { '#/estudiar': 'Estudiar', '#/guias': 'Guías', '#/comunidad': 'Comunidad', '#/amigos': 'Comunidad', '#/trabajos': 'Trabajos', '#/horario': 'Mi horario', '#/admin': 'Admin' };
 function backTo() {
   const known = Object.keys(PAGES).find((k) => cameFrom === k || cameFrom.startsWith(`${k}/`));
