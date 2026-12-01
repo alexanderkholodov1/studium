@@ -574,7 +574,7 @@ function menuHTML() {
     [sub('download', 'Descargar', `${mi('data-es="export-html"', '', 'Página web', '.html')}${mi('data-es="export-pdf"', '', 'PDF', '.pdf')}`)],
     [sub('look', 'Apariencia', `
       ${isHTML() ? row('Página', chips('modo', [['studium', 'Adaptada a Studium'], ['tal-cual', 'Tal cual']], modoOf())) : ''}
-      ${row('Tema', chips('theme', [['', 'Como Studium'], ['light', 'Claro'], ['dark', 'Oscuro']], themeNow()))}
+      ${row('Tema', chips('theme', [['', 'Auto'], ['light', 'Claro'], ['dark', 'Oscuro']], themeNow()))}
       ${row('Letra', '<button type="button" class="lb-chip" data-es="size" data-v="-1" aria-label="Letra más pequeña">A−</button><button type="button" class="lb-chip" data-es="size" data-v="1" aria-label="Letra más grande">A+</button>')}
       ${row('Ancho', chips('width', [['amplio', 'Amplio'], ['columna', 'Columna']], widthNow()))}
       ${isTrabajo() && myLetter() ? row(`Pasos (eres la Persona ${myLetter()})`, chips('solo', [['', 'Todos'], ['1', 'Solo los míos']], soloNow())) : ''}
