@@ -68,18 +68,16 @@ jobs:
           # The notes are the version's entry in the changelog, the same text as «Novedades» on the page.
           node tools/release-notes.mjs "$VERSION" > notes.md
           gh release create "v$VERSION" out/* --target "$SHA" --title "v$VERSION" --notes-file notes.md
-      # The portfolio serves Studium from its newest release, but only when it is deployed again: the release asks it to,
-      # so the merge alone puts the new version live (his decision, 2026-11-30). The token is his: a fine-grained token on
-      # the portfolio's repository with «Actions: Read and write», saved here as PORTFOLIO_DISPATCH_TOKEN.
-      - name: Deploy the portfolio with the new release
+      # Live at /studium/ of the portfolio, and nothing else of it changed (his decision, 2026-12-01): the version live on
+      # the site is cloned without /studium/, this release's files are added, and the copy is released. The portfolio is
+      # not built or deployed; its pages stay byte for byte as they are.
+      - name: Put the release live at /studium/
         if: steps.v.outputs.version != ''
         env:
-          GH_TOKEN: ${{ secrets.PORTFOLIO_DISPATCH_TOKEN }}
+          PORTFOLIO_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_ALEXANDERKHOLODOV }}
+          VERSION: ${{ steps.v.outputs.version }}
         run: |
           set -euo pipefail
-          if [ -z "$GH_TOKEN" ]; then
-            echo "::notice::PORTFOLIO_DISPATCH_TOKEN is not set: run the portfolio's workflow by hand (gh workflow run ci.yml -R alexanderkholodov1/portfolio --ref main)."
-            exit 0
-          fi
-          gh workflow run ci.yml -R alexanderkholodov1/portfolio --ref main
-          echo "The portfolio is deploying Studium v${{ steps.v.outputs.version }}: https://github.com/alexanderkholodov1/portfolio/actions/workflows/ci.yml"
+          mkdir -p live
+          tar -xzf "out/studium-dist-v$VERSION.tar.gz" -C live
+          node tools/publish-portfolio.mjs live
