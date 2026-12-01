@@ -19,6 +19,8 @@ rules_version = '2';
 //   switches. Every signed-in account reads it; only admins write it. audit/{id}: what each admin changed.
 // - presence/{uid}: when an account was last seen, written on real events (never on a timer); admins count them.
 // - eggs/{id}: how many people found each easter egg, as a counter that only goes up by one.
+// - stations/{id} (+ audio/{n}): the radio's stations as the admins set them; members read them.
+// - sounds/{id} (+ audio/{n}): the audio the admins chose for a secret's sound; members read it.
 // - packs/index + packs/{build}-{i}: every public contribution in a few documents, compiled by an admin on demand, so
 //   a visit reads a handful of documents. removed/{id}: when a contribution stopped being public (deleted or made
 //   private by its owner, or hidden by an admin), so every map drops it from its pack.
@@ -45,6 +47,7 @@ service cloud.firestore {
     function mineAfter(id) { return getAfter(at('owners', id)).data.uid == request.auth.uid; }
     // Ids created from the app are Firestore's random 20-character ids.
     function appId(id) { return id.matches('[A-Za-z0-9]{20}'); }
+    function appIdOrSlug(id) { return id.matches('[A-Za-z0-9-]{3,100}'); }
 
     function shown(id) { return resource == null || resource.data.get('visibility', 'public') == 'public' || admin() || mine(id); }
     // An admin hiding or showing something: only its visibility (and its time) change.
@@ -53,6 +56,22 @@ service cloud.firestore {
         && visibility(request.resource.data) && request.resource.data.updated == request.time;
     }
     function visibility(d) { return d.visibility in ['public', 'private']; }
+
+    // History: before a person replaces or deletes a guide or a contribution of theirs, its current version is kept in
+    // versions/{id}__{collection}__{millis of its last change}. The rules demand it, so nothing of anyone's part of the
+    // graph is ever lost by a change; its owner and the admins can restore any version. Changing only who sees it
+    // needs no copy (it is undone by changing it back).
+    function stamp(d) { return 'updated' in d && d.updated is timestamp ? string(d.updated.toMillis()) : '0'; }
+    function versionId(col, id) { return id + '__' + col + '__' + stamp(resource.data); }
+    function kept(col, id) { return existsAfter(at('versions', versionId(col, id))); }
+    function onlyWho() { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['visibility', 'updated']); }
+    // An admin restores exactly one kept version of anyone's item: nothing else, and the current one is kept first.
+    function restoring(col, id) {
+      let v = getAfter(at('restores', id)).data.get(col, '');
+      let old = get(at('versions', v)).data;
+      return admin() && old.of == id && old.col == col && kept(col, id)
+        && request.resource.data.diff(old.data).affectedKeys().hasOnly(['updated']) && request.resource.data.updated == request.time;
+    }
 
     function text(value, max) { return value is string && value.size() > 0 && value.size() <= max; }
     function optional(data, key, max) { return !(key in data) || (data[key] is string && data[key].size() <= max); }
@@ -110,24 +129,27 @@ service cloud.firestore {
       allow get: if member() && shown(id);
       allow list: if member() && (resource.data.visibility == 'public' || admin());
       allow create: if student() && appId(id) && entry(request.resource.data) && mineAfter(id) && sameAs('guides', id);
-      allow update: if (student() && mine(id) && entry(request.resource.data) && sameAs('guides', id)) || (hiding() && sameAs('guides', id));
-      allow delete: if ((student() && mine(id)) || admin()) && !existsAfter(at('guides', id));
+      allow update: if (student() && mine(id) && entry(request.resource.data) && sameAs('guides', id) && (onlyWho() || kept('catalog', id)))
+        || (hiding() && sameAs('guides', id)) || (restoring('catalog', id) && sameAs('guides', id));
+      allow delete: if ((student() && mine(id) && kept('catalog', id)) || admin()) && !existsAfter(at('guides', id));
     }
 
     // One guide at a time: listing every guide would download all of them.
     match /guides/{id} {
       allow get: if member() && shown(id);
       allow create: if student() && appId(id) && guide(request.resource.data) && mineAfter(id) && sameAs('catalog', id);
-      allow update: if (student() && mine(id) && guide(request.resource.data) && sameAs('catalog', id)) || (hiding() && sameAs('catalog', id));
-      allow delete: if ((student() && mine(id)) || admin()) && !existsAfter(at('catalog', id));
+      allow update: if (student() && mine(id) && guide(request.resource.data) && sameAs('catalog', id) && (onlyWho() || kept('guides', id)))
+        || (hiding() && sameAs('catalog', id)) || (restoring('guides', id) && sameAs('catalog', id));
+      allow delete: if ((student() && mine(id) && kept('guides', id)) || admin()) && !existsAfter(at('catalog', id));
     }
 
     match /contributions/{id} {
       allow get: if member() && shown(id);
       allow list: if member() && (resource.data.visibility == 'public' || admin());
       allow create: if student() && appId(id) && contribution(request.resource.data) && mineAfter(id);
-      allow update: if (student() && mine(id) && contribution(request.resource.data)) || hiding();
-      allow delete: if (student() && mine(id)) || admin();
+      allow update: if (student() && mine(id) && contribution(request.resource.data) && (onlyWho() || kept('contributions', id)))
+        || hiding() || restoring('contributions', id);
+      allow delete: if (student() && mine(id) && kept('contributions', id)) || admin();
     }
 
     // An owner is recorded only together with the guide or contribution it creates, which must not exist yet.
@@ -138,7 +160,7 @@ service cloud.firestore {
     // The person's own space.
     function profile(d) {
       return d.keys().hasOnly(['nickname', 'name', 'career', 'semester', 'mode', 'ambience', 'sound', 'theme', 'lang', 'avatar',
-          'goals', 'progress', 'deadlines', 'tiles', 'notes', 'links', 'focus', 'bubbles', 'courses', 'interests', 'known', 'updated'])
+          'goals', 'progress', 'deadlines', 'todos', 'plan', 'tiles', 'notes', 'links', 'focus', 'bubbles', 'courses', 'interests', 'known', 'malla', 'passed', 'planner', 'vision', 'newsSeen', 'updated'])
         && optional(d, 'nickname', 40) && optional(d, 'name', 60) && optional(d, 'career', 80)
         && (!('lang' in d) || d.lang in ['es', 'en'])
         && (!('avatar' in d) || d.avatar in ['blue', 'red', 'teal', 'butter', 'sky', 'peach'])
@@ -148,10 +170,16 @@ service cloud.firestore {
         && (!('sound' in d) || d.sound is bool)
         && (!('bubbles' in d) || d.bubbles is bool)
         && (!('theme' in d) || d.theme in ['auto', 'light', 'dark'])
+        // How the person sees colors (prefs.js VISIONS).
+        && (!('vision' in d) || d.vision in ['', 'deutan', 'protan', 'tritan', 'gris'])
+        // The version whose news on Inicio were dismissed (news.js).
+        && (!('newsSeen' in d) || (d.newsSeen is string && d.newsSeen.matches('([0-9]+[.][0-9]+[.][0-9]+)?')))
         && (!('goals' in d) || (d.goals is list && d.goals.size() <= 60))
         && (!('progress' in d) || (d.progress is map && d.progress.size() <= 300))
         // The home page: the person's own dates, which tiles it shows, a notepad, quick links and the focus timer.
         && (!('deadlines' in d) || (d.deadlines is list && d.deadlines.size() <= 60))
+        && (!('todos' in d) || (d.todos is list && d.todos.size() <= 80))
+        && (!('plan' in d) || (d.plan is list && d.plan.size() <= 12))
         && (!('tiles' in d) || (d.tiles is list && d.tiles.size() <= 16))
         && (!('notes' in d) || (d.notes is string && d.notes.size() <= 4000))
         && (!('links' in d) || (d.links is list && d.links.size() <= 12))
@@ -162,11 +190,100 @@ service cloud.firestore {
         && (!('courses' in d) || (d.courses is list && d.courses.size() <= 40))
         && (!('interests' in d) || (d.interests is list && d.interests.size() <= 40))
         && (!('known' in d) || (d.known is list && d.known.size() <= 1500))
+        // «Mi malla»: the career's code and the classes marked as passed.
+        && (!('malla' in d) || (d.malla is string && d.malla.matches('[0-9A-Z]{0,8}')))
+        && (!('passed' in d) || (d.passed is list && d.passed.size() <= 150))
+        // The enrollment planner: in progress (from the CAPP), minors, each course's weight, own say on professors.
+        && (!('planner' in d) || (d.planner is map && d.planner.keys().hasOnly(['cursando', 'minors', 'prio', 'profs', 'comfort'])
+          && (!('cursando' in d.planner) || (d.planner.cursando is list && d.planner.cursando.size() <= 40))
+          && (!('minors' in d.planner) || (d.planner.minors is list && d.planner.minors.size() <= 3))
+          && (!('prio' in d.planner) || (d.planner.prio is map && d.planner.prio.size() <= 60))
+          && (!('profs' in d.planner) || (d.planner.profs is map && d.planner.profs.size() <= 120))
+          && (!('comfort' in d.planner) || (d.planner.comfort is map && d.planner.comfort.keys().hasOnly(['max', 'start', 'prefer'])))))
         && d.updated == request.time;
     }
     match /profiles/{uid} {
       allow get, delete: if member() && request.auth.uid == uid;
       allow create, update: if member() && request.auth.uid == uid && profile(request.resource.data);
+    }
+
+    // The person's schedule: «mine», the semester's definitive week, and up to six drafts to prepare enrollment, read
+    // and written only by its owner. «share» stays empty until friends exist (0.6.0); the classes inside are checked
+    // by the app, and the document's size by Firestore.
+    function schedule(d) {
+      return d.keys().hasOnly(['mine', 'options', 'active', 'term', 'next', 'share', 'updated']) && d.keys().hasAll(['options', 'active', 'updated'])
+        && (!('next' in d) || (d.next is map && d.next.keys().hasOnly(['id', 'name', 'classes', 'term']) && d.next.classes is list && d.next.classes.size() <= 40
+          && (!('term' in d.next) || (d.next.term is string && d.next.term.matches('([0-9]{6})?')))))
+        && (!('mine' in d) || (d.mine is map && d.mine.keys().hasOnly(['id', 'name', 'classes']) && d.mine.classes is list && d.mine.classes.size() <= 40))
+        && (!('term' in d) || (d.term is string && d.term.matches('([0-9]{6})?')))
+        && d.options is list && d.options.size() >= 1 && d.options.size() <= 6
+        && d.active is int && d.active >= 0 && d.active < d.options.size()
+        && (!('share' in d) || (d.share is list && d.share.size() == 0))
+        && d.updated == request.time;
+    }
+    match /schedules/{uid} {
+      allow get, delete: if member() && request.auth.uid == uid;
+      allow create, update: if member() && request.auth.uid == uid && schedule(request.resource.data);
+    }
+
+    // The drafts of «Crea tu guía»: the fields the person filled in (never the notes or the material), read and
+    // written only by its owner, so a draft is not lost on another device.
+    function drafts(d) {
+      return d.keys().hasOnly(['material', 'guide', 'updated']) && d.keys().hasAll(['updated'])
+        && (!('material' in d) || (d.material is map && d.material.size() <= 30))
+        && (!('guide' in d) || (d.guide is map && d.guide.size() <= 30))
+        && d.updated == request.time;
+    }
+    match /drafts/{uid} {
+      allow get, delete: if member() && request.auth.uid == uid;
+      allow create, update: if member() && request.auth.uid == uid && drafts(request.resource.data);
+    }
+
+    // Feedback: a member writes; only its sender and the admins read it; only the admins answer. A few per day per
+    // account: each one counts in feedbackDay/{uid} in the same write, and the count of a day stops at 10.
+    function today() { return math.floor(request.time.toMillis() / 86400000); }
+    function dayCount(uid) {
+      return getAfter(at('feedbackDay', uid)).data.day == today()
+        && getAfter(at('feedbackDay', uid)).data.n == (exists(at('feedbackDay', uid)) && get(at('feedbackDay', uid)).data.day == today() ? get(at('feedbackDay', uid)).data.n + 1 : 1);
+    }
+    function feedback(d) {
+      return d.keys().hasOnly(['uid', 'from', 'kind', 'text', 'page', 'version', 'agent', 'log', 'errors', 'shot', 'created', 'status'])
+        && d.keys().hasAll(['uid', 'kind', 'text', 'page', 'created', 'status'])
+        && d.uid == request.auth.uid && d.created == request.time && d.status == 'nuevo'
+        && d.kind in ['error', 'ia', 'urgente', 'sugerencia', 'funcion', 'gracias', 'comentario']
+        && text(d.text, 5000) && optional(d, 'from', 120) && optional(d, 'page', 300) && optional(d, 'version', 40) && optional(d, 'agent', 300)
+        && optional(d, 'log', 150000) && optional(d, 'errors', 30000)
+        && (!('shot' in d) || (d.shot is string && d.shot.size() <= 450000 && d.shot.matches('data:image/(jpeg|webp|png);base64,[A-Za-z0-9+/=]+')));
+    }
+    match /feedback/{id} {
+      allow create: if member() && feedback(request.resource.data) && dayCount(request.auth.uid);
+      allow get, list: if admin() || (member() && resource.data.uid == request.auth.uid);
+      allow update: if admin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'answer', 'answered'])
+        && request.resource.data.status in ['nuevo', 'visto', 'resuelto', 'descartado']
+        && optional(request.resource.data, 'answer', 5000)
+        && (!('answered' in request.resource.data) || request.resource.data.answered == request.time);
+      allow delete: if admin() || (member() && resource.data.uid == request.auth.uid);
+    }
+    // What the guide writers learn from a correction (aprendizajes.js): proposed by the member who asked for the
+    // change, «pendiente»; read, edited, approved or rejected only by an admin; the approved ones read by every member
+    // (they go into the prompts of every writer).
+    match /aprendizajes/{id} {
+      allow create: if member() && request.resource.data.keys().hasOnly(['texto', 'porque', 'de', 'guia', 'titulo', 'kind', 'by', 'status', 'created'])
+        && request.resource.data.by == request.auth.uid && request.resource.data.status == 'pendiente' && request.resource.data.created == request.time
+        && text(request.resource.data.texto, 1200) && optional(request.resource.data, 'porque', 1500) && optional(request.resource.data, 'de', 8000)
+        && optional(request.resource.data, 'guia', 40) && optional(request.resource.data, 'titulo', 160) && request.resource.data.kind in ['estudio', 'trabajo'];
+      allow get, list: if admin() || (member() && resource.data.status == 'aprobado');
+      allow update: if admin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['texto', 'porque', 'status', 'reviewed'])
+        && text(request.resource.data.texto, 1200) && optional(request.resource.data, 'porque', 1500)
+        && request.resource.data.status in ['pendiente', 'aprobado', 'rechazado'] && request.resource.data.reviewed == request.time;
+      allow delete: if admin();
+    }
+    match /feedbackDay/{uid} {
+      allow get: if member() && request.auth.uid == uid;
+      allow create, update: if member() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['day', 'n']) && request.resource.data.day == today()
+        && request.resource.data.n is int && request.resource.data.n <= 10
+        && request.resource.data.n == (resource != null && resource.data.day == today() ? resource.data.n + 1 : 1);
     }
 
     // A list without repeated values, all of them from the allowed ones.
@@ -177,7 +294,10 @@ service cloud.firestore {
     function kudo(id, d) {
       return d.keys().hasOnly(['guide', 'kinds', 'updated']) && d.keys().hasAll(['guide', 'kinds', 'updated'])
         && d.guide is string && d.guide.matches('[A-Za-z0-9-]{3,100}') && id == d.guide + '__' + request.auth.uid
-        && exists(at('catalog', d.guide))
+        // A guide of Guías, or a study or trabajo guide its owner shared (by link or with everyone), never one's own.
+        && (exists(at('catalog', d.guide))
+          || (exists(at('publicas', d.guide)) && get(at('publicas', d.guide)).data.visibility in ['link', 'public']
+            && get(at('publicas', d.guide)).data.owner != request.auth.uid))
         && picked(d.kinds, ['salvo', 'entendi', 'examen', 'gracias'], 4)
         && d.updated == request.time;
     }
@@ -189,16 +309,72 @@ service cloud.firestore {
 
     // A professor's name or a course: text without digits, addresses or markup.
     function name(value, max) { return text(value, max) && value.size() >= 3 && !value.matches('.*[0-9@/<>{}].*'); }
+    // What a student tells of a professor's teaching (his rule, 2026-11-19: opinions about teaching may be critical;
+    // 2026-11-29: «contar» was only fixed positive tags, «ESTÁ MAL»): whether they recommend them, five marks from 1 to
+    // 5, tags (also critical ones) and an anonymous comment without links, e-mails or phone numbers. Never signed.
+    function score(v) { return v is int && v >= 1 && v <= 5; }
+    // Anonymous by default (his words, 2026-11-16: «de preferencia anónimo, pero podrías dejar con tu nombre»): a
+    // signature can only be the person's own public name, as their profile has it.
+    function firma(d) {
+      return !('firma' in d) || (d.firma is string && d.firma.size() >= 2 && d.firma.size() <= 60
+        && exists(/databases/$(database)/documents/profiles/$(request.auth.uid))
+        && d.firma == get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.get('name', ''));
+    }
+    // The marks of a professor (like the university's own evaluation, wider: his words, 2026-11-16) and of a class.
+    function marks(n) {
+      return n is map && n.keys().hasOnly(['claridad', 'examenes', 'carga', 'justicia', 'trato', 'silabo', 'ayuda', 'flexible', 'interes', 'disfrute', 'dificultad', 'utilidad', 'depende'])
+        && (!('claridad' in n) || score(n.claridad)) && (!('examenes' in n) || score(n.examenes)) && (!('carga' in n) || score(n.carga))
+        && (!('justicia' in n) || score(n.justicia)) && (!('trato' in n) || score(n.trato)) && (!('silabo' in n) || score(n.silabo))
+        && (!('ayuda' in n) || score(n.ayuda)) && (!('flexible' in n) || score(n.flexible)) && (!('interes' in n) || score(n.interes))
+        && (!('disfrute' in n) || score(n.disfrute)) && (!('dificultad' in n) || score(n.dificultad)) && (!('utilidad' in n) || score(n.utilidad))
+        && (!('depende' in n) || score(n.depende));
+    }
     function tip(id, d) {
-      return d.keys().hasOnly(['prof', 'professor', 'course', 'tags', 'updated']) && d.keys().hasAll(['prof', 'professor', 'tags', 'updated'])
+      return d.keys().hasOnly(['prof', 'professor', 'course', 'term', 'tags', 'rec', 'notas', 'comment', 'firma', 'updated']) && d.keys().hasAll(['prof', 'professor', 'tags', 'updated']) && firma(d)
+        // «tags» is always there, a list even if empty: production 0.5.3 reads this collection and loops over it unguarded.
         && d.prof is string && d.prof.matches('[a-z0-9-]{2,90}') && id == d.prof + '__' + request.auth.uid
-        && name(d.professor, 80) && (!('course' in d) || name(d.course, 80))
-        && picked(d.tags, ['explica-claro', 'ejemplos', 'practico', 'teorico', 'responde', 'tutorias',
+        && name(d.professor, 80) && (!('course' in d) || name(d.course, 80)) && optional(d, 'term', 30)
+        && (!('tags' in d) || (d.tags is list && d.tags.size() <= 40 && d.tags.toSet().size() == d.tags.size() && d.tags.hasOnly(['explica-claro', 'ejemplos', 'practico', 'teorico', 'responde', 'tutorias',
           'examen-deberes', 'examen-clase', 'examenes-largos', 'procedimiento', 'formato', 'participacion', 'proyectos',
           'puntos-extra', 'recuperar', 'reclamos', 'material',
           'asistencia', 'puntual', 'sin-formulas', 'leer-antes', 'ritmo', 'exigente',
-          'ideal-teoria', 'ideal-practica', 'ideal-autonomo', 'ideal-guiado'], 27)
+          'ideal-teoria', 'ideal-practica', 'ideal-autonomo', 'ideal-guiado',
+          'explica-poco', 'examen-distinto', 'califica-duro', 'responde-poco', 'desorganizado', 'reglas-cambian', 'poco-material', 'notas-tarde'])))
+        && (!('rec' in d) || d.rec in ['si', 'depende', 'no'])
+        && (!('notas' in d) || marks(d.notas))
+        && (!('comment' in d) || (d.comment is string && d.comment.size() >= 1 && d.comment.size() <= 600
+          && !d.comment.matches('(?si).*(https?://|www[.]|[a-z0-9._%+-]+@[a-z0-9.-]+[.][a-z]{2,}|[0-9][0-9 .-]{7,}[0-9]).*')))
+        && (('tags' in d && d.tags.size() > 0) || 'rec' in d || ('notas' in d && d.notas.size() > 0) || 'comment' in d)
         && d.updated == request.time;
+    }
+    // What a student tells of a class (his words, 2026-11-29: «opinar de una clase por sí misma» and «en conjunto» with
+    // its professor): for choosing Humanidades, Sociales, Artes… whether they recommend it, marks from 1 to 5 (among
+    // them how much it depends on who gives it), tags of the class and, when a professor is named, the professor's too,
+    // an anonymous comment. One per student, class and professor: id = course key + '__' + professor key or 'x' + '__' + uid.
+    function claseOp(id, d) {
+      return d.keys().hasOnly(['ck', 'course', 'prof', 'professor', 'term', 'tags', 'rec', 'notas', 'comment', 'firma', 'updated']) && d.keys().hasAll(['ck', 'course', 'updated']) && firma(d)
+        && d.ck is string && d.ck.matches('[a-z0-9-]{2,90}') && name(d.course, 80)
+        && (('prof' in d && d.prof is string && d.prof.matches('[a-z0-9-]{2,90}') && name(d.professor, 80) && id == d.ck + '__' + d.prof + '__' + request.auth.uid)
+          || (!('prof' in d) && !('professor' in d) && id == d.ck + '__x__' + request.auth.uid))
+        && optional(d, 'term', 30)
+        && (!('tags' in d) || (d.tags is list && d.tags.size() <= 50 && d.tags.toSet().size() == d.tags.size() && d.tags.hasOnly([
+          'salidas', 'proyectos-creativos', 'lecturas', 'debates', 'practica', 'aprendes', 'relajada', 'exigente-clase', 'por-gusto', 'cambia-profe', 'siempre-igual', 'mucho-trabajo', 'poco-trabajo', 'aburrida', 'te-cambia',
+          'explica-claro', 'ejemplos', 'practico', 'teorico', 'responde', 'tutorias',
+          'examen-deberes', 'examen-clase', 'examenes-largos', 'procedimiento', 'formato', 'participacion', 'proyectos',
+          'puntos-extra', 'recuperar', 'reclamos', 'material', 'asistencia', 'puntual', 'sin-formulas', 'leer-antes', 'ritmo', 'exigente',
+          'ideal-teoria', 'ideal-practica', 'ideal-autonomo', 'ideal-guiado',
+          'explica-poco', 'examen-distinto', 'califica-duro', 'responde-poco', 'desorganizado', 'reglas-cambian', 'poco-material', 'notas-tarde'])))
+        && (!('rec' in d) || d.rec in ['si', 'depende', 'no'])
+        && (!('notas' in d) || marks(d.notas))
+        && (!('comment' in d) || (d.comment is string && d.comment.size() >= 1 && d.comment.size() <= 600
+          && !d.comment.matches('(?si).*(https?://|www[.]|[a-z0-9._%+-]+@[a-z0-9.-]+[.][a-z]{2,}|[0-9][0-9 .-]{7,}[0-9]).*')))
+        && (('tags' in d && d.tags.size() > 0) || 'rec' in d || ('notas' in d && d.notas.size() > 0) || 'comment' in d)
+        && d.updated == request.time;
+    }
+    match /clases/{id} {
+      allow read: if member();
+      allow create, update: if student() && claseOp(id, request.resource.data);
+      allow delete: if (student() && id.matches('.*__' + request.auth.uid)) || admin();
     }
     match /tips/{id} {
       allow read: if member();
@@ -223,6 +399,27 @@ service cloud.firestore {
       allow create: if student() && appId(id) && shared(id, request.resource.data) && mineAfter(id);
       allow update: if student() && mine(id) && shared(id, request.resource.data);
       allow delete: if (student() && mine(id)) || admin();
+    }
+
+    // A kept version: an exact copy of the item as it is now, made by its owner (or an admin), read only by them.
+    function version(vid, d) {
+      return d.keys().hasOnly(['of', 'col', 'uid', 'action', 'at', 'data']) && d.keys().hasAll(['of', 'col', 'uid', 'action', 'at', 'data'])
+        && d.col in ['contributions', 'guides', 'catalog'] && d.of is string && appIdOrSlug(d.of)
+        && vid == d.of + '__' + d.col + '__' + stamp(get(at(d.col, d.of)).data)
+        && d.data == get(at(d.col, d.of)).data && d.uid == get(at('owners', d.of)).data.uid
+        && (mine(d.of) || admin()) && d.action in ['replaced', 'deleted', 'restored'] && d.at == request.time;
+    }
+    match /versions/{vid} {
+      allow create, update: if member() && version(vid, request.resource.data);
+      allow get, list: if admin() || (member() && resource.data.uid == request.auth.uid);
+      allow delete: if admin() || (member() && resource.data.uid == request.auth.uid);
+    }
+    // What an admin restores: for each part of the item, the kept version it returns to.
+    function restoreOf(d, col, id) { return !(col in d) || (d[col] is string && get(at('versions', d[col])).data.of == id); }
+    match /restores/{id} {
+      allow create, update: if admin() && request.resource.data.keys().hasOnly(['contributions', 'guides', 'catalog'])
+        && request.resource.data.size() > 0 && restoreOf(request.resource.data, 'contributions', id)
+        && restoreOf(request.resource.data, 'guides', id) && restoreOf(request.resource.data, 'catalog', id);
     }
 
     match /owners/{id} {
@@ -304,12 +501,354 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['at']) && request.resource.data.at == request.time;
     }
 
+    // The person's AI keys, encrypted on their device with a key derived from their password (vault.js): only its owner
+    // reads or writes it, not even the admins; and what is kept is ciphertext.
+    match /vaults/{uid} {
+      allow get, delete: if member() && request.auth.uid == uid;
+      allow create, update: if member() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['salt', 'iter', 'iv', 'data', 'updated'])
+        && request.resource.data.keys().hasAll(['salt', 'iter', 'iv', 'data', 'updated'])
+        && text(request.resource.data.salt, 64) && request.resource.data.iter is int
+        && request.resource.data.iter >= 100000 && request.resource.data.iter <= 10000000
+        && text(request.resource.data.iv, 32) && text(request.resource.data.data, 40000)
+        && request.resource.data.updated == request.time;
+    }
+
+    // «Yo quiero» in Comunidad: how many people wait for each coming idea. A person counts once: their mark
+    // wanted/{idea}__{uid} and the counter change together, up by one with the mark, down by one without it.
+    function ideas() { return ['amigos', 'grupos', 'horario', 'musica', 'postits', 'juego', 'logros', 'campus']; }
+    function mark(idea) { return at('wanted', idea + '__' + request.auth.uid); }
+    match /wants/{idea} {
+      allow read: if member();
+      allow create: if member() && idea in ideas() && request.resource.data.keys().hasOnly(['count']) && request.resource.data.count == 1
+        && !exists(mark(idea)) && existsAfter(mark(idea));
+      allow update: if member() && request.resource.data.keys().hasOnly(['count'])
+        && ((request.resource.data.count == resource.data.count + 1 && !exists(mark(idea)) && existsAfter(mark(idea)))
+          || (request.resource.data.count == resource.data.count - 1 && exists(mark(idea)) && !existsAfter(mark(idea))));
+    }
+    match /wanted/{id} {
+      allow get: if member() && id.matches('.*__' + request.auth.uid);
+      allow create: if member() && request.resource.data.keys().hasOnly(['idea']) && request.resource.data.idea in ideas()
+        && id == request.resource.data.idea + '__' + request.auth.uid
+        && getAfter(at('wants', request.resource.data.idea)).data.count == (exists(at('wants', request.resource.data.idea)) ? get(at('wants', request.resource.data.idea)).data.count + 1 : 1);
+      allow delete: if member() && id == resource.data.idea + '__' + request.auth.uid
+        && getAfter(at('wants', resource.data.idea)).data.count == get(at('wants', resource.data.idea)).data.count - 1;
+    }
+
     // How many people found each easter egg: a counter that only goes up by one.
     match /eggs/{id} {
       allow read: if admin();
-      allow create: if member() && id in ['radio', 'portal', 'cake', 'medic', 'crit']
+      allow create: if member() && id in ['radio', 'portal', 'cake', 'medic', 'crit', 'cafe', 'starve']
         && request.resource.data.keys().hasOnly(['count']) && request.resource.data.count == 1;
       allow update: if member() && request.resource.data.keys().hasOnly(['count']) && request.resource.data.count == resource.data.count + 1;
+    }
+
+    // «Trabajos»: an assignment, its solution guide and its group. Only its members read anything of it. A person
+    // joins with the code of the invitation link (proved here against the trabajo's code, which they cannot read
+    // before joining); only its creator changes the trabajo itself or removes someone. Each member writes only their
+    // own progress and their own log of AI use; any member may write a milestone of the guide.
+    function trabajoAt(tid) { return /databases/$(database)/documents/trabajos/$(tid); }
+    function inTrabajo(tid) { return exists(/databases/$(database)/documents/trabajos/$(tid)/miembros/$(request.auth.uid)); }
+    function ownsTrabajo(tid) { return get(trabajoAt(tid)).data.owner == request.auth.uid; }
+    // Who writes a guide's history: its owner, or the friend the owner asked to write it («Pedir a tu amigo»), a member.
+    function writesTrabajo(tid) { return ownsTrabajo(tid) || (inTrabajo(tid) && get(trabajoAt(tid)).data.get('escritor', '') == request.auth.uid); }
+    function trabajo(d) {
+      return d.keys().hasOnly(['title', 'course', 'group', 'deadline', 'prefs', 'parts', 'owner', 'code', 'statement', 'outline', 'encoding', 'ai', 'repo', 'escritor', 'session', 'created', 'updated'])
+        && (!('escritor' in d) || d.escritor is string)
+        && (!('session' in d) || (d.session is string && d.session.matches('[A-Za-z0-9_-]{8,80}')))
+        && d.keys().hasAll(['title', 'parts', 'owner', 'code', 'statement', 'encoding', 'created', 'updated'])
+        && text(d.title, 160) && optional(d, 'course', 120) && optional(d, 'group', 80) && optional(d, 'deadline', 40)
+        && d.parts is int && d.parts >= 1 && d.parts <= 8
+        && d.code is string && d.code.matches('[A-Za-z0-9_-]{24,64}')
+        && d.statement is bytes && d.statement.size() <= 600000 && d.encoding == 'gzip'
+        && (!('outline' in d) || (d.outline is bytes && d.outline.size() <= 600000))
+        && (!('ai' in d) || made(d.ai))
+        && (!('prefs' in d) || (d.prefs is map && d.prefs.size() <= 30 && (!('note' in d.prefs) || (d.prefs.note is string && d.prefs.note.size() <= 1500))))
+        && (!('repo' in d) || (d.repo is map && d.repo.keys().hasOnly(['owner', 'name']) && text(d.repo.owner, 100) && text(d.repo.name, 100)))
+        && d.created is timestamp && d.updated == request.time;
+    }
+    function hashOrNone(s) { return s is string && (s == '' || s.matches('[0-9a-f]{64}')); }
+    function guideVersion(d) {
+      return d.keys().hasOnly(['n', 'padre', 'fusion', 'esquema', 'hitos', 'etiqueta', 'nota', 'tipo', 'by', 'ai', 'pendiente', 'at'])
+        && d.keys().hasAll(['n', 'padre', 'esquema', 'hitos', 'etiqueta', 'nota', 'tipo', 'by', 'at'])
+        && d.n is int && d.n >= 1 && d.n <= 999999
+        && d.padre is string && (d.padre == '' || d.padre.matches('[0-9]{6}'))
+        && (!('fusion' in d) || (d.fusion is string && d.fusion.matches('[0-9]{6}')))
+        && hashOrNone(d.esquema) && d.hitos is map && d.hitos.size() <= 300
+        && d.etiqueta is string && d.etiqueta.size() <= 200 && d.nota is string && d.nota.size() <= 30000
+        && d.tipo in ['base', 'escribir', 'cambio', 'tema', 'resto', 'volver', 'fusion', 'subida', 'adaptar']
+        && d.by == request.auth.uid && (!('ai' in d) || made(d.ai)) && d.at == request.time
+        && (!('pendiente' in d) || (d.pendiente is map
+          && d.pendiente.keys().hasOnly(['nota', 'modelo', 'todo', 'propuesta', 'anterior', 'legado'])
+          && d.pendiente.nota is string && d.pendiente.nota.size() <= 30000
+          && d.pendiente.modelo is string && d.pendiente.modelo.size() <= 10
+          && d.pendiente.todo is list && d.pendiente.todo.size() <= 200
+          && hashOrNone(d.pendiente.get('propuesta', '')) && hashOrNone(d.pendiente.get('anterior', '')) && d.pendiente.get('legado', false) is bool));
+    }
+    match /trabajos/{tid} {
+      allow get: if member() && inTrabajo(tid);
+      allow create: if member() && appId(tid) && trabajo(request.resource.data) && request.resource.data.owner == request.auth.uid
+        && request.resource.data.created == request.time
+        && existsAfter(/databases/$(database)/documents/trabajos/$(tid)/miembros/$(request.auth.uid));
+      allow update: if member() && resource.data.owner == request.auth.uid && trabajo(request.resource.data)
+        && request.resource.data.owner == resource.data.owner && request.resource.data.created == resource.data.created;
+      // «Pedir a tu amigo que la escriba»: the friend the owner named writes the guide's outline, and nothing else.
+      allow update: if member() && inTrabajo(tid) && resource.data.get('escritor', '') == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['outline', 'ai', 'updated']) && trabajo(request.resource.data);
+      allow delete: if member() && resource.data.owner == request.auth.uid;
+
+      // The statement's files (PDFs, pictures) for a friend who writes the guide: the owner puts them; members read.
+      match /archivos/{n} {
+        allow get, list: if member() && inTrabajo(tid);
+        allow create, update: if member() && ownsTrabajo(tid) && n.matches('[0-9]{1,2}')
+          && request.resource.data.keys().hasOnly(['name', 'type', 'data', 'updated']) && text(request.resource.data.name, 200)
+          && request.resource.data.type is string && request.resource.data.type.size() <= 100
+          && request.resource.data.data is string && request.resource.data.data.size() <= 950000 && request.resource.data.updated == request.time;
+        allow delete: if member() && ownsTrabajo(tid);
+      }
+      match /miembros/{uid} {
+        allow get, list: if member() && inTrabajo(tid);
+        allow create: if member() && uid == request.auth.uid
+          && request.resource.data.keys().hasOnly(['name', 'code', 'joined']) && text(request.resource.data.name, 40)
+          && request.resource.data.joined == request.time && request.resource.data.code == getAfter(trabajoAt(tid)).data.code;
+        allow update: if member() && uid == request.auth.uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name'])
+          && text(request.resource.data.name, 40);
+        allow delete: if member() && (uid == request.auth.uid || ownsTrabajo(tid));
+      }
+      match /partes/{letter} {
+        allow get, list: if member() && inTrabajo(tid);
+        allow create: if member() && inTrabajo(tid)
+          && letter in ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H']
+          && {'A': 1, 'B': 2, 'C': 3, 'D': 4, 'E': 5, 'F': 6, 'G': 7, 'H': 8}[letter] <= get(trabajoAt(tid)).data.parts
+          && request.resource.data.keys().hasOnly(['uid', 'at']) && request.resource.data.uid == request.auth.uid
+          && request.resource.data.at == request.time;
+        allow delete: if member() && inTrabajo(tid) && (resource.data.uid == request.auth.uid || ownsTrabajo(tid));
+      }
+      match /hitos/{hid} {
+        allow get, list: if member() && inTrabajo(tid);
+        allow create, update: if member() && inTrabajo(tid) && hid.matches('[A-Z]{1,2}[0-9]{1,3}')
+          && request.resource.data.keys().hasOnly(['data', 'encoding', 'by', 'ai', 'updated'])
+          && request.resource.data.data is bytes && request.resource.data.data.size() <= 900000 && request.resource.data.encoding == 'gzip'
+          && request.resource.data.by == request.auth.uid && (!('ai' in request.resource.data) || made(request.resource.data.ai))
+          && request.resource.data.updated == request.time;
+        allow delete: if member() && ownsTrabajo(tid);
+      }
+      // A study guide's history, like Git (versiones.js): each piece of content once, by its SHA-256, and one version per
+      // change. Neither is ever changed (going back is a new version); only the owner writes them, or deletes the guide.
+      match /objetos/{sha} {
+        allow get, list: if member() && inTrabajo(tid);
+        allow create: if member() && writesTrabajo(tid) && sha.matches('[0-9a-f]{64}')
+          && request.resource.data.keys().hasOnly(['data', 'encoding', 'updated'])
+          && request.resource.data.data is bytes && request.resource.data.data.size() <= 900000
+          && request.resource.data.encoding == 'gzip' && request.resource.data.updated == request.time;
+        allow update: if false;
+        allow delete: if member() && ownsTrabajo(tid);
+      }
+      match /versiones/{vid} {
+        allow get, list: if member() && inTrabajo(tid);
+        allow create: if member() && writesTrabajo(tid) && vid.matches('[0-9]{6}') && guideVersion(request.resource.data)
+          && int(vid) == request.resource.data.n;
+        allow update: if false;
+        allow delete: if member() && ownsTrabajo(tid);
+      }
+      match /avance/{uid} {
+        allow get, list: if member() && inTrabajo(tid);
+        allow create, update: if member() && inTrabajo(tid) && uid == request.auth.uid
+          && request.resource.data.keys().hasOnly(['steps', 'updated']) && request.resource.data.steps is map
+          && request.resource.data.steps.size() <= 600 && request.resource.data.updated == request.time;
+        allow delete: if member() && (uid == request.auth.uid || ownsTrabajo(tid));
+      }
+      // «¿Cuándo nos reunimos?» (reunion.js): each member's free half hours per week, written only by them; proposals
+      // anyone makes, where each member adds or removes only their own yes or no.
+      match /disponible/{uid} {
+        allow get, list: if member() && inTrabajo(tid);
+        allow create, update: if member() && inTrabajo(tid) && uid == request.auth.uid
+          && request.resource.data.keys().hasOnly(['weeks', 'share', 'busy', 'updated']) && request.resource.data.weeks is map
+          && request.resource.data.weeks.size() <= 8 && request.resource.data.updated == request.time
+          && (!('share' in request.resource.data) || request.resource.data.share in ['none', 'busy', 'detail'])
+          && (!('busy' in request.resource.data) || (request.resource.data.busy is list && request.resource.data.busy.size() <= 80
+            && (request.resource.data.busy.size() == 0 || request.resource.data.get('share', 'none') != 'none')));
+        allow delete: if member() && (uid == request.auth.uid || ownsTrabajo(tid));
+      }
+      match /reunion/{pid} {
+        allow get, list: if member() && inTrabajo(tid);
+        allow create: if member() && inTrabajo(tid)
+          && request.resource.data.keys().hasOnly(['week', 'slot', 'len', 'by', 'si', 'no', 'updated'])
+          && request.resource.data.week is string && request.resource.data.week.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+          && request.resource.data.slot is int && request.resource.data.slot >= 0 && request.resource.data.slot < 210
+          && request.resource.data.len is int && request.resource.data.len >= 1 && request.resource.data.len <= 8
+          && request.resource.data.by == request.auth.uid && request.resource.data.si == [request.auth.uid]
+          && request.resource.data.no == [] && request.resource.data.updated == request.time;
+        allow update: if member() && inTrabajo(tid)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['si', 'no', 'updated'])
+          && request.resource.data.si is list && request.resource.data.no is list
+          && request.resource.data.si.size() <= 8 && request.resource.data.no.size() <= 8
+          && request.resource.data.si.toSet().difference(resource.data.si.toSet()).hasOnly([request.auth.uid])
+          && resource.data.si.toSet().difference(request.resource.data.si.toSet()).hasOnly([request.auth.uid])
+          && request.resource.data.no.toSet().difference(resource.data.no.toSet()).hasOnly([request.auth.uid])
+          && resource.data.no.toSet().difference(request.resource.data.no.toSet()).hasOnly([request.auth.uid])
+          && request.resource.data.updated == request.time;
+        allow delete: if member() && (resource.data.by == request.auth.uid || ownsTrabajo(tid));
+      }
+      match /ia/{uid} {
+        allow get, list: if member() && inTrabajo(tid);
+        allow create, update: if member() && inTrabajo(tid) && uid == request.auth.uid
+          && request.resource.data.keys().hasOnly(['log', 'updated']) && request.resource.data.log is list
+          && request.resource.data.log.size() <= 300 && request.resource.data.updated == request.time;
+        allow delete: if member() && (uid == request.auth.uid || ownsTrabajo(tid));
+      }
+    }
+    // Which trabajos a person belongs to, kept by that person only (so their list opens without searching).
+    // A guide shared outside its group (a trabajo's or a study guide): a read-only copy the owner keeps, never the
+    // trabajo itself (its invitation code, members, progress and AI log stay private). «link»: any member with its
+    // address reads it; «public»: it is also listed in Guías.
+    function publicaAt(tid) { return /databases/$(database)/documents/publicas/$(tid); }
+    function publica(d) {
+      // «reacciones»: whether the owner lets the number of reactions show (Guías' list and the guide; his words, 2026-11-30).
+      // «plantilla» and «estilo»: the guide's look (plantillas.js); a student's CSS travels with the copy so its readers
+      // see it, and every reader's browser cleans it again before using it.
+      return d.keys().hasOnly(['title', 'course', 'kind', 'visibility', 'owner', 'ownerName', 'outline', 'statement', 'template', 'deadline', 'reacciones', 'plantilla', 'estilo', 'encoding', 'updated'])
+        && (!('reacciones' in d) || d.reacciones is bool)
+        && (!('plantilla' in d) || (d.plantilla is string && d.plantilla.matches('[a-z]{2,20}|u-[A-Za-z0-9_-]{1,40}')))
+        && (!('estilo' in d) || (d.estilo is string && d.estilo.size() <= 100000))
+        && d.keys().hasAll(['title', 'kind', 'visibility', 'owner', 'outline', 'encoding', 'updated'])
+        && text(d.title, 160) && optional(d, 'course', 120) && optional(d, 'ownerName', 40) && optional(d, 'deadline', 40) && optional(d, 'template', 20)
+        && d.kind in ['estudio', 'trabajo'] && d.visibility in ['link', 'public'] && d.owner == request.auth.uid
+        && d.outline is bytes && d.outline.size() <= 600000 && (!('statement' in d) || (d.statement is bytes && d.statement.size() <= 600000))
+        && d.encoding == 'gzip' && d.updated == request.time;
+    }
+    match /publicas/{tid} {
+      allow get: if member() && resource.data.visibility in ['link', 'public'];
+      allow list: if member() && resource.data.visibility == 'public';
+      allow create: if member() && appId(tid) && ownsTrabajo(tid) && publica(request.resource.data);
+      allow update: if member() && resource.data.owner == request.auth.uid && ownsTrabajo(tid) && publica(request.resource.data);
+      allow delete: if member() && resource.data.owner == request.auth.uid;
+      match /hitos/{hid} {
+        allow get, list: if member() && get(publicaAt(tid)).data.visibility in ['link', 'public'];
+        allow create, update: if member() && getAfter(publicaAt(tid)).data.owner == request.auth.uid && hid.matches('[A-Z]{1,2}[0-9]{1,3}')
+          && request.resource.data.keys().hasOnly(['data', 'encoding', 'updated'])
+          && request.resource.data.data is bytes && request.resource.data.data.size() <= 900000 && request.resource.data.encoding == 'gzip'
+          && request.resource.data.updated == request.time;
+        allow delete: if member() && get(publicaAt(tid)).data.owner == request.auth.uid;
+      }
+    }
+    // A student's guide templates (plantillas.js, his words 2026-11-30): a CSS file each, theirs alone for now (sharing
+    // them in Comunidad comes later). The page cleans the CSS before using it; here only its owner, size and name.
+    function plantilla(d) {
+      return d.keys().hasOnly(['owner', 'name', 'css', 'updated']) && d.owner == request.auth.uid && text(d.name, 60)
+        && d.css is string && d.css.size() >= 1 && d.css.size() <= 100000 && d.updated == request.time;
+    }
+    match /plantillas/{id} {
+      allow get, list: if member() && resource.data.owner == request.auth.uid;
+      allow create: if member() && appId(id) && plantilla(request.resource.data);
+      allow update: if member() && resource.data.owner == request.auth.uid && plantilla(request.resource.data);
+      allow delete: if member() && resource.data.owner == request.auth.uid;
+    }
+    match /misTrabajos/{uid} {
+      allow get, delete: if member() && uid == request.auth.uid;
+      allow create, update: if member() && uid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['ids', 'updated']) && request.resource.data.ids is list
+        && request.resource.data.ids.size() <= 60 && request.resource.data.updated == request.time;
+    }
+
+    // «Amigos» (docs/v0.6.0.md §4): a friend is added with a link or a code. The link is its owner's proposal; whoever
+    // opens it and accepts writes the friendship on both sides at once, proving it with the code. Either side ends it
+    // alone, on both sides. A new code voids the old one.
+    // amigoCodes/{code}: whose code it is and the name their friends see; any member who knows the code reads it.
+    // amigos/{uid}: the person's current code. amigos/{uid}/lista/{other}: a friend. amigos/{uid}/invitaciones/{tid}:
+    // a trabajo a friend invited them to, carrying its code (they join with it as with the link).
+    function codeOf(code) { return get(at('amigoCodes', code)).data; }
+    function friends(a, b) {
+      return exists(/databases/$(database)/documents/amigos/$(a)/lista/$(b)) && exists(/databases/$(database)/documents/amigos/$(b)/lista/$(a));
+    }
+    match /amigoCodes/{code} {
+      allow get: if member();
+      allow create: if member() && code.matches('[A-Za-z0-9_-]{24,64}')
+        && request.resource.data.keys().hasOnly(['uid', 'name', 'updated']) && request.resource.data.uid == request.auth.uid
+        && text(request.resource.data.name, 40) && request.resource.data.updated == request.time
+        && getAfter(at('amigos', request.auth.uid)).data.code == code;
+      allow update: if member() && resource.data.uid == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'updated'])
+        && text(request.resource.data.name, 40) && request.resource.data.updated == request.time;
+      allow delete: if member() && resource.data.uid == request.auth.uid;
+    }
+    match /amigos/{uid} {
+      allow get, delete: if member() && uid == request.auth.uid;
+      allow create, update: if member() && uid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['code', 'updated']) && request.resource.data.code is string
+        && request.resource.data.code.matches('[A-Za-z0-9_-]{24,64}') && request.resource.data.updated == request.time;
+
+      match /lista/{other} {
+        allow get, list: if member() && uid == request.auth.uid;
+        // Written by either of the two, with the code of the other one: the writer accepts the other's proposal.
+        allow create: if member() && uid != other && request.auth.uid in [uid, other]
+          && request.resource.data.keys().hasOnly(['name', 'code', 'since']) && text(request.resource.data.name, 40)
+          && request.resource.data.since == request.time && request.resource.data.code is string
+          && codeOf(request.resource.data.code).uid == (request.auth.uid == uid ? other : uid);
+        allow delete: if member() && request.auth.uid in [uid, other];
+      }
+      // A friend asks this person to write the guide of their trabajo (with the trabajo's code, to join it).
+      match /pedidos/{tid} {
+        allow get, list: if member() && uid == request.auth.uid;
+        allow create: if member() && request.resource.data.keys().hasOnly(['title', 'from', 'name', 'code', 'repo', 'note', 'at'])
+          && request.resource.data.from == request.auth.uid && uid != request.auth.uid
+          && text(request.resource.data.title, 160) && text(request.resource.data.name, 40) && optional(request.resource.data, 'repo', 200)
+          && optional(request.resource.data, 'note', 1000) && request.resource.data.at == request.time
+          && friends(uid, request.auth.uid) && ownsTrabajo(tid) && request.resource.data.code == get(trabajoAt(tid)).data.code;
+        allow delete: if member() && (uid == request.auth.uid || resource.data.from == request.auth.uid);
+      }
+      match /invitaciones/{tid} {
+        allow get, list: if member() && uid == request.auth.uid;
+        allow create: if member() && request.resource.data.keys().hasOnly(['title', 'from', 'name', 'code', 'at'])
+          && request.resource.data.from == request.auth.uid && uid != request.auth.uid
+          && text(request.resource.data.title, 160) && text(request.resource.data.name, 40) && request.resource.data.at == request.time
+          && friends(uid, request.auth.uid) && inTrabajo(tid) && request.resource.data.code == get(trabajoAt(tid)).data.code;
+        allow delete: if member() && (uid == request.auth.uid || resource.data.from == request.auth.uid);
+      }
+    }
+
+    // stations/{id}: the radio's stations, as the admins set them in the panel: a tune generated live, a YouTube
+    // upload (with or without its caption), or an audio file kept in pieces (stations/{id}/audio/{n}, under 1 MB each)
+    // that plays in a seamless loop. Members read them; only admins write them.
+    function station(d) {
+      return d.keys().hasOnly(['name', 'freq10', 'opens', 'kind', 'gen', 'video', 'caption', 'showCaption', 'audio', 'on', 'updated'])
+        && text(d.name, 80) && d.freq10 is int && d.freq10 >= 880 && d.freq10 <= 1080
+        && d.opens in ['radio', 'portal', 'cake', 'medic', 'crit', 'cafe', 'starve', 'all']
+        && d.kind in ['gen', 'youtube', 'audio'] && d.on is bool
+        && (!('gen' in d) || (d.gen is string && d.gen.size() <= 20))
+        && (!('video' in d) || (d.video is string && d.video.matches('^[A-Za-z0-9_-]{6,20}$')))
+        && (!('caption' in d) || (d.caption is string && d.caption.size() <= 400))
+        && (!('showCaption' in d) || d.showCaption is bool)
+        && (!('audio' in d) || (d.audio is map && d.audio.keys().hasOnly(['pieces', 'type', 'size', 'name'])
+          && d.audio.pieces is int && d.audio.pieces >= 1 && d.audio.pieces <= 12 && d.audio.type is string && d.audio.type.size() <= 40
+          && d.audio['size'] is int && d.audio['size'] <= 12000000 && d.audio['name'] is string && d.audio['name'].size() <= 120))
+        && d.updated == request.time;
+    }
+    // sounds/{id}: the audio the admins chose for a secret's sound (the shout of «¡Médico!»), in pieces like a station's.
+    match /sounds/{id} {
+      allow read: if member();
+      allow create, update: if admin() && id in ['medic'] && request.resource.data.keys().hasOnly(['name', 'type', 'size', 'pieces', 'updated'])
+        && request.resource.data['name'] is string && request.resource.data['name'].size() <= 120 && request.resource.data.type is string && request.resource.data.type.size() <= 40
+        && request.resource.data['size'] is int && request.resource.data['size'] <= 3000000 && request.resource.data.pieces is int && request.resource.data.pieces >= 1 && request.resource.data.pieces <= 4
+        && request.resource.data.updated == request.time;
+      allow delete: if admin();
+      match /audio/{n} {
+        allow read: if member();
+        allow create, update: if admin() && n.matches('^[0-9]$') && request.resource.data.keys().hasOnly(['b', 'i'])
+          && request.resource.data.b is bytes && request.resource.data.b.size() <= 1000000 && request.resource.data.i is int;
+        allow delete: if admin();
+      }
+    }
+    match /stations/{id} {
+      allow read: if member();
+      allow create, update: if admin() && id.matches('^[a-z0-9-]{1,30}$') && station(request.resource.data);
+      allow delete: if admin();
+      match /audio/{n} {
+        allow read: if member();
+        allow create, update: if admin() && n.matches('^[0-9]{1,2}$') && request.resource.data.keys().hasOnly(['b', 'i'])
+          && request.resource.data.b is bytes && request.resource.data.b.size() <= 1000000 && request.resource.data.i is int;
+        allow delete: if admin();
+      }
     }
 
     match /{document=**} {

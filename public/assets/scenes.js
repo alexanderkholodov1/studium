@@ -1,5 +1,5 @@
 // The three scenes of the landing page that show what is inside, each with its own background and its own play:
-// your AI (particles orbiting a core that only you can reach), the knowledge graph (a note is anonymized and becomes
+// your AI (particles orbiting a core; your notes go into it and a guide comes out), the knowledge graph (a note is anonymized and becomes
 // nodes you can drag), and your guides (one guide changing style, and one section rewritten by the AI as you watch).
 // Each scene runs only while it is on screen, and stays still when the person prefers reduced motion or focus.
 import { sfx } from './sfx.js';
@@ -7,8 +7,18 @@ import { t } from './i18n.js';
 
 const root = document.documentElement;
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches || root.dataset.ambience === 'enfoque';
-const css = (name) => getComputedStyle(root).getPropertyValue(name).trim();
+// The page's colors, read once and kept: reading them on every frame made the browser recompute the style of the whole
+// page each time. They are read again only when the theme, the ambience or the system's light or dark changes.
+const cached = new Map();
+new MutationObserver(() => cached.clear()).observe(root, { attributes: true });
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => cached.clear());
+const css = (name) => {
+  let v = cached.get(name);
+  if (v === undefined) { v = getComputedStyle(root).getPropertyValue(name).trim(); cached.set(name, v); }
+  return v;
+};
 const rand = (a, b) => a + Math.random() * (b - a);
+const color = (v) => (v.startsWith('--') ? css(v) : v);
 
 function visible(el, start, stop) {
   new IntersectionObserver(([e]) => (e.isIntersecting ? start() : stop()), { threshold: 0.12 }).observe(el);
@@ -22,13 +32,18 @@ function fitCanvas(canvas) {
   return { ctx, w: r.width, h: r.height };
 }
 
-/* ---------- 1. your AI: a core, its particles, and a creator who cannot get in ---------- */
+/* ---------- 1. your AI: a core, its particles, and your notes going into it ---------- */
 function aiScene(el) {
   const canvas = el.querySelector('canvas');
-  const me = el.querySelector('.ak-chip');
-  const note = el.querySelector('.ak-note');
+  const me = el.querySelector('.file-chip');
+  const note = el.querySelector('.ai-made');
   let size = fitCanvas(canvas);
-  let palette = ['--blue', '--sky', '--teal'];
+  const logo = el.querySelector('.ai-logo');
+  const first = el.querySelector('[data-ai-pick][aria-pressed="true"]');
+  let palette = first ? first.dataset.aiPick.split(',') : ['--blue', '--sky', '--teal'];
+  // The AI you chose sits in the core: its own logo, in its own colors.
+  const showLogo = (b) => { logo.innerHTML = b.querySelector('svg')?.outerHTML ?? ''; logo.style.color = '#fff'; logo.classList.remove('swap'); void logo.offsetWidth; logo.classList.add('swap'); };
+  if (first && logo) showLogo(first);
   let parts = [];
   let raf = 0; let t0 = 0;
   const pointer = { x: -1e4, y: -1e4 };
@@ -45,20 +60,12 @@ function aiScene(el) {
     const { ctx, w, h } = size;
     const cx = w / 2; const cy = h / 2;
     ctx.clearRect(0, 0, w, h);
-    const colors = palette.map(css);
+    const colors = palette.map(color);
     // The core: a soft sphere that breathes.
     const R = 34 + Math.sin(time * 1.6) * 3;
     const g = ctx.createRadialGradient(cx - R * 0.3, cy - R * 0.35, 2, cx, cy, R * 2.6);
     g.addColorStop(0, '#ffffff'); g.addColorStop(0.18, colors[0]); g.addColorStop(0.55, `${colors[0]}33`); g.addColorStop(1, 'transparent');
     ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, R * 2.6, 0, Math.PI * 2); ctx.fill();
-    // What the light is: your AI.
-    ctx.save();
-    ctx.font = `800 ${Math.round(R * 0.9)}px ${css('--display') || 'sans-serif'}`;
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.shadowColor = colors[0]; ctx.shadowBlur = 18;
-    ctx.fillStyle = '#ffffff';
-    ctx.fillText(t('IA'), cx, cy + 1);
-    ctx.restore();
     ctx.globalCompositeOperation = 'lighter';
     for (const p of parts) {
       p.a += p.s * 0.01 * (1.4 - p.z);
@@ -84,29 +91,38 @@ function aiScene(el) {
   el.querySelectorAll('[data-ai-pick]').forEach((b) => b.addEventListener('click', () => {
     el.querySelectorAll('[data-ai-pick]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
     palette = b.dataset.aiPick.split(',');
+    if (logo) showLogo(b);
     for (const p of parts) p.r *= rand(0.7, 1.3);
     sfx.tick();
   }));
-  // The creator's chip: drag it into the core and the shield throws it back.
-  let hold = null; let pos = { x: 0, y: 0 }; let spring = 0;
+  // Your notes: drag them into the core and your AI takes them in, swirls, and a guide comes out. Let go anywhere
+  // else and they slide back to their place.
+  let hold = null; let pos = { x: 0, y: 0 }; let spring = 0; let busy = false;
   const place = () => { me.style.translate = `${pos.x}px ${pos.y}px`; };
-  me.addEventListener('pointerdown', (e) => { me.setPointerCapture(e.pointerId); hold = { x: e.clientX - pos.x, y: e.clientY - pos.y }; sfx.pick(); });
+  const home = () => { cancelAnimationFrame(spring); const back = () => { pos.x *= 0.82; pos.y *= 0.82; place(); if (Math.abs(pos.x) + Math.abs(pos.y) > 0.5) spring = requestAnimationFrame(back); else { pos = { x: 0, y: 0 }; place(); } }; back(); };
+  me.addEventListener('pointerdown', (e) => { if (busy) return; me.setPointerCapture(e.pointerId); cancelAnimationFrame(spring); hold = { x: e.clientX - pos.x, y: e.clientY - pos.y }; sfx.pick(); });
   me.addEventListener('pointermove', (e) => {
     if (!hold) return;
     pos = { x: e.clientX - hold.x, y: e.clientY - hold.y }; place();
     const r = canvas.getBoundingClientRect(); const m = me.getBoundingClientRect();
-    if (Math.hypot(m.left + m.width / 2 - (r.left + r.width / 2), m.top + m.height / 2 - (r.top + r.height / 2)) < 110) {
-      hold = null;
+    const dx = r.left + r.width / 2 - (m.left + m.width / 2); const dy = r.top + r.height / 2 - (m.top + m.height / 2);
+    if (Math.hypot(dx, dy) < 90) {
+      hold = null; busy = true;
+      // Into the core: the chip shrinks into the light, the particles spin faster for a moment, the guide is made.
+      pos = { x: pos.x + dx, y: pos.y + dy }; place();
+      me.classList.add('in');
+      for (const p of parts) p.s *= 3;
       el.classList.remove('shield'); void el.offsetWidth; el.classList.add('shield');
-      note.classList.remove('show'); void note.offsetWidth; note.classList.add('show');
       sfx.release(900, 60);
-      sfx.impact(160, 1200);
-      cancelAnimationFrame(spring);
-      const back = () => { pos.x *= 0.82; pos.y *= 0.82; place(); if (Math.abs(pos.x) + Math.abs(pos.y) > 0.5) spring = requestAnimationFrame(back); else { pos = { x: 0, y: 0 }; place(); } };
-      back();
+      setTimeout(() => {
+        for (const p of parts) p.s /= 3;
+        note.classList.remove('show'); void note.offsetWidth; note.classList.add('show');
+        sfx.impact(160, 1200);
+      }, 700);
+      setTimeout(() => { me.classList.remove('in'); pos = { x: 0, y: 0 }; place(); busy = false; }, 2200);
     }
   });
-  const drop = () => { if (hold) sfx.release(0, 60); hold = null; };
+  const drop = () => { if (hold) { sfx.release(0, 60); hold = null; home(); } };
   me.addEventListener('pointerup', drop); me.addEventListener('pointercancel', drop);
 }
 
@@ -179,9 +195,12 @@ function graphScene(el) {
       if (p.t >= 1) flying.splice(flying.indexOf(p), 1);
     }
   };
-  const frame = (now) => { raf = requestAnimationFrame(frame); step(); draw(now); };
-  const start = () => { if (calm()) { for (let i = 0; i < 200; i += 1) step(); draw(performance.now() + 1e4); return; } if (!raf) raf = requestAnimationFrame(frame); };
-  visible(el, start, () => { cancelAnimationFrame(raf); raf = 0; });
+  // Once the graph has settled and nothing is held, growing or flying, it stops drawing until something changes.
+  let shown = false;
+  const settled = (now) => !dragging && !flying.length && nodes.every((n) => now - n.born > 700 && Math.abs(n.vx) + Math.abs(n.vy) < 0.02);
+  const frame = (now) => { step(); draw(now); raf = shown && !settled(now) ? requestAnimationFrame(frame) : 0; };
+  const start = () => { shown = true; if (calm()) { for (let i = 0; i < 200; i += 1) step(); draw(performance.now() + 1e4); return; } if (!raf) raf = requestAnimationFrame(frame); };
+  visible(el, start, () => { shown = false; cancelAnimationFrame(raf); raf = 0; });
   new ResizeObserver(() => {
     const before = size;
     size = fitCanvas(canvas);
@@ -201,7 +220,7 @@ function graphScene(el) {
   const at = (e) => { const r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
   canvas.addEventListener('pointerdown', (e) => {
     const p = at(e); const n = nodes.find((m) => Math.hypot(m.x - p.x, m.y - p.y) < m.r + 8);
-    if (n) { dragging = n; canvas.setPointerCapture(e.pointerId); sfx.pick(); }
+    if (n) { dragging = n; canvas.setPointerCapture(e.pointerId); sfx.pick(); start(); }
   });
   canvas.addEventListener('pointermove', (e) => { if (!dragging) return; const p = at(e); dragging.x = p.x; dragging.y = p.y; dragging.vx = dragging.vy = 0; });
   const release = () => { if (dragging) sfx.drop(); dragging = null; };
@@ -222,7 +241,7 @@ function graphScene(el) {
     const anchor = nodes[Math.floor(Math.random() * nodes.length)];
     n.concepts.forEach((name, i) => {
       setTimeout(() => {
-        const node = add(name, anchor);
+        const node = add(name, anchor); start();
         for (let k = 0; k < 8; k += 1) flying.push({ x0: pr.left - cr.left + pr.width / 2, y0: pr.top - cr.top + pr.height / 2, x1: node.x, y1: node.y, t: -k * 0.04, c: node.c });
         if (i === 0) edges.push([base, nodes.indexOf(anchor)]);
         sfx.note(i);
@@ -282,4 +301,5 @@ export function mountScenes() {
   const a = document.querySelector('.fb-ai'); if (a) aiScene(a);
   const g = document.querySelector('.fb-graph'); if (g) graphScene(g);
   const s = document.querySelector('.fb-guides'); if (s) guideScene(s);
+  for (const el of document.querySelectorAll('.sem, .myspace')) visible(el, () => el.classList.add('is-on'), () => el.classList.remove('is-on'));
 }

@@ -41,6 +41,7 @@ jobs:
           set -euo pipefail
           if git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null; then echo "Tag v$VERSION already exists" >&2; exit 1; fi
           node tools/check.mjs
+          node tools/release-notes.mjs "$VERSION" > /dev/null
       # The database rules ship with the release: published first, then tested live with temporary accounts.
       # If either step fails, no release is created.
       - name: Publish and test the database rules
@@ -64,4 +65,19 @@ jobs:
           mkdir -p previous
           if [ -n "$previous" ]; then gh release download "$previous" --pattern 'studium-dist-*.tar.gz' --dir previous || true; fi
           bash tools/pack.sh "$VERSION" "$SHA" out "$(ls previous/*.tar.gz 2>/dev/null | head -1)"
-          gh release create "v$VERSION" out/* --target "$SHA" --title "v$VERSION" --notes "Studium v$VERSION"
+          # The notes are the version's entry in the changelog, the same text as «Novedades» on the page.
+          node tools/release-notes.mjs "$VERSION" > notes.md
+          gh release create "v$VERSION" out/* --target "$SHA" --title "v$VERSION" --notes-file notes.md
+      # Live at /studium/ of the portfolio, and nothing else of it changed (his decision, 2026-12-01): the version live on
+      # the site is cloned without /studium/, this release's files are added, and the copy is released. The portfolio is
+      # not built or deployed; its pages stay byte for byte as they are.
+      - name: Put the release live at /studium/
+        if: steps.v.outputs.version != ''
+        env:
+          PORTFOLIO_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_ALEXANDERKHOLODOV }}
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p live
+          tar -xzf "out/studium-dist-v$VERSION.tar.gz" -C live
+          node tools/publish-portfolio.mjs live

@@ -10,6 +10,7 @@ import { firebaseConfig } from './config.js';
 import { keyOf } from './themes.js';
 import { looseKey } from './standard.js';
 import { packJSON, readPack, slices, join, buildId, merge } from './packs.js';
+import { cleanStored } from './prompts.js';
 import { cache } from './cache.js';
 
 export const app = initializeApp(firebaseConfig);
@@ -46,7 +47,8 @@ async function contributionOf(snap) {
   const d = snap.data();
   let body = {};
   try { body = JSON.parse(await gunzip(d.body.toUint8Array())); } catch { /* an unreadable body adds nothing to the map */ }
-  return { id: snap.id, type: 'contribution', visibility: 'public', ...d, body: undefined, data: body, updated: millis(d.updated) };
+  // Cleaned on reading, never trusted as stored (prompts.js cleanStored).
+  return { id: snap.id, type: 'contribution', visibility: 'public', ...d, body: undefined, data: cleanStored(d.kind, body), updated: millis(d.updated) };
 }
 
 // The public contributions. With packs (see packs.js): the last pack, kept in this browser until a newer one exists,
@@ -119,6 +121,60 @@ export async function loadGuide(id) {
 const DESCRIBED = ['course', 'code', 'university', 'term', 'professor', 'title', 'theme'];
 const described = (meta) => Object.fromEntries(DESCRIBED.filter((k) => meta[k]).map((k) => [k, meta[k]]));
 
+/* ---------- history: nothing of anyone's part of the graph is lost by a change ---------- */
+// Before an owner replaces or deletes a guide or a contribution, its current version is kept, in the same write
+// (versions/{id}__{collection}__{millis of its last change}); the rules refuse the change otherwise. Each item keeps its
+// last KEEP versions; its owner can restore any of them, or delete them for good.
+const KEEP = 10;
+async function keepVersion(batch, col, id, uid, action) {
+  const snap = await getDoc(doc(db, col, id));
+  if (!snap.exists()) return null;
+  const data = snap.data();
+  const vid = `${id}__${col}__${data.updated?.toMillis?.() ?? 0}`;
+  batch.set(doc(db, 'versions', vid), { of: id, col, uid, action, at: serverTimestamp(), data });
+  return vid;
+}
+// After a change: the oldest versions of an item beyond KEEP go.
+async function trimVersions(uid, id) {
+  try {
+    const snap = await getDocs(query(collection(db, 'versions'), where('uid', '==', uid), where('of', '==', id)));
+    const byCol = new Map();
+    for (const d of snap.docs) { const col = d.data().col; byCol.set(col, [...(byCol.get(col) ?? []), d]); }
+    const old = [...byCol.values()].flatMap((list) => list.sort((a, b) => (b.data().at?.toMillis?.() ?? 0) - (a.data().at?.toMillis?.() ?? 0)).slice(KEEP));
+    if (old.length) { const batch = writeBatch(db); for (const d of old) batch.delete(d.ref); await batch.commit(); }
+  } catch { /* kept a little longer */ }
+}
+// The person's own kept versions, newest first: what they changed or deleted, to restore or to delete for good.
+export async function myVersions(uid) {
+  const snap = await getDocs(query(collection(db, 'versions'), where('uid', '==', uid)));
+  return snap.docs.map((d) => ({ vid: d.id, ...d.data() })).sort((a, b) => (b.at?.toMillis?.() ?? 0) - (a.at?.toMillis?.() ?? 0));
+}
+// The versions of one item (the admin, or its owner).
+export async function versionsOf(id) {
+  const snap = await getDocs(query(collection(db, 'versions'), where('of', '==', id)));
+  return snap.docs.map((d) => ({ vid: d.id, ...d.data() })).sort((a, b) => (b.at?.toMillis?.() ?? 0) - (a.at?.toMillis?.() ?? 0));
+}
+// Restore a kept version (a guide restores its page and its catalog entry together: the versions kept in one write).
+// By its owner: an ordinary change, which keeps the current version first. By an admin: exactly that version, named in
+// restores/{id}, which the rules check. A deleted item comes back under its own id, with its owner.
+export async function restoreVersion(v, { asAdmin = false } = {}) {
+  const uid = auth.currentUser?.uid;
+  const parts = v.col === 'contributions' ? [v] : (await versionsOf(v.of)).filter((x) => x.col !== v.col && x.at?.toMillis?.() === v.at?.toMillis?.()).concat(v);
+  const batch = writeBatch(db);
+  let existed = false;
+  for (const p of parts) {
+    const kept = await keepVersion(batch, p.col, v.of, p.uid, 'restored');
+    existed ||= !!kept;
+    const { updated, ...data } = p.data;
+    batch.set(doc(db, p.col, v.of), { ...data, updated: serverTimestamp() });
+  }
+  if (asAdmin) batch.set(doc(db, 'restores', v.of), Object.fromEntries(parts.map((p) => [p.col, p.vid])));
+  if (!existed && !asAdmin) batch.set(doc(db, 'owners', v.of), { uid });
+  await batch.commit();
+  if (uid) trimVersions(v.uid, v.of);
+}
+export async function deleteVersion(vid) { await deleteDoc(doc(db, 'versions', vid)); }
+
 // Publishes a contribution (meta: its description; data: the compact extract), or replaces one of the account's own.
 // meta.stage: the evaluation it belongs to; meta.source: the registered collection it comes from; meta.print: the
 // fingerprint of the original file, so the same file is never added twice.
@@ -127,6 +183,7 @@ export async function publishContribution(uid, meta, data, replaceId) {
   if (body.length > LIMIT) throw Object.assign(new Error('too-large'), { code: 'too-large', size: body.length });
   const ref = replaceId ? doc(db, 'contributions', replaceId) : doc(collection(db, 'contributions'));
   const batch = writeBatch(db);
+  if (replaceId) await keepVersion(batch, 'contributions', replaceId, uid, 'replaced');
   batch.set(ref, {
     ...described(meta), kind: meta.kind, visibility: meta.visibility,
     ...(meta.stage ? { stage: String(meta.stage).slice(0, 40) } : {}),
@@ -139,6 +196,7 @@ export async function publishContribution(uid, meta, data, replaceId) {
   });
   if (!replaceId) batch.set(doc(db, 'owners', ref.id), { uid });
   await batch.commit();
+  if (replaceId) trimVersions(uid, replaceId);
   return ref.id;
 }
 
@@ -148,6 +206,7 @@ export async function publishGuide(uid, meta, html, replaceId) {
   if (packed.length > LIMIT) throw Object.assign(new Error('too-large'), { code: 'too-large', size: packed.length });
   const id = replaceId ?? doc(collection(db, 'catalog')).id;
   const batch = writeBatch(db);
+  if (replaceId) { await keepVersion(batch, 'guides', id, uid, 'replaced'); await keepVersion(batch, 'catalog', id, uid, 'replaced'); }
   batch.set(doc(db, 'guides', id), {
     title: `${meta.course} · ${meta.title}`.slice(0, 220), html: Bytes.fromUint8Array(packed), encoding: 'gzip',
     size: new TextEncoder().encode(html).length, visibility: meta.visibility, updated: serverTimestamp(),
@@ -161,6 +220,7 @@ export async function publishGuide(uid, meta, html, replaceId) {
   });
   if (!replaceId) batch.set(doc(db, 'owners', id), { uid });
   await batch.commit();
+  if (replaceId) trimVersions(uid, id);
   return id;
 }
 
@@ -180,6 +240,10 @@ export async function setVisibility(item, visibility) {
 
 export async function remove(item) {
   const batch = writeBatch(db);
+  const uid = auth.currentUser?.uid;
+  // A guide or a contribution is kept before it goes: its owner can bring it back, or delete it for good.
+  if (item.type === 'guide') { await keepVersion(batch, 'guides', item.id, uid, 'deleted'); await keepVersion(batch, 'catalog', item.id, uid, 'deleted'); }
+  if (item.type === 'contribution') await keepVersion(batch, 'contributions', item.id, uid, 'deleted');
   if (item.type === 'guide') {
     batch.delete(doc(db, 'guides', item.id));
     batch.delete(doc(db, 'catalog', item.id));
@@ -255,7 +319,44 @@ export async function loadProfile(uid) {
   return data;
 }
 export async function saveProfile(uid, profile) {
-  await setDoc(doc(db, 'profiles', uid), { ...profile, updated: serverTimestamp() });
+  // «Pendientes» go only when there are some: the published rules learn the field with the 0.6.0 release.
+  const { todos, plan, ...rest } = profile;
+  await setDoc(doc(db, 'profiles', uid), { ...rest, ...(todos?.length ? { todos } : {}), ...(plan?.length ? { plan } : {}), updated: serverTimestamp() });
+}
+
+/* ---------- drafts of «Crea tu guía»: what the person filled in, only its owner reads it ---------- */
+export async function loadDrafts(uid) {
+  const snap = await getDoc(doc(db, 'drafts', uid));
+  if (!snap.exists()) return null;
+  const { updated, ...data } = snap.data();
+  return data;
+}
+export async function saveDrafts(uid, drafts) {
+  await setDoc(doc(db, 'drafts', uid), { ...drafts, updated: serverTimestamp() });
+}
+
+/* ---------- the person's schedule (only its owner reads it; «share» opens with friends in 0.6.0) ---------- */
+export async function loadSchedule(uid) {
+  const snap = await getDoc(doc(db, 'schedules', uid));
+  if (!snap.exists()) return null;
+  const { updated, ...data } = snap.data();
+  return data;
+}
+export async function saveSchedule(uid, schedule) {
+  await setDoc(doc(db, 'schedules', uid), { mine: schedule.mine, options: schedule.options, active: schedule.active, term: schedule.term ?? '', ...(schedule.next ? { next: schedule.next } : {}), share: [], updated: serverTimestamp() });
+}
+
+/* ---------- study and trabajo guides their owners made public (publicas, firestore.rules) ---------- */
+// What Guías' list shows of them, never their content (that is read when one is opened). «reacciones»: whether the
+// owner lets the number of reactions show (his words, 2026-11-30).
+export async function loadSharedGuides(uid) {
+  const snap = await getDocs(query(collection(db, 'publicas'), where('visibility', '==', 'public')));
+  return snap.docs.map((d) => {
+    const x = d.data();
+    const day = String(x.deadline ?? '').slice(0, 10);
+    return { id: d.id, shared: true, kind: x.kind === 'trabajo' ? 'trabajo' : 'estudio', title: String(x.title ?? ''), course: String(x.course ?? ''), by: String(x.ownerName ?? ''),
+      date: /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : '', mine: !!uid && x.owner === uid, reacciones: x.reacciones !== false };
+  });
 }
 
 /* ---------- thanks: only positive reactions, one document per guide and account ---------- */
@@ -284,10 +385,22 @@ export async function loadTips() {
   const snap = await getDocs(collection(db, 'tips'));
   return snap.docs.map((d) => ({ id: d.id, ...d.data(), updated: millis(d.data().updated) }));
 }
+// What students tell of a class, on its own or with its professor (community.js «Clases»).
+export async function loadClases() {
+  const snap = await getDocs(collection(db, 'clases'));
+  return snap.docs.map((d) => ({ id: d.id, ...d.data(), updated: millis(d.data().updated) }));
+}
+export async function setClase(uid, op) {
+  const ref = doc(db, 'clases', `${op.ck}__${op.prof || 'x'}__${uid}`);
+  const said = op.tags?.length || op.rec || Object.keys(op.notas ?? {}).length || op.comment;
+  if (!said) { await deleteDoc(ref); return; }
+  await setDoc(ref, { ck: op.ck, course: op.course, ...(op.prof ? { prof: op.prof, professor: op.professor } : {}), ...(op.term ? { term: op.term } : {}), ...(op.tags?.length ? { tags: op.tags } : {}), ...(op.rec ? { rec: op.rec } : {}), ...(Object.keys(op.notas ?? {}).length ? { notas: op.notas } : {}), ...(op.comment ? { comment: op.comment } : {}), ...(op.firma ? { firma: op.firma } : {}), updated: serverTimestamp() });
+}
 export async function setTip(uid, tip) {
   const ref = doc(db, 'tips', `${tip.prof}__${uid}`);
-  if (tip.tags.length) {
-    await setDoc(ref, { prof: tip.prof, professor: tip.professor, ...(tip.course ? { course: tip.course } : {}), tags: tip.tags, updated: serverTimestamp() });
+  const said = tip.tags?.length || tip.rec || Object.keys(tip.notas ?? {}).length || tip.comment;
+  if (said) {
+    await setDoc(ref, { prof: tip.prof, professor: tip.professor, ...(tip.course ? { course: tip.course } : {}), ...(tip.term ? { term: tip.term } : {}), tags: tip.tags ?? [], /* always a list: production 0.5.3 loops over it unguarded, and shares this database */ ...(tip.rec ? { rec: tip.rec } : {}), ...(Object.keys(tip.notas ?? {}).length ? { notas: tip.notas } : {}), ...(tip.comment ? { comment: tip.comment } : {}), ...(tip.firma ? { firma: tip.firma } : {}), updated: serverTimestamp() });
   } else await deleteDoc(ref);
 }
 

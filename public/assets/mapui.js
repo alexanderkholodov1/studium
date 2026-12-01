@@ -7,6 +7,7 @@
 // - selection of one or many nodes, with what can be done with them;
 // - the panel: a node, a selection, a route or a path.
 // Active filters show as chips in the corner; «¿Para qué sirve?» and «Créditos» sit in the other, like a map's credits.
+import { tape } from './wip.js';
 import { GraphView, upcoming } from './graph.js';
 import { routeTo, routeLayout, pathBetween, neighbourhood, readAsk, mapIndex, askInstructions, readAskAnswer } from './route.js';
 import { keyOf, themeStyle, THEMES } from './themes.js';
@@ -201,12 +202,12 @@ function setLens(id) {
   }
   if (lens === 'timeline') {
     const c = pickedCourse();
-    if (!c) { lens = 'normal'; ctx.toast('Elige primero una materia: tócala en el mapa o búscala.'); }
+    if (!c) { lens = 'normal'; ctx.toast('Elige primero una materia: tócala en el grafo o búscala.'); }
     else startTimeline(c);
   } else if (special?.kind === 'timeline') special = null;
   if (lens === 'career' && !F.career) {
     const career = graph().nodes.find((n) => n.type === 'career');
-    if (career) F.career = career.id; else { lens = 'normal'; ctx.toast('Todavía no hay una malla en el mapa: apórtala en «Aportar».'); }
+    if (career) F.career = career.id; else { lens = 'normal'; ctx.toast('Todavía no hay una malla en el grafo: súmala en «Estudia».'); }
   }
   if (lens !== 'career' && F.career && LENSES[id] && id !== 'career') F.career = '';
   keep();
@@ -315,7 +316,7 @@ function renderRoute() {
     ${r.notes.map((x) => `<p class="note">${esc(x)}</p>`).join('')}
     <div class="actions"><button class="button primary" data-route-guide>Crear una guía con esta ruta</button></div>
     <div class="route-opts">
-      <label class="toggle small"><input type="checkbox" data-route-rest ${F.routeRest ? 'checked' : ''}><span class="knob"></span>Ver el resto del mapa, tenue</label>
+      <label class="toggle small"><input type="checkbox" data-route-rest ${F.routeRest ? 'checked' : ''}><span class="knob"></span>Ver el resto del grafo, tenue</label>
       <label class="toggle small"><input type="checkbox" data-route-missing ${F.routeMissing ? 'checked' : ''}><span class="knob"></span>Solo lo que todavía no sé</label>
     </div>
     <ol class="route-steps">${[...bands].map(([b, steps]) => `<li><h3>${esc(r.bandLabels[b] ?? '')} <small>${steps.length}</small></h3><ul>${steps.map((s) => `<li class="${k.has(s.node.key) ? 'known' : ''}">
@@ -331,7 +332,7 @@ function routeForm(c = pickedCourse()) {
   const g = graph();
   const courses = g.courses.filter((x) => !x.planned).sort((a, b) => a.name.localeCompare(b.name, 'es'));
   const course = c ?? courses[0];
-  if (!course) { ctx.toast('El mapa todavía no tiene materias.'); return; }
+  if (!course) { ctx.toast('El grafo todavía no tiene materias.'); return; }
   const stages = (course.stageList ?? []).filter((s) => s.order != null);
   const el = $('#map-panel');
   el.innerHTML = `${closeButton()}<p class="kicker">Ruta de estudio</p><h2>¿Qué vas a rendir?</h2>
@@ -356,9 +357,9 @@ async function ask(text, withAI) {
   let answer = null;
   if (withAI && ai.ready()) {
     const status = $('#map-said');
-    status.hidden = false; status.textContent = 'Tu IA está leyendo el mapa…';
+    status.hidden = false; status.textContent = 'Tu IA está leyendo el grafo…';
     try {
-      const res = await ai.run({ system: askInstructions(), text: `Índice del mapa de Studium:\n\n${mapIndex(g)}\n\nPregunta: ${text}`, maxTokens: 1500, use: ai.choice('ask') });
+      const res = await ai.run({ system: askInstructions(), text: `Índice del grafo de Studium:\n\n${mapIndex(g)}\n\nPregunta: ${text}`, maxTokens: 1500, task: 'ask', use: ai.picked('ask', $('#map-drawer')) });
       answer = readAskAnswer(g, res.text);
     } catch (error) { ctx.toast(error.message || 'Tu IA no respondió; respondo yo.'); }
     status.hidden = true;
@@ -396,7 +397,7 @@ function renderPath() {
   const el = $('#map-panel');
   el.innerHTML = `${closeButton()}<p class="kicker">Camino</p><h2>${esc(special.label)}</h2>${say ? `<p class="said">${esc(say)}</p>` : ''}
     <ol class="path">${p.map((n) => `<li><button class="link" data-node="${esc(n.id)}">${esc(n.name)}</button> <small class="muted">${esc({ concept: 'concepto', course: 'materia', guide: 'guía' }[n.type] ?? '')}</small></li>`).join('')}</ol>
-    <div class="actions"><button class="button ghost" data-route-to-selection>Ruta hasta ${esc(p.at(-1).name)}</button><button class="link" data-clear-special>Volver al mapa</button></div>`;
+    <div class="actions"><button class="button ghost" data-route-to-selection>Ruta hasta ${esc(p.at(-1).name)}</button><button class="link" data-clear-special>Volver al grafo</button></div>`;
   el.removeAttribute('style');
   el.hidden = false;
 }
@@ -413,7 +414,7 @@ function search(text) {
   const out = [];
   const wordsIn = q.split('-').length;
   if (wordsIn >= 2) {
-    out.push({ kind: 'ask', label: `Preguntarle al mapa: «${text.trim()}»`, ai: false });
+    out.push({ kind: 'ask', label: `Preguntarle al grafo: «${text.trim()}»`, ai: false });
     if (ai.ready()) out.push({ kind: 'ask', label: `Preguntarle a tu IA (${ai.WAYS[ai.choice('ask').provider]?.name ?? 'IA'})`, ai: true });
   }
   for (const c of g.courses) if (has(c.name) || has(c.code)) out.push({ kind: 'node', node: c, label: c.name, tag: 'Materia' });
@@ -422,7 +423,7 @@ function search(text) {
   for (const n of g.nodes.filter((x) => x.type === 'guide' && has(x.name)).slice(0, 3)) out.push({ kind: 'node', node: n, label: n.name, tag: `Guía · ${n.course.name}` });
   const profs = [...new Set(g.courses.flatMap((c) => [...c.professors.keys()]))].filter(has);
   for (const p of profs.slice(0, 3)) out.push({ kind: 'prof', label: p, tag: 'Profesor: filtrar' });
-  if (!out.length) out.push({ kind: 'ask', label: `Preguntarle al mapa: «${text.trim()}»`, ai: false });
+  if (!out.length) out.push({ kind: 'ask', label: `Preguntarle al grafo: «${text.trim()}»`, ai: false });
   results = out.slice(0, 12);
   active = 0;
   list.innerHTML = results.map((r, i) => `<li role="option" id="mr-${i}" aria-selected="${i === active}" data-i="${i}" class="${r.kind}"><span>${esc(r.label)}</span>${r.tag ? `<small>${esc(r.tag)}</small>` : ''}</li>`).join('');
@@ -477,12 +478,13 @@ function renderDrawer() {
       <select data-f-until><option value="">Todo</option>${stages.map((s) => `<option ${F.until === s.label ? 'selected' : ''}>${esc(s.label)}</option>`).join('')}</select></section>` : ''}
     ${profs.size ? `<section><h3>Profesor</h3><div class="opts">${[...profs].sort((a, b) => a[0].localeCompare(b[0], 'es')).map(([name, courses]) => check('professor', name, esc(name), F.professors.includes(name), `<small>${esc(courses.slice(0, 2).join(', '))}</small>`)).join('')}</div></section>` : ''}
     ${terms.length ? `<section><h3>Semestre académico</h3><div class="opts">${terms.map((x) => check('term', x, esc(termLabel(x)), F.terms.includes(x), `<small>${esc(x)}</small>`)).join('')}</div></section>` : ''}
+    ${ai.ready() ? `<section><h3>Tu IA, para preguntarle al grafo</h3>${ai.pickerHTML('ask')}${ai.promptHTML(askInstructions(), '', 'más el índice del grafo y tu pregunta')}</section>` : ''}
     <section><h3>De dónde viene</h3><div class="opts">${ctx.state.sources.map((s) => check('source', s.id, esc(s.name), F.sources.includes(s.id))).join('')}${check('source', 'community', 'Aportes de estudiantes', F.sources.includes('community'))}${check('source', 'mine', 'Lo que aporté yo', F.sources.includes('mine'))}</div></section>
     ${kinds.length ? `<section><h3>Tipo de material</h3><div class="opts">${kinds.map((k) => check('kind', k, esc(KINDS[k] ?? k), F.kinds.includes(k))).join('')}${check('kind', 'guide', 'Guías', F.kinds.includes('guide'))}</div></section>` : ''}
     <section><h3>Qué se ve</h3>
-      ${['guide', 'material', 'document', 'ghost', 'more'].map((k) => `<label class="toggle small"><input type="checkbox" data-f-show="${k}" ${F.show[k] ? 'checked' : ''}><span class="knob"></span>${{ guide: 'Guías', material: 'Materiales (exámenes, deberes, libros…)', document: 'Sílabos y documentos de la biblioteca', ghost: 'Conceptos mencionados que nadie explicó', more: 'Más nombres a la vez' }[k]}</label>`).join('')}
+      ${['guide', 'material', 'document', 'ghost', 'more'].map((k) => `<label class="toggle small"><input type="checkbox" data-f-show="${k}" ${F.show[k] ? 'checked' : ''}><span class="knob"></span>${{ guide: 'Guías', material: 'Materiales (exámenes, deberes, libros…)', document: 'Sílabos y otros documentos', ghost: 'Conceptos mencionados que nadie explicó', more: 'Más nombres a la vez' }[k]}</label>`).join('')}
       ${F.hidden.length ? `<p class="fine">${plural(F.hidden.length, 'elemento ocultado', 'elementos ocultados')} a mano. <button class="link" data-unhide>Mostrarlos</button></p>` : ''}</section>
-    <footer class="drawer-credits"><button class="link" data-map-info>¿Para qué sirve el mapa?</button><a class="link" href="#/fuentes">Créditos</a></footer>`;
+    <footer class="drawer-credits"><button class="link" data-map-info>¿Para qué sirve el grafo?</button><a class="link" href="#/fuentes">Créditos</a></footer>`;
 }
 function renderChips() {
   const el = $('#map-chips');
@@ -522,6 +524,9 @@ function renderCount() {
   const shown = view.active?.filter((n) => n.type === 'concept').length ?? 0;
   const all = graph().nodes.filter((n) => n.type === 'concept').length;
   el.textContent = shown === all ? plural(all, 'concepto', 'conceptos') : `${shown.toLocaleString('es')} de ${plural(all, 'concepto', 'conceptos')}`;
+  // The documents the community shared (syllabi, lab guides…) live inside the graph: their count on its button.
+  const docs = $('#map-docs-count'), n = ctx.state.library?.length ?? 0;
+  if (docs) { docs.hidden = !n; docs.textContent = n; }
 }
 function renderViews() {
   const el = $('#map-views');
@@ -599,12 +604,13 @@ function panel(n) {
     html = `<p class="kicker">${n.planned ? 'Materia de la malla' : 'Materia o competencia'}</p><h2>${esc(n.name)}</h2>
       <p class="muted">${esc([n.code, ...n.careers.map((c) => `${g.byId.get(c.career)?.name}, semestre ${c.semester}`)].filter(Boolean).join('. '))}</p>
       ${n.contributions.length ? `<p>${Object.entries(counts).map(([k, c]) => esc(countKind(k, c))).join(', ')}.${credit(n.sources)}</p>` : '<p class="muted">Nadie aportó material de esta materia todavía.</p>'}
+      ${n.documents?.length ? `<h3>Documentos <small>sílabos, guías de laboratorio…</small></h3><ul class="profs">${n.documents.map((d) => `<li><a class="link" href="${esc(d.url)}" target="_blank" rel="noopener noreferrer">${esc(d.title)}</a> <small class="muted">${esc(DOC_KINDS[d.kind] ?? 'Documento')}</small></li>`).join('')}</ul>` : ''}
       ${n.professors.size ? `<h3>Profesores</h3><ul class="profs">${[...n.professors].map(([p, terms]) => `<li><button class="link" data-prof="${esc(p)}">${esc(p)}</button>${terms.size ? ` <small class="muted">${esc([...terms].map(termLabel).join(', '))}</small>` : ''}</li>`).join('')}</ul>` : ''}
       ${stages.length ? `<h3>Evaluaciones <small>toca una para ver su ruta</small></h3><div class="stages">${stages.map((s) => `<button class="stage ${s.order == null ? 'loose' : ''}" data-stage="${esc(s.label)}" ${s.order == null ? 'disabled' : ''}><b>${esc(s.label)}</b><small>${plural(s.concepts.size, 'concepto', 'conceptos')}</small></button>`).join('')}</div>` : ''}
       <div class="actions">
         <button class="button primary" data-act="route">Trazar una ruta</button>
         <button class="button ghost" data-act="timeline">Línea de tiempo</button>
-        ${n.contributions.length || n.guides.length ? `<a class="button ghost" href="#/aportar/guia/${encodeURIComponent(n.id)}">Crear una guía</a>` : '<a class="button ghost" href="#/aportar">Aportar material</a>'}
+        ${n.contributions.length || n.guides.length ? `<a class="button ghost" href="#/estudiar/guia/${encodeURIComponent(n.id)}">Crear una guía</a>` : '<a class="button ghost" href="#/estudiar/escritorio">Soltar material en Estudiar</a>'}
       </div>
       ${nodeActions(n)}
       ${before.length ? `<h3>Se necesita antes</h3><div class="chips small">${chipsOf(before)}</div>` : ''}
@@ -624,6 +630,9 @@ function panel(n) {
     html = `<p class="kicker">${esc(KINDS[x.kind] ?? 'Material')}</p><h2>${esc(x.title)}</h2>
       <p class="muted">${esc([n.course.name, x.stage, x.professor, x.term && termLabel(x.term)].filter(Boolean).join(' · '))}</p>
       <p>${plural(x.data?.concepts?.length ?? 0, 'concepto', 'conceptos')}, ${plural(x.data?.questions?.length ?? 0, 'pregunta', 'preguntas')}, ${plural(x.data?.examples?.length ?? 0, 'ejemplo', 'ejemplos')}.${credit([x.source])}</p>
+      ${x.data?.context?.place || x.data?.context?.folder || x.data?.context?.tool ? `<p class="muted">${esc([x.data.context.place, x.data.context.tool, x.data.context.folder && `en «${x.data.context.folder}»`].filter(Boolean).join(' · '))}</p>` : ''}
+      ${x.data?.activity ? `<h3>La actividad</h3>${x.data.activity.objective ? `<p>${esc(x.data.activity.objective)}</p>` : ''}${x.data.activity.steps?.length ? `<p class="muted">${plural(x.data.activity.steps.length, 'paso', 'pasos')}</p>` : ''}` : ''}
+      ${x.data?.context?.files?.length ? `<h3>Archivos</h3><ul class="profs">${x.data.context.files.map((f) => `<li>${f.url ? `<a class="link" href="${esc(f.url)}" target="_blank" rel="noopener noreferrer">${esc(f.name)}</a>` : esc(f.name)} <small class="muted">${f.from === 'alumno' ? 'respuesta de un alumno' : 'lo dio el profe'}</small></li>`).join('')}</ul>` : ''}
       ${x.data?.style ? `<h3>Cómo evalúa</h3><p>${esc(x.data.style)}</p>` : ''}
       ${x.data?.source?.title ? `<p class="muted">${esc([x.data.source.title, x.data.source.author, x.data.source.chapter].filter(Boolean).join(', '))}</p>` : ''}
       <div class="actions"><button class="button ghost" data-act="select-taught">Ver sus conceptos</button></div>
@@ -696,7 +705,7 @@ function guideFrom(concepts, r) {
     course: course?.name ?? '', code: course?.code ?? '', title: r?.stage?.label ?? '', professor: r?.professor ?? '', term: r?.term ?? '', graph: true,
     route: { keys: concepts.map((n) => n.key), label: r ? `${r.stage ? `hasta ${r.stage.label}` : 'completa'}` : '', bands: r ? Object.fromEntries(r.steps.map((s) => [s.node.key, r.bandLabels[s.band]])) : null },
   });
-  location.hash = '#/aportar/guia';
+  location.hash = '#/estudiar/guia';
 }
 
 /* ---------- mounting ---------- */
@@ -752,7 +761,10 @@ function setup() {
   });
   document.addEventListener('click', (e) => { if (!e.target.closest('#map-views, #map-view-open')) $('#map-views').hidden = true; });
   $('#map-route-open').addEventListener('click', () => routeForm());
-  $('#map-grow').addEventListener('click', () => view.playGrowth());
+  // With nothing in the map yet, the button says so instead of doing nothing (the audit of 2026-11-30).
+  $('#map-grow').addEventListener('click', () => { if (!view.nodes?.length && document.querySelector('#view-map .map-empty:not([hidden]), #map-empty:not([hidden])')) { ctx.toast('El grafo todavía está vacío: crece con cada aporte.'); return; } view.playGrowth(); });
+  // Escape closes the filters, as any panel.
+  addEventListener('keydown', (e) => { const d = $('#map-drawer'); if (e.key === 'Escape' && d && !d.hidden) { d.hidden = true; $('#map-filters-open').setAttribute('aria-expanded', 'false'); $('#map-filters-open').focus(); } });
   $('#map-fit').addEventListener('click', () => view.fit());
   $('#map-zoom-in').addEventListener('click', () => view.zoomBy(1.3));
   $('#map-zoom-out').addEventListener('click', () => view.zoomBy(0.77));
@@ -851,6 +863,12 @@ function setup() {
 // Opens the map (and a node, or a route: «ruta/<course>/<evaluation>»).
 export function openMap(arg = '') {
   if (!view) setup();
+  // What the graph does not do yet, said on it (closed for this visit with ×).
+  const wipBox = $('#map-wip');
+  if (wipBox && !wipBox.childElementCount && sessionStorage.getItem('studium-map-wip') !== 'off') {
+    wipBox.innerHTML = `${tape("Pronto el grafo de conocimiento crecerá con cada guía de estudio, cada trabajo y cada archivo que subas, si tú quieres. Hoy crece con los aportes y las guías publicadas en Guías.")}<button type="button" class="map-wip-x" aria-label="Cerrar">×</button>`;
+    wipBox.querySelector('.map-wip-x').onclick = () => { wipBox.innerHTML = ''; try { sessionStorage.setItem('studium-map-wip', 'off'); } catch { /* this time */ } };
+  }
   const g = graph();
   const empty = !g.nodes.length;
   $('#map-empty').hidden = !empty;
@@ -867,6 +885,15 @@ export function openMap(arg = '') {
   if (head === 'ruta' && courseId) {
     const c = g.byId.get(decodeURIComponent(courseId));
     if (c) setTimeout(() => startRoute({ course: c, stage: stage ? decodeURIComponent(stage).replace(/-/g, ' ') : null }), 300);
+    return;
+  }
+  // «nuevo:<ids>»: what the person just published, the graph growing with it, then its first piece in view.
+  if (head.startsWith('nuevo:')) {
+    const fresh = head.slice(6).split(',').map((id) => g.byId.get(`material:${decodeURIComponent(id)}`)).filter(Boolean);
+    if (!fresh.length) { ctx.toast('Lo que publicaste aparecerá en el grafo en cuanto se actualice.'); return; }
+    if (!F.show.material) { F.show.material = true; keep(); compute(); }
+    setTimeout(() => view.playGrowth(3600), 200);
+    setTimeout(() => { view.select(fresh[0], { fly: true }); ctx.toast(fresh.length === 1 ? 'Esto es lo que sumaste.' : `Sumaste ${fresh.length} cosas: esta es la primera.`); }, 4000);
     return;
   }
   const node = arg && g.byId.get(arg);

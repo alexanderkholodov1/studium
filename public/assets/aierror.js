@@ -22,6 +22,12 @@ const SECOND = 1000;
 const MINUTE = 60 * SECOND;
 
 // The next midnight in a time zone: Gemini's daily limits reset at midnight in California, OpenRouter's in UTC.
+// A moment said in the person's own time: «hoy a las 3:00», «mañana a las 2:00».
+export function when(ms) {
+  const d = new Date(ms); const n = new Date();
+  const day = d.toDateString() === n.toDateString() ? 'hoy' : d.getDate() === new Date(n.getTime() + 864e5).getDate() ? 'mañana' : d.toLocaleDateString('es-EC', { weekday: 'long' });
+  return `${day} a las ${d.toLocaleTimeString('es-EC', { hour: 'numeric', minute: '2-digit' })} (tu hora)`;
+}
 export function nextMidnight(timeZone = 'UTC', now = Date.now()) {
   const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: 'numeric', day: 'numeric' })
     .formatToParts(new Date(now)).filter((p) => p.type !== 'literal').map((p) => [p.type, Number(p.value)]));
@@ -56,7 +62,7 @@ const NO_API = 'Una suscripción de claude.ai, gratis o Pro, no incluye la API. 
 
 // way: which connection failed ('anthropic', 'openai', 'gemini', 'openrouter', 'puter', 'bridge:<engine>').
 // status: HTTP status (0 when there was no connection). message: the provider's own text. body: its error body.
-export function classify({ way = '', status = 0, message = '', body = null, headers = null, now = Date.now() } = {}) {
+export function classify({ way = '', status = 0, message = '', body = null, headers = null, now = Date.now(), model = '' } = {}) {
   const text = `${message} ${flat(body)}`;
   const opts = (kind, retryAt = 0) => ({ kind, retryAt, way });
   const bridge = way.startsWith('bridge:');
@@ -75,6 +81,8 @@ export function classify({ way = '', status = 0, message = '', body = null, head
         : new AIError(said || 'Tu suscripción llegó a su límite de uso por ahora.', opts('rate', now + 5 * MINUTE));
     }
     if (status === 413) return new AIError('Esta parte es demasiado grande para el puente.', opts('job'));
+    // 499: «cancelled» is the person's own «Detener»; any other end before finishing is said as it was, with its box.
+    if (status === 499) return new AIError(said || 'Se detuvo antes de terminar.', opts(code === 'cancelled' ? 'cancel' : 'job'));
     if (status === 504 || status >= 500) return new AIError(said || 'Tu IA tardó demasiado o falló en tu computadora.', opts('transient'));
     return new AIError(said || `El puente respondió con un error (${status}).`, opts('job'));
   }
@@ -83,7 +91,7 @@ export function classify({ way = '', status = 0, message = '', body = null, head
 
   if (way === 'anthropic') {
     if (/credit balance is too low|purchase credits|billing/i.test(text)) return new AIError(`Tu cuenta de la API de Anthropic no tiene saldo. ${NO_API}`, opts('account'));
-    if (status === 529 || /overloaded/i.test(text)) return new AIError('Claude está saturado en este momento. Studium vuelve a probar en un rato.', opts('transient'));
+    if (status === 529 || /overloaded/i.test(text)) return new AIError('Claude está saturado en este momento. Pídelo otra vez en unos minutos.', opts('transient'));
   }
   if (way === 'openai' && /insufficient_quota|exceeded your current quota|billing/i.test(text)) {
     return new AIError('Tu cuenta de la API de OpenAI no tiene saldo. Una suscripción de ChatGPT no incluye la API: puedes usar Codex con el puente, Gemini gratis, OpenRouter o Puter, o hacerlo por chat.', opts('account'));
@@ -100,15 +108,21 @@ export function classify({ way = '', status = 0, message = '', body = null, head
   if (status === 413) return new AIError('Esta parte es demasiado grande para tu IA. Prueba con menos páginas.', opts('job'));
 
   if (status === 429) {
+    // Gemini answers 429 «per day, limit: 0» for a model with no free use at all: that is not a used-up day.
+    if (way === 'gemini' && /limit:\s*0\b/i.test(text)) {
+      return new AIError(`El modelo ${model || 'elegido'} no tiene uso gratis en tu cuenta de Gemini. Elige un modelo «flash», que sí lo tiene.`, opts('model'));
+    }
     if (way === 'gemini' && /PerDay|per day|daily/i.test(text)) {
-      return new AIError('Usaste los pedidos gratis de hoy en Gemini. Se renuevan a medianoche de California.', opts('daily', nextMidnight('America/Los_Angeles', now)));
+      const at = nextMidnight('America/Los_Angeles', now);
+      return new AIError(`Usaste los pedidos gratis de hoy de ${model || 'este modelo'} en Gemini. Se renuevan ${when(at)}. Mientras tanto puedes elegir otro modelo u otra IA.`, opts('daily', at));
     }
     if (way === 'openrouter' && /per[- ]day|free-models-per-day|daily/i.test(text)) {
-      return new AIError('Usaste los pedidos gratis de hoy en OpenRouter. Se renuevan a medianoche UTC.', opts('daily', nextMidnight('UTC', now)));
+      const at = nextMidnight('UTC', now);
+      return new AIError(`Usaste los pedidos gratis de hoy en OpenRouter. Se renuevan ${when(at)}. Mientras tanto puedes elegir otra IA.`, opts('daily', at));
     }
     const wait = retryAfterOf(headers) || delayOf(body?.error?.details?.find?.((d) => d.retryDelay)?.retryDelay) || delayOf(text.match(/retry in ([\d.]+\s*m?s)/i)?.[1]) || 30 * SECOND;
-    return new AIError('Tu IA pidió una pausa: demasiados pedidos seguidos. Studium espera y sigue solo.', opts('rate', now + Math.min(wait, 30 * MINUTE)));
+    return new AIError('Tu IA pidió una pausa: demasiados pedidos seguidos. Espera un momento y pídelo otra vez.', opts('rate', now + Math.min(wait, 30 * MINUTE)));
   }
-  if (status >= 500) return new AIError('Tu IA está con problemas en este momento. Studium vuelve a probar en un rato.', opts('transient'));
+  if (status >= 500) return new AIError('Tu IA está con problemas en este momento. Pídelo otra vez en unos minutos, o elige otra IA.', opts('transient'));
   return new AIError(`Tu IA respondió: ${String(message || flat(body)).slice(0, 220)}`, opts('job'));
 }

@@ -113,6 +113,18 @@ function put(path, data, { stamp = 'updated', create = false, mask = null } = {}
 }
 const remove = (path) => ({ delete: `${base}/${path}` });
 const commit = (token, writes) => status(token, 'POST', ':commit', { writes });
+// The kept copy of an item as it is now (the rules demand one before its owner changes or deletes it): read with the
+// administrator's token, written as versions/{id}__{collection}__{millis of its last change}.
+async function keep(col, docId, uid, action = 'replaced', over = {}) {
+  const current = await call(admin, 'GET', `${firestore}/${col}/${docId}`);
+  const ms = String(Date.parse(current.fields?.updated?.timestampValue ?? '') || 0);
+  const vid = `${docId}__${col}__${ms}`;
+  touched.add(`versions/${vid}`);
+  return { vid, write: {
+    update: { name: `${base}/versions/${vid}`, fields: { of: { stringValue: docId }, col: { stringValue: col }, uid: { stringValue: uid }, action: { stringValue: action }, data: { mapValue: { fields: { ...current.fields, ...over } } } } },
+    updateTransforms: [{ fieldPath: 'at', setToServerValue: 'REQUEST_TIME' }],
+  }, fields: current.fields };
+}
 // A list as the app asks for it (public documents only), or one that asks for everything.
 const where = (field, v) => ({ fieldFilter: { field: { fieldPath: field }, op: 'EQUAL', value: { stringValue: v } } });
 const list = (token, collection, filter) => status(token, 'POST', ':runQuery', { structuredQuery: { from: [{ collectionId: collection }], ...(filter ? { where: filter } : {}) } });
@@ -204,7 +216,31 @@ try {
   expect('student reads its own owner record', await status(s.token, 'GET', `/owners/${mine}`), 200);
   expect('student lists its own owner records', await list(s.token, 'owners', where('uid', s.uid)), 200);
   expect('student cannot list the owner records of another account', await list(s.token, 'owners', where('uid', c.uid)), 403);
-  expect('student changes its contribution', await commit(s.token, [put(`contributions/${mine}`, contribution({ title: 'cambiada' }))]), 200);
+  // History: a change or a deletion by the owner keeps the current version first; only its owner and the admins read it.
+  expect('changing a contribution without keeping its version is refused', await commit(s.token, [put(`contributions/${mine}`, contribution({ title: 'cambiada' }))]), 403);
+  const first = await keep('contributions', mine, s.uid);
+  expect('a kept version that is not an exact copy is refused', await commit(s.token, [(await keep('contributions', mine, s.uid, 'replaced', { title: { stringValue: 'falsa' } })).write, put(`contributions/${mine}`, contribution({ title: 'cambiada' }))]), 403);
+  expect('a kept version in the name of another owner is refused', await commit(s.token, [(await keep('contributions', mine, c.uid)).write, put(`contributions/${mine}`, contribution({ title: 'cambiada' }))]), 403);
+  expect('classmate cannot keep a version of it', await commit(c.token, [(await keep('contributions', mine, s.uid)).write]), 403);
+  expect('student changes its contribution, keeping its version', await commit(s.token, [first.write, put(`contributions/${mine}`, contribution({ title: 'cambiada' }))]), 200);
+  expect('student reads its kept version', await status(s.token, 'GET', `/versions/${first.vid}`), 200);
+  expect('student lists its kept versions', await list(s.token, 'versions', where('uid', s.uid)), 200);
+  expect('classmate cannot read the kept version', await status(c.token, 'GET', `/versions/${first.vid}`), 403);
+  expect('admin reads the kept version', await status(accounts.admin.token, 'GET', `/versions/${first.vid}`), 200);
+  expect('changing only who sees it needs no kept version', await commit(s.token, [put(`contributions/${mine}`, { visibility: 'private' }, { mask: ['visibility'] })]), 200);
+  expect('and back', await commit(s.token, [put(`contributions/${mine}`, { visibility: 'public' }, { mask: ['visibility'] })]), 200);
+  {
+    // The admin restores exactly the kept version, keeping the current one first.
+    const now = await keep('contributions', mine, s.uid, 'restored');
+    const { updated, ...old } = first.fields;
+    const restore = { update: { name: `${base}/contributions/${mine}`, fields: old }, updateTransforms: [{ fieldPath: 'updated', setToServerValue: 'REQUEST_TIME' }] };
+    touched.add(`restores/${mine}`);
+    expect('admin cannot restore without naming the version', await commit(accounts.admin.token, [now.write, restore]), 403);
+    const changed = { update: { name: `${base}/contributions/${mine}`, fields: { ...old, title: { stringValue: 'del admin' } } }, updateTransforms: [{ fieldPath: 'updated', setToServerValue: 'REQUEST_TIME' }] };
+    expect('admin cannot write anything else than the kept version', await commit(accounts.admin.token, [now.write, put(`restores/${mine}`, { contributions: first.vid }, { stamp: false }), changed]), 403);
+    expect('admin restores the kept version', await commit(accounts.admin.token, [now.write, put(`restores/${mine}`, { contributions: first.vid }, { stamp: false }), restore]), 200);
+    expect('classmate cannot restore anything', await commit(c.token, [put(`restores/${mine}`, { contributions: first.vid }, { stamp: false })]), 403);
+  }
   for (const [name, account] of [['otherDomain', accounts.otherDomain], ['lookalike', accounts.lookalike]]) {
     const theirs = appId();
     expect(`${name} cannot publish a contribution`, await commit(account.token, [
@@ -247,7 +283,7 @@ try {
     expect(`student publishes a contribution of kind ${kind}`, await commit(s.token, [
       put(`contributions/${other}`, contribution({ kind }), { create: true }), put(`owners/${other}`, owner(s.uid), { stamp: false, create: true })]), 200);
   }
-  expect('student makes its contribution private and leaves a removal record', await commit(s.token, [
+  expect('student makes its contribution private and leaves a removal record', await commit(s.token, [(await keep('contributions', full, s.uid)).write,
     put(`contributions/${full}`, contribution({ visibility: 'private', stage: 'Examen 2', source })), put(`removed/${full}`, {}, { stamp: 'at' })]), 200);
   expect('classmate cannot leave a removal record for it', await commit(c.token, [put(`removed/${full}`, {}, { stamp: 'at' })]), 403);
   expect('a removal record with other fields is refused', await commit(s.token, [put(`removed/${full}`, { why: 'x' }, { stamp: 'at' })]), 403);
@@ -286,7 +322,21 @@ try {
   expect('a guide without a catalog entry is refused', await commit(s.token, [
     put(`guides/${bare}`, guide(), { create: true }), put(`owners/${bare}`, owner(s.uid), { stamp: false, create: true })]), 403);
   expect('classmate cannot replace the guide', await commit(c.token, [put(`guides/${g}`, guide('<!doctype html><title>otra</title>'))]), 403);
-  expect('student replaces its guide', await commit(s.token, [put(`guides/${g}`, guide('<!doctype html><title>nueva</title>')), put(`catalog/${g}`, entry())]), 200);
+  expect('replacing a guide without keeping its version is refused', await commit(s.token, [put(`guides/${g}`, guide('<!doctype html><title>nueva</title>')), put(`catalog/${g}`, entry())]), 403);
+  const keptPage = await keep('guides', g, s.uid);
+  const keptEntry = await keep('catalog', g, s.uid);
+  expect('student replaces its guide, keeping both parts', await commit(s.token, [keptPage.write, keptEntry.write,
+    put(`guides/${g}`, guide('<!doctype html><title>nueva</title>')), put(`catalog/${g}`, entry())]), 200);
+  {
+    const back = (k, col) => { const { updated, ...old } = k.fields; return { update: { name: `${base}/${col}/${g}`, fields: old }, updateTransforms: [{ fieldPath: 'updated', setToServerValue: 'REQUEST_TIME' }] }; };
+    touched.add(`restores/${g}`);
+    expect('admin cannot write a page that is not a kept version', await commit(accounts.admin.token, [(await keep('guides', g, s.uid, 'restored')).write,
+      put(`restores/${g}`, { guides: keptEntry.vid }, { stamp: false }), back(keptPage, 'guides')]), 403);
+    expect('admin restores one part, exactly as kept', await commit(accounts.admin.token, [(await keep('guides', g, s.uid, 'restored')).write,
+      put(`restores/${g}`, { guides: keptPage.vid }, { stamp: false }), back(keptPage, 'guides')]), 200);
+    expect('admin restores both parts of a guide', await commit(accounts.admin.token, [(await keep('guides', g, s.uid, 'restored')).write, (await keep('catalog', g, s.uid, 'restored')).write,
+      put(`restores/${g}`, { guides: keptPage.vid, catalog: keptEntry.vid }, { stamp: false }), back(keptPage, 'guides'), back(keptEntry, 'catalog')]), 200);
+  }
   expect('student cannot keep the entry while deleting the guide', await commit(s.token, [remove(`guides/${g}`)]), 403);
   const signed2 = appId();
   expect('student publishes a guide signed with its name and the AI that made it', await commit(s.token, [
@@ -298,8 +348,13 @@ try {
     put(`guides/${oddAi}`, guide(), { create: true }),
     put(`catalog/${oddAi}`, entry('public', { ai: { provider: 'skynet', model: 'x' } }), { create: true }),
     put(`owners/${oddAi}`, owner(s.uid), { stamp: false, create: true })]), 403);
-  expect('student deletes its guide', await commit(s.token, [remove(`guides/${g}`), remove(`catalog/${g}`), remove(`owners/${g}`)]), 200);
-  expect('student deletes its contribution', await commit(s.token, [remove(`contributions/${mine}`), remove(`owners/${mine}`)]), 200);
+  expect('deleting a contribution without keeping it is refused', await commit(s.token, [remove(`contributions/${mine}`), remove(`owners/${mine}`)]), 403);
+  expect('student deletes its guide, keeping it', await commit(s.token, [(await keep('guides', g, s.uid, 'deleted')).write, (await keep('catalog', g, s.uid, 'deleted')).write,
+    remove(`guides/${g}`), remove(`catalog/${g}`), remove(`owners/${g}`)]), 200);
+  const gone = await keep('contributions', mine, s.uid, 'deleted');
+  expect('student deletes its contribution, keeping it', await commit(s.token, [gone.write, remove(`contributions/${mine}`), remove(`owners/${mine}`)]), 200);
+  expect('student still reads what it deleted', await status(s.token, 'GET', `/versions/${gone.vid}`), 200);
+  expect('student deletes its kept version for good', await commit(s.token, [remove(`versions/${gone.vid}`)]), 200);
   // The person's own space
   const profile = (extra = {}) => ({ mode: 'metas', ambience: 'jugueton', sound: true, theme: 'dark', semester: 7, career: 'Carrera de prueba',
     nickname: 'Prueba', goals: [{ id: 'a1', text: 'Terminar la guía', done: false }], progress: { [adminGuide]: 'done' }, ...extra });
@@ -309,8 +364,109 @@ try {
   expect('classmate cannot write the profile of another account', await commit(c.token, [put(`profiles/${s.uid}`, profile())]), 403);
   expect('a profile with an unknown ambience is refused', await commit(s.token, [put(`profiles/${s.uid}`, profile({ ambience: 'neon' }))]), 403);
   expect('a profile with other fields is refused', await commit(s.token, [put(`profiles/${s.uid}`, profile({ email: s.email }))]), 403);
+  expect('student saves its career and the classes it passed', await commit(s.token, [put(`profiles/${s.uid}`, profile({ malla: '1CMP', passed: ['MAT 1201', 'CMP 4004E', 'OPT 1'] }))]), 200);
+  expect('student saves its enrollment planner', await commit(s.token, [put(`profiles/${s.uid}`, profile({ planner: { cursando: ['CMP 4005'], minors: ['analisis-de-datos'], prio: { 'QUI 1003': 1 }, profs: { 'egas proano david': 1 }, comfort: { max: 16, start: 510, prefer: 'dias' } } }))]), 200);
+  expect('a planner with other fields is refused', await commit(s.token, [put(`profiles/${s.uid}`, profile({ planner: { grades: { 'MAT 1201': 'A' } } }))]), 403);
+  expect('a career code with other characters is refused', await commit(s.token, [put(`profiles/${s.uid}`, profile({ malla: '1cmp/../x' }))]), 403);
+  expect('more than 150 passed classes is refused', await commit(s.token, [put(`profiles/${s.uid}`, profile({ passed: Array.from({ length: 151 }, (_, i) => `MAT ${1000 + i}`) }))]), 403);
   expect('student saves its courses, interests and known concepts', await commit(s.token, [put(`profiles/${s.uid}`, profile({ courses: ['redes-de-computadores'], interests: ['area:redes'], known: ['subred', 'vlan'] }))]), 200);
+  expect('student saves its to-dos', await commit(s.token, [put(`profiles/${s.uid}`, profile({ todos: [{ id: 't1', text: 'Leer el capítulo 3', done: false, due: '2026-11-25T15:00', cls: 'abc123', label: 'Redes' }] }))]), 200);
+  expect('student saves its plan for next semester', await commit(s.token, [put(`profiles/${s.uid}`, profile({ plan: ['CMP 4005', 'MAT 2203'] }))]), 200);
+  expect('a plan of more than 12 classes is refused', await commit(s.token, [put(`profiles/${s.uid}`, profile({ plan: Array.from({ length: 13 }, (_, i) => `MAT ${1000 + i}`) }))]), 403);
+  expect('more than 80 to-dos is refused', await commit(s.token, [put(`profiles/${s.uid}`, profile({ todos: Array.from({ length: 81 }, (_, i) => ({ id: `t${i}`, text: 'x', done: false })) }))]), 403);
   expect('a profile whose known concepts are not a list is refused', await commit(s.token, [put(`profiles/${s.uid}`, profile({ known: 'subred' }))]), 403);
+  expect('student keeps its drafts of «Crea tu guía»', await commit(s.token, [put(`drafts/${s.uid}`, { material: { course: 'Redes' }, guide: { course: 'Cálculo II', level: 'standard' } })]), 200);
+  expect('student reads its drafts', await status(s.token, 'GET', `/drafts/${s.uid}`), 200);
+  // An admin manages Studium, not people's private things: no admin path reads them.
+  expect('an admin cannot read the drafts of a member', await status(accounts.admin.token, 'GET', `/drafts/${s.uid}`), 403);
+  expect('an admin cannot read the profile of a member', await status(accounts.admin.token, 'GET', `/profiles/${s.uid}`), 403);
+  expect('an admin cannot read the schedule of a member', await status(accounts.admin.token, 'GET', `/schedules/${s.uid}`), 403);
+  expect('an admin cannot list the drafts', await list(accounts.admin.token, 'drafts'), 403);
+  expect('an admin cannot list the profiles', await list(accounts.admin.token, 'profiles'), 403);
+  expect('an admin cannot list the vaults', await list(accounts.admin.token, 'vaults'), 403);
+  expect('classmate cannot read the drafts of another account', await status(c.token, 'GET', `/drafts/${s.uid}`), 403);
+  expect('classmate cannot write the drafts of another account', await commit(c.token, [put(`drafts/${s.uid}`, { guide: {} })]), 403);
+  expect('drafts with other fields are refused', await commit(s.token, [put(`drafts/${s.uid}`, { notes: 'x' })]), 403);
+  // The encrypted keys: only their owner.
+  {
+    const box = (extra = {}) => ({ salt: 'c2FsdA==', iter: 600000, iv: 'aXY=', data: 'ZGF0YQ==', ...extra });
+    expect('student keeps its encrypted keys', await commit(s.token, [put(`vaults/${s.uid}`, box())]), 200);
+    expect('student reads its encrypted keys', await status(s.token, 'GET', `/vaults/${s.uid}`), 200);
+    expect('classmate cannot read the keys of another', await status(c.token, 'GET', `/vaults/${s.uid}`), 403);
+    expect('an admin cannot read the keys of a member', await status(accounts.admin.token, 'GET', `/vaults/${s.uid}`), 403);
+    expect('classmate cannot write the keys of another', await commit(c.token, [put(`vaults/${s.uid}`, box())]), 403);
+    expect('keys with another field are refused', await commit(s.token, [put(`vaults/${s.uid}`, box({ plain: 'sk-x' }))]), 403);
+    expect('too few rounds are refused', await commit(s.token, [put(`vaults/${s.uid}`, box({ iter: 1000 }))]), 403);
+    expect('student deletes its encrypted keys', await commit(s.token, [remove(`vaults/${s.uid}`)]), 200);
+  }
+  // «Yo quiero»: each person counts once, the counter and the mark change together.
+  {
+    await call(admin, 'POST', `${firestore}:commit`, { writes: [remove('wants/grupos'), remove(`wanted/grupos__${s.uid}`), remove(`wanted/grupos__${c.uid}`)] });
+    const want = (who, n) => commit(who.token, [put('wants/grupos', { count: n }, { stamp: false }), put(`wanted/grupos__${who.uid}`, { idea: 'grupos' }, { stamp: false, create: true })]);
+    const unwant = (who, n) => commit(who.token, [put('wants/grupos', { count: n }, { stamp: false }), remove(`wanted/grupos__${who.uid}`)]);
+    expect('student wants an idea', await want(s, 1), 200);
+    expect('student cannot want it twice', await want(s, 2), 403);
+    expect('classmate wants it too', await want(c, 2), 200);
+    expect('a count without its mark is refused', await commit(s.token, [put('wants/grupos', { count: 3 }, { stamp: false })]), 403);
+    expect('a mark in the name of another account is refused', await commit(s.token, [put('wants/grupos', { count: 3 }, { stamp: false }), put(`wanted/grupos__${accounts.admin.uid}`, { idea: 'grupos' }, { stamp: false, create: true })]), 403);
+    expect('an unknown idea is refused', await commit(s.token, [put('wants/spam', { count: 1 }, { stamp: false }), put(`wanted/spam__${s.uid}`, { idea: 'spam' }, { stamp: false, create: true })]), 403);
+    expect('student reads the count', await status(s.token, 'GET', '/wants/grupos'), 200);
+    expect('student reads its own mark', await status(s.token, 'GET', `/wanted/grupos__${s.uid}`), 200);
+    expect('student cannot read the mark of another', await status(s.token, 'GET', `/wanted/grupos__${c.uid}`), 403);
+    expect('student takes its «Yo quiero» back', await unwant(s, 1), 200);
+    expect('the count cannot drop without a mark', await unwant(s, 0), 403);
+    expect('otherDomain cannot want', await want(accounts.otherDomain, 2), 403);
+  }
+  // Lessons from a correction (aprendizajes): proposed «pendiente» by a member, reviewed by an admin; the approved ones
+  // read by every member.
+  {
+    const lesson = (extra = {}) => ({ texto: 'Ve directo a lo que se enseña.', porque: 'El estudiante perdió tiempo.', de: 'Sus palabras', guia: 'g1', titulo: 'Examen', kind: 'estudio', by: s.uid, status: 'pendiente', ...extra });
+    const l1 = `${tag}-ap1`;
+    expect('student proposes a lesson', await commit(s.token, [put(`aprendizajes/${l1}`, lesson(), { stamp: 'created', create: true })]), 200);
+    expect('a lesson already approved by its author is refused', await commit(s.token, [put(`aprendizajes/${tag}-ap2`, lesson({ status: 'aprobado' }), { stamp: 'created', create: true })]), 403);
+    expect('a lesson in the name of another account is refused', await commit(s.token, [put(`aprendizajes/${tag}-ap3`, lesson({ by: c.uid }), { stamp: 'created', create: true })]), 403);
+    expect('a lesson with an unknown field is refused', await commit(s.token, [put(`aprendizajes/${tag}-ap4`, lesson({ extra: 'x' }), { stamp: 'created', create: true })]), 403);
+    expect('a member cannot read a lesson still pending', await status(c.token, 'GET', `/aprendizajes/${l1}`), 403);
+    expect('a member cannot list every lesson', await list(c.token, 'aprendizajes'), 403);
+    expect('its author cannot approve it', await commit(s.token, [put(`aprendizajes/${l1}`, { status: 'aprobado' }, { stamp: 'reviewed', mask: ['status'] })]), 403);
+    expect('admin reads the lesson', await status(accounts.admin.token, 'GET', `/aprendizajes/${l1}`), 200);
+    expect('admin edits and approves it', await commit(accounts.admin.token, [put(`aprendizajes/${l1}`, { texto: 'Ve directo a lo que se enseña: lo que se aprenderá, plegado.', status: 'aprobado' }, { stamp: 'reviewed', mask: ['texto', 'status'] })]), 200);
+    expect('admin cannot change who proposed it', await commit(accounts.admin.token, [put(`aprendizajes/${l1}`, { by: accounts.admin.uid }, { stamp: 'reviewed', mask: ['by'] })]), 403);
+    expect('members list the approved lessons', await list(c.token, 'aprendizajes', where('status', 'aprobado')), 200);
+    expect('a member reads an approved lesson', await status(c.token, 'GET', `/aprendizajes/${l1}`), 200);
+    expect('otherDomain cannot read the approved lessons', await list(accounts.otherDomain.token, 'aprendizajes', where('status', 'aprobado')), 403);
+    expect('a member cannot delete a lesson', await commit(s.token, [remove(`aprendizajes/${l1}`)]), 403);
+    expect('admin deletes a lesson', await commit(accounts.admin.token, [remove(`aprendizajes/${l1}`)]), 200);
+  }
+  // Feedback: written by its sender with its day's count, read by the sender and the admins, at most 10 a day.
+  {
+    const day = Math.floor(Date.now() / 86400000);
+    const fb = (extra = {}) => ({ uid: s.uid, kind: 'error', text: 'Algo falló', page: '#/estudia', status: 'nuevo', ...extra });
+    const send = (token, id, data, n, opts = {}) => commit(token, [put(`feedback/${id}`, data, { stamp: 'created', create: true }), put(`feedbackDay/${opts.uid ?? s.uid}`, { day, n }, { stamp: false })]);
+    await call(admin, 'POST', `${firestore}:commit`, { writes: [remove(`feedbackDay/${s.uid}`)] });
+    const f1 = `${tag}-fb1`;
+    expect('student sends feedback, counted for the day', await send(s.token, f1, fb(), 1), 200);
+    expect('student reads its feedback', await status(s.token, 'GET', `/feedback/${f1}`), 200);
+    expect('classmate cannot read the feedback of another account', await status(c.token, 'GET', `/feedback/${f1}`), 403);
+    expect('admin reads the feedback', await status(accounts.admin.token, 'GET', `/feedback/${f1}`), 200);
+    expect('feedback without its count is refused', await commit(s.token, [put(`feedback/${tag}-fb2`, fb(), { stamp: 'created', create: true })]), 403);
+    expect('a count that jumps is refused', await send(s.token, `${tag}-fb3`, fb(), 5), 403);
+    expect('feedback in the name of another account is refused', await send(s.token, `${tag}-fb4`, fb({ uid: c.uid }), 2), 403);
+    expect('feedback of an unknown kind is refused', await send(s.token, `${tag}-fb5`, fb({ kind: 'spam' }), 2), 403);
+    expect('feedback with an answer already is refused', await send(s.token, `${tag}-fb6`, fb({ answer: 'x' }), 2), 403);
+    expect('feedback with a picture that is not an image is refused', await send(s.token, `${tag}-fb7`, fb({ shot: 'javascript:alert(1)' }), 2), 403);
+    expect('feedback with its log and a picture', await send(s.token, `${tag}-fb8`, fb({ kind: 'ia', log: '[{"model":"x"}]', shot: 'data:image/jpeg;base64,AAAA' }), 2), 200);
+    expect('feedback with the largest picture allowed', await send(s.token, `${tag}-fb11`, fb({ shot: `data:image/jpeg;base64,${'A'.repeat(449000)}`, log: 'x'.repeat(149000) }), 3), 200);
+    expect('a picture over the limit is refused', await send(s.token, `${tag}-fb12`, fb({ shot: `data:image/jpeg;base64,${'A'.repeat(451000)}` }), 4), 403);
+    expect('an answer dated by the browser is refused', await commit(accounts.admin.token, [put(`feedback/${tag}-fb8`, { status: 'visto', answered: new Date(0) }, { stamp: false, mask: ['status', 'answered'] })]), 403);
+    expect('the sender cannot answer its own feedback', await commit(s.token, [put(`feedback/${f1}`, { status: 'resuelto' }, { stamp: false, mask: ['status'] })]), 403);
+    expect('admin answers the feedback', await commit(accounts.admin.token, [put(`feedback/${f1}`, { status: 'resuelto', answer: 'Gracias, arreglado' }, { stamp: 'answered', mask: ['status', 'answer'] })]), 200);
+    expect('admin cannot change what was sent', await commit(accounts.admin.token, [put(`feedback/${f1}`, { text: 'otra cosa' }, { stamp: false, mask: ['text'] })]), 403);
+    await call(admin, 'POST', `${firestore}:commit`, { writes: [put(`feedbackDay/${s.uid}`, { day, n: 10 }, { stamp: false })] });
+    expect('the eleventh of the day is refused', await send(s.token, `${tag}-fb9`, fb(), 11), 403);
+    expect('otherDomain cannot send feedback', await send(accounts.otherDomain.token, `${tag}-fb10`, fb({ uid: accounts.otherDomain.uid }), 1, { uid: accounts.otherDomain.uid }), 403);
+    expect('student deletes its feedback', await commit(s.token, [remove(`feedback/${f1}`)]), 200);
+  }
   expect('otherDomain cannot save a profile', await commit(accounts.otherDomain.token, [put(`profiles/${accounts.otherDomain.uid}`, profile())]), 403);
 
   // Thanks: only fixed, positive kinds
@@ -327,20 +483,67 @@ try {
   expect('student cannot delete the thanks of another account', await commit(s.token, [remove(`kudos/${adminGuide}__${c.uid}`)]), 403);
   expect('classmate takes back its thanks', await commit(c.token, [remove(`kudos/${adminGuide}__${c.uid}`)]), 200);
 
-  // What students know about a professor: fixed constructive tags, no free text
+  // A student's guide templates: theirs alone
+  {
+    const pid = appId();
+    const tpl = (owner, extra = {}) => ({ owner, name: 'Mi plantilla', css: ':root { --lb-accent: #c00 }', ...extra });
+    expect('a student keeps a guide template', await commit(s.token, [put(`plantillas/${pid}`, tpl(s.uid))]), 200);
+    expect('…reads it', await status(s.token, 'GET', `/plantillas/${pid}`), 200);
+    expect('…another student cannot read it', await status(c.token, 'GET', `/plantillas/${pid}`), 403);
+    expect('…nor change it', await commit(c.token, [put(`plantillas/${pid}`, tpl(c.uid))]), 403);
+    expect('a template in the name of another account is refused', await commit(c.token, [put(`plantillas/${appId()}`, tpl(s.uid))]), 403);
+    expect('a template over 100 000 characters is refused', await commit(s.token, [put(`plantillas/${appId()}`, tpl(s.uid, { css: 'a'.repeat(100001) }))]), 403);
+    expect('a template with more fields is refused', await commit(s.token, [put(`plantillas/${appId()}`, tpl(s.uid, { public: true }))]), 403);
+    expect('otherDomain cannot keep a template', await commit(accounts.otherDomain.token, [put(`plantillas/${appId()}`, tpl(accounts.otherDomain.uid))]), 403);
+    expect('the student deletes its template', await commit(s.token, [remove(`plantillas/${pid}`)]), 200);
+  }
+
+  // What students tell of a professor's teaching: recommendation, marks, tags (also critical), an anonymous comment
   const prof = `docente-${tag}`;
   const tip = (extra = {}) => ({ prof, professor: 'Docente de Prueba', course: 'Curso de prueba', tags: ['puntos-extra', 'asistencia'], ...extra });
   expect('student shares what it knows of a professor', await commit(s.token, [put(`tips/${prof}__${s.uid}`, tip())]), 200);
   expect('classmate lists the tips', await list(c.token, 'tips'), 200);
   expect('otherDomain cannot list the tips', await list(accounts.otherDomain.token, 'tips'), 403);
   expect('a tag that is not one of the fixed ones is refused', await commit(s.token, [put(`tips/${prof}__${s.uid}`, tip({ tags: ['es pésimo'] }))]), 403);
-  expect('a tip with a comment is refused', await commit(s.token, [put(`tips/${prof}__${s.uid}`, tip({ comment: 'texto' }))]), 403);
+  expect('a critical opinion, with marks and a comment, is accepted', await commit(s.token, [put(`tips/${prof}__${s.uid}`, tip({ tags: ['explica-poco', 'califica-duro'], rec: 'no', notas: { claridad: 2, examenes: 1, carga: 4, justicia: 2, trato: 3 }, comment: 'No lo recomiendo: los exámenes no se parecen a lo visto en clase.', term: '202610' }))]), 200);
+  expect('only a recommendation is enough (with an empty list of tags)', await commit(s.token, [put(`tips/${prof}__${s.uid}`, { prof, professor: 'Docente de Prueba', tags: [], rec: 'depende' })]), 200);
+  expect('an opinion without the list of tags is refused (production reads it unguarded)', await commit(s.token, [put(`tips/${prof}__${s.uid}`, { prof, professor: 'Docente de Prueba', rec: 'depende' })]), 403);
+  expect('an opinion that says nothing is refused', await commit(s.token, [put(`tips/${prof}__${s.uid}`, { prof, professor: 'Docente de Prueba', tags: [] })]), 403);
+  expect('a mark outside 1 to 5 is refused', await commit(s.token, [put(`tips/${prof}__${s.uid}`, tip({ notas: { claridad: 9 } }))]), 403);
+  expect('an unknown recommendation is refused', await commit(s.token, [put(`tips/${prof}__${s.uid}`, tip({ rec: 'jamás' }))]), 403);
+  expect('a comment with a link is refused', await commit(s.token, [put(`tips/${prof}__${s.uid}`, tip({ comment: 'mira www.ejemplo.com' }))]), 403);
+  expect('a comment with an e-mail is refused', await commit(s.token, [put(`tips/${prof}__${s.uid}`, tip({ comment: 'escríbele a profe@usfq.edu.ec' }))]), 403);
+  expect('a comment with a phone number is refused', await commit(s.token, [put(`tips/${prof}__${s.uid}`, tip({ comment: 'llama al 099 123 4567' }))]), 403);
+  expect('a comment over 600 characters is refused', await commit(s.token, [put(`tips/${prof}__${s.uid}`, tip({ comment: 'x'.repeat(601) }))]), 403);
+  expect('admin removes an opinion that crosses the line', await commit(accounts.admin.token, [remove(`tips/${prof}__${s.uid}`)]), 200);
+  expect('student shares it again', await commit(s.token, [put(`tips/${prof}__${s.uid}`, tip())]), 200);
+  // A class on its own, and a class with its professor (his words, 2026-11-29: «Clases», with variability).
+  const ck = `cosmos-${tag}`.toLowerCase();
+  const clase = (extra = {}) => ({ ck, course: 'Cosmos', rec: 'si', notas: { interes: 5, disfrute: 5, depende: 5 }, tags: ['salidas', 'cambia-profe'], ...extra });
+  expect('student tells of a class on its own', await commit(s.token, [put(`clases/${ck}__x__${s.uid}`, clase())]), 200);
+  expect('…and of the same class with its professor, professor tags and marks included', await commit(s.token, [put(`clases/${ck}__${prof}__${s.uid}`, clase({ prof, professor: 'Docente de Prueba', tags: ['salidas', 'explica-claro'], notas: { disfrute: 4, claridad: 5, depende: 4 }, comment: 'Cada profe la da distinta; con este hay salidas de campo.' }))]), 200);
+  expect('classmate reads the opinions of classes', await list(c.token, 'clases'), 200);
+  expect('a class opinion stored under another professor\'s id is refused', await commit(s.token, [put(`clases/${ck}__otro-profe__${s.uid}`, clase({ prof, professor: 'Docente de Prueba' }))]), 403);
+  expect('a class opinion in the name of another account is refused', await commit(c.token, [put(`clases/${ck}__x__${s.uid}`, clase())]), 403);
+  expect('a class mark outside 1 to 5 is refused', await commit(s.token, [put(`clases/${ck}__x__${s.uid}`, clase({ notas: { depende: 0 } }))]), 403);
+  expect('a class tag that is not one of the fixed ones is refused', await commit(s.token, [put(`clases/${ck}__x__${s.uid}`, clase({ tags: ['pésima'] }))]), 403);
+  expect('a class comment with a link is refused', await commit(s.token, [put(`clases/${ck}__x__${s.uid}`, clase({ comment: 'https://x.com' }))]), 403);
+  expect('classmate cannot delete another\'s class opinion', await commit(c.token, [remove(`clases/${ck}__x__${s.uid}`)]), 403);
+  expect('otherDomain cannot read the class opinions', await list(accounts.otherDomain.token, 'clases'), 403);
+  expect('student takes back its class opinion', await commit(s.token, [remove(`clases/${ck}__x__${s.uid}`)]), 200);
   expect('a professor name with a link is refused', await commit(s.token, [put(`tips/${prof}__${s.uid}`, tip({ professor: 'https://example.com' }))]), 403);
   expect('a tip in the name of another account is refused', await commit(c.token, [put(`tips/${prof}__${s.uid}`, tip())]), 403);
   expect('classmate cannot delete the tip of another account', await commit(c.token, [remove(`tips/${prof}__${s.uid}`)]), 403);
   expect('otherDomain cannot share a tip', await commit(accounts.otherDomain.token, [put(`tips/${prof}__${accounts.otherDomain.uid}`, tip())]), 403);
   expect('student takes back its tip', await commit(s.token, [remove(`tips/${prof}__${s.uid}`)]), 200);
   expect('student saves its language and avatar color', await commit(s.token, [put(`profiles/${s.uid}`, profile({ lang: 'en', avatar: 'red', name: 'Nombre de Prueba' }))]), 200);
+  // Signing an opinion (anonymous by default): only with one's own public name.
+  expect('an opinion signed with its own public name is accepted', await commit(s.token, [put(`tips/${prof}__${s.uid}`, tip({ firma: 'Nombre de Prueba', notas: { silabo: 4, ayuda: 5, flexible: 2 } }))]), 200);
+  expect('an opinion signed with another person name is refused', await commit(s.token, [put(`tips/${prof}__${s.uid}`, tip({ firma: 'Otra Persona' }))]), 403);
+  expect('a class opinion signed with its own public name is accepted', await commit(s.token, [put(`clases/${ck}__x__${s.uid}`, clase({ firma: 'Nombre de Prueba' }))]), 200);
+  expect('a mark nobody defined is refused', await commit(s.token, [put(`tips/${prof}__${s.uid}`, tip({ notas: { belleza: 5 } }))]), 403);
+  expect('student saves how it sees colors', await commit(s.token, [put(`profiles/${s.uid}`, profile({ vision: 'deutan' }))]), 200);
+  expect('an unknown way of seeing colors is refused', await commit(s.token, [put(`profiles/${s.uid}`, profile({ vision: 'rayos-x' }))]), 403);
   expect('a profile with an unknown avatar color is refused', await commit(s.token, [put(`profiles/${s.uid}`, profile({ avatar: 'purple' }))]), 403);
   const home = { deadlines: [{ id: 'd1', text: 'Entrega del proyecto', date: '2026-12-01', course: 'Redes' }], tiles: ['deadlines', 'notes:l', 'goals'],
     notes: 'El aula del examen es la 204.', links: [{ id: 'l1', label: 'Aula virtual', url: 'https://example.org' }], focus: { study: 50, rest: 10 }, bubbles: true };
@@ -350,6 +553,20 @@ try {
   expect('a focus timer outside its range is refused', await commit(s.token, [put(`profiles/${s.uid}`, profile({ focus: { study: 300, rest: 5 } }))]), 403);
   expect('a focus timer with other fields is refused', await commit(s.token, [put(`profiles/${s.uid}`, profile({ focus: { study: 25, rest: 5, nap: 60 } }))]), 403);
   expect('student deletes its profile', await commit(s.token, [remove(`profiles/${s.uid}`)]), 200);
+  // The person's schedule: private, options to compare, nothing shared yet.
+  const sched = (extra = {}) => ({ mine: { id: 'mine', name: 'Mi horario', classes: [] }, options: [{ id: 'o1', name: 'Borrador 1', classes: [{ id: 'c1', name: 'Redes', credits: 3, color: 'blue', slots: [{ d: 1, s: 870, e: 950 }] }] }], active: 0, term: '202620', share: [], ...extra });
+  expect('student saves its schedule', await commit(s.token, [put(`schedules/${s.uid}`, sched())]), 200);
+  expect('student reads its schedule', await status(s.token, 'GET', `/schedules/${s.uid}`), 200);
+  expect('classmate cannot read the schedule of another account', await status(c.token, 'GET', `/schedules/${s.uid}`), 403);
+  expect('classmate cannot write the schedule of another account', await commit(c.token, [put(`schedules/${s.uid}`, sched())]), 403);
+  expect('a schedule shared with someone is refused before friends exist', await commit(s.token, [put(`schedules/${s.uid}`, sched({ share: [c.uid] }))]), 403);
+  expect('a schedule with more than six options is refused', await commit(s.token, [put(`schedules/${s.uid}`, sched({ options: Array.from({ length: 7 }, (_, i) => ({ id: `o${i}`, name: 'X', classes: [] })) }))]), 403);
+  expect('a schedule pointing at an option it does not have is refused', await commit(s.token, [put(`schedules/${s.uid}`, sched({ active: 3 }))]), 403);
+  expect('a schedule with other fields is refused', await commit(s.token, [put(`schedules/${s.uid}`, sched({ email: s.email }))]), 403);
+  expect('a schedule whose term is not a term code is refused', await commit(s.token, [put(`schedules/${s.uid}`, sched({ term: 'segundo' }))]), 403);
+  expect('a schedule whose «mine» carries other fields is refused', await commit(s.token, [put(`schedules/${s.uid}`, sched({ mine: { id: 'mine', name: 'x', classes: [], email: s.email } }))]), 403);
+  expect('otherDomain cannot save a schedule', await commit(accounts.otherDomain.token, [put(`schedules/${accounts.otherDomain.uid}`, sched())]), 403);
+  expect('student deletes its schedule', await commit(s.token, [remove(`schedules/${s.uid}`)]), 200);
 
   // The library: course documents as links
   const shared = (extra = {}) => ({ course: 'Curso de prueba', kind: 'syllabus', title: 'Sílabo de prueba', url: 'https://drive.google.com/file/d/abc123/view', professor: 'Docente de Prueba', term: '202610', ...extra });
@@ -458,6 +675,199 @@ try {
     expect('otherDomain cannot count an egg', await commit(accounts.otherDomain.token, [put('eggs/portal', { count: 1 }, { stamp: false, create: true })]), 403);
     expect('student cannot read the counts', await status(s.token, 'GET', '/eggs/radio'), 403);
     expect('admin reads the counts', await list(A.token, 'eggs'), 200);
+    // The radio's stations: admins set them, members read them; an audio file goes in pieces of under 1 MB.
+    const st = { name: 'Prueba', freq10: 990, opens: 'radio', kind: 'audio', on: true, showCaption: false, audio: { pieces: 1, type: 'audio/mpeg', size: 4, name: 'a.mp3' } };
+    expect('admin sets a station', await commit(A.token, [put(`stations/t-${tag}`.toLowerCase(), st)]), 200);
+    expect('admin uploads a piece of its audio', await commit(A.token, [put(`stations/t-${tag}/audio/0`.toLowerCase(), { b: Buffer.from('abcd'), i: 0 }, { stamp: false })]), 200);
+    expect('a member reads the station', await status(s.token, 'GET', `/stations/t-${tag}`.toLowerCase()), 200);
+    expect('a member reads its audio', await status(s.token, 'GET', `/stations/t-${tag}/audio/0`.toLowerCase()), 200);
+    expect('a member cannot set a station', await commit(s.token, [put(`stations/m-${tag}`.toLowerCase(), st)]), 403);
+    expect('a member cannot upload audio', await commit(s.token, [put(`stations/t-${tag}/audio/1`.toLowerCase(), { b: Buffer.from('x'), i: 1 }, { stamp: false })]), 403);
+    expect('a station off the dial is refused', await commit(A.token, [put(`stations/t-${tag}`.toLowerCase(), { ...st, freq10: 1200 })]), 403);
+    expect('a station with an unknown field is refused', await commit(A.token, [put(`stations/t-${tag}`.toLowerCase(), { ...st, secret: 'x' })]), 403);
+    expect('a piece over 1 MB is refused', await commit(A.token, [put(`stations/t-${tag}/audio/2`.toLowerCase(), { b: Buffer.alloc(1000001), i: 2 }, { stamp: false })]), 403);
+    expect('otherDomain cannot read the stations', await status(accounts.otherDomain.token, 'GET', `/stations/t-${tag}`.toLowerCase()), 403);
+    // A secret's sound: admins upload it, members read it.
+    const snd = { name: 'grito.mp3', type: 'audio/mpeg', size: 4, pieces: 1 };
+    expect('admin sets the shout of the medic', await commit(A.token, [put('sounds/medic', snd)]), 200);
+    expect('admin uploads its audio', await commit(A.token, [put('sounds/medic/audio/0', { b: Buffer.from('abcd'), i: 0 }, { stamp: false })]), 200);
+    expect('a member reads it', await status(s.token, 'GET', '/sounds/medic/audio/0'), 200);
+    expect('a member cannot change it', await commit(s.token, [put('sounds/medic', snd)]), 403);
+    expect('an unknown sound is refused', await commit(A.token, [put(`sounds/${tag}`, snd)]), 403);
+  }
+
+  // «Trabajos»: an assignment, its group (joined with the invitation's code), its parts, milestones, progress and AI log.
+  {
+    const tid = appId();
+    const code = randomBytes(24).toString('base64url');
+    const stamped = (path, data, stamps, create = false) => {
+      touched.add(path);
+      return { update: { name: `${base}/${path}`, fields: fields(data) }, updateTransforms: stamps.map((f) => ({ fieldPath: f, setToServerValue: 'REQUEST_TIME' })), ...(create ? { currentDocument: { exists: false } } : {}) };
+    };
+    const trabajoDoc = (over = {}) => ({ title: 'Trabajo de prueba', course: 'Curso de prueba', group: 'Grupo 4', deadline: '2026-12-05T23:59', prefs: { tone: 'didactic', cards: true, note: 'Todo en inglés' }, parts: 3, owner: s.uid, code, statement: gz('enunciado'), encoding: 'gzip', ...over });
+    const at = (path) => `/trabajos/${tid}${path}`;
+    expect('a trabajo without its creator as member is refused', await commit(s.token, [stamped(`trabajos/${tid}`, trabajoDoc(), ['created', 'updated'], true)]), 403);
+    expect('student creates a trabajo, joining it in the same write', await commit(s.token, [
+      stamped(`trabajos/${tid}`, trabajoDoc(), ['created', 'updated'], true), stamped(`trabajos/${tid}/miembros/${s.uid}`, { name: 'Ana', code }, ['joined'], true)]), 200);
+    const forged = appId();
+    expect('a trabajo in someone else\'s name is refused', await commit(s.token, [
+      stamped(`trabajos/${forged}`, trabajoDoc({ owner: c.uid }), ['created', 'updated'], true), stamped(`trabajos/${forged}/miembros/${s.uid}`, { name: 'Ana', code }, ['joined'], true)]), 403);
+    expect('classmate cannot read a trabajo before joining', await status(c.token, 'GET', at('')), 403);
+    expect('classmate cannot join with a wrong code', await commit(c.token, [stamped(`trabajos/${tid}/miembros/${c.uid}`, { name: 'Bea', code: 'x'.repeat(32) }, ['joined'], true)]), 403);
+    expect('classmate cannot join someone else', await commit(c.token, [stamped(`trabajos/${tid}/miembros/${tag}`, { name: 'Otro', code }, ['joined'], true)]), 403);
+    expect('otherDomain cannot join even with the code', await commit(accounts.otherDomain.token, [stamped(`trabajos/${tid}/miembros/${accounts.otherDomain.uid}`, { name: 'X', code }, ['joined'], true)]), 403);
+    expect('classmate joins with the code', await commit(c.token, [stamped(`trabajos/${tid}/miembros/${c.uid}`, { name: 'Bea', code }, ['joined'], true)]), 200);
+    expect('classmate reads the trabajo', await status(c.token, 'GET', at('')), 200);
+    expect('classmate lists the members', await status(c.token, 'GET', at('/miembros')), 200);
+    expect('classmate cannot change the trabajo', await commit(c.token, [put(`trabajos/${tid}`, { title: 'Otro título' }, { mask: ['title'] })]), 403);
+    expect('owner changes the trabajo', await commit(s.token, [put(`trabajos/${tid}`, { repo: { owner: 'alguien', name: 'repo' } }, { mask: ['repo'] })]), 200);
+    expect('owner keeps the Claude Code session of the guide', await commit(s.token, [put(`trabajos/${tid}`, { session: '0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b' }, { mask: ['session'] })]), 200);
+    expect('a session that is not an id is refused', await commit(s.token, [put(`trabajos/${tid}`, { session: '--resume; rm -rf' }, { mask: ['session'] })]), 403);
+    expect('otherDomain cannot read the trabajo', await status(accounts.otherDomain.token, 'GET', at('')), 403);
+    expect('classmate takes part B', await commit(c.token, [stamped(`trabajos/${tid}/partes/B`, { uid: c.uid }, ['at'], true)]), 200);
+    expect('student cannot take part B too', await commit(s.token, [stamped(`trabajos/${tid}/partes/B`, { uid: s.uid }, ['at'])]), 403);
+    expect('part D does not exist in a trabajo of 3 parts', await commit(s.token, [stamped(`trabajos/${tid}/partes/D`, { uid: s.uid }, ['at'], true)]), 403);
+    expect('a part taken in someone else\'s name is refused', await commit(s.token, [stamped(`trabajos/${tid}/partes/A`, { uid: c.uid }, ['at'], true)]), 403);
+    expect('classmate writes a milestone of the guide', await commit(c.token, [put(`trabajos/${tid}/hitos/H1`, { data: gz('{}'), encoding: 'gzip', by: c.uid })]), 200);
+    expect('a milestone signed by someone else is refused', await commit(c.token, [put(`trabajos/${tid}/hitos/H2`, { data: gz('{}'), encoding: 'gzip', by: s.uid })]), 403);
+    // The guide's history (versiones.js): objects by hash and numbered versions, written once, by the owner only.
+    {
+      const h1 = 'a'.repeat(64);
+      const obj = (sha) => stamped(`trabajos/${tid}/objetos/${sha}`, { data: gz('{"x":1}'), encoding: 'gzip' }, ['updated'], true);
+      const ver = (n, over = {}) => stamped(`trabajos/${tid}/versiones/${String(n).padStart(6, '0')}`, { n, padre: n > 1 ? String(n - 1).padStart(6, '0') : '', esquema: h1, hitos: { H1: h1 }, etiqueta: 'Cambio', nota: 'Más corta.', tipo: n > 1 ? 'cambio' : 'base', by: s.uid, ...over }, ['at'], true);
+      expect('owner keeps a piece of the guide by its hash', await commit(s.token, [obj(h1)]), 200);
+      expect('a piece is never changed', await commit(s.token, [stamped(`trabajos/${tid}/objetos/${h1}`, { data: gz('{"x":2}'), encoding: 'gzip' }, ['updated'])]), 403);
+      expect('a piece whose id is not a hash is refused', await commit(s.token, [obj('nohash')]), 403);
+      expect('a classmate cannot add pieces to the owner\'s history', await commit(c.token, [obj('b'.repeat(64))]), 403);
+      expect('owner saves version 1 with the change of the chapter, in one write', await commit(s.token, [ver(1), put(`trabajos/${tid}/hitos/H3`, { data: gz('{}'), encoding: 'gzip', by: s.uid })]), 200);
+      expect('a version is never changed', await commit(s.token, [stamped(`trabajos/${tid}/versiones/000001`, { n: 1, padre: '', esquema: h1, hitos: {}, etiqueta: 'Otra', nota: '', tipo: 'base', by: s.uid }, ['at'])]), 403);
+      expect('two saves of the same number: the second is refused (as the app writes it)', await commit(s.token, [stamped(`trabajos/${tid}/versiones/000001`, { n: 1, padre: '', esquema: h1, hitos: { H1: h1 }, etiqueta: 'Otra pestaña', nota: '', tipo: 'base', by: s.uid }, ['at'])]), 403);
+      expect('…and with «only if new», it is a conflict', await commit(s.token, [ver(1, { etiqueta: 'Otra pestaña' })]), 409);
+      expect('a version numbered unlike its id is refused', await commit(s.token, [stamped(`trabajos/${tid}/versiones/000002`, { n: 7, padre: '000001', esquema: h1, hitos: {}, etiqueta: 'x', nota: '', tipo: 'cambio', by: s.uid }, ['at'], true)]), 403);
+      expect('a version signed by someone else is refused', await commit(s.token, [ver(2, { by: c.uid })]), 403);
+      expect('a version of an unknown kind is refused', await commit(s.token, [ver(2, { tipo: 'borrar' })]), 403);
+      expect('a classmate cannot add a version', await commit(c.token, [stamped(`trabajos/${tid}/versiones/000002`, { n: 2, padre: '000001', esquema: h1, hitos: {}, etiqueta: 'x', nota: '', tipo: 'cambio', by: c.uid }, ['at'], true)]), 403);
+      expect('owner saves version 2 with what waits for «Seguir con el resto»', await commit(s.token, [ver(2, { pendiente: { nota: 'Más corta.', modelo: 'T1', todo: ['T2', 'T3'], anterior: h1, legado: true } })]), 200);
+      expect('owner saves a version that brings a topic from another branch', await commit(s.token, [ver(3, { tipo: 'fusion', fusion: '000001' })]), 200);
+      expect('a merge naming something that is not a version is refused', await commit(s.token, [ver(4, { tipo: 'fusion', fusion: 'otra' })]), 403);
+      // A real guide: one version with twenty chapters changed, in one write.
+      const many = Array.from({ length: 20 }, (_, i) => put(`trabajos/${tid}/hitos/T${i + 1}`, { data: gz(`{"id":"T${i + 1}"}`), encoding: 'gzip', by: s.uid }));
+      expect('a version with twenty chapters changed goes in one write', await commit(s.token, [ver(4, { hitos: Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`T${i + 1}`, h1])) }), ...many]), 200);
+      expect('a wait with an unknown field is refused', await commit(s.token, [ver(5, { pendiente: { nota: '', modelo: 'T1', todo: [], borrar: true } })]), 403);
+      expect('a member of the guide reads its history', await status(c.token, 'GET', at('/versiones/000002')), 200);
+      expect('…and its pieces', await status(c.token, 'GET', at(`/objetos/${h1}`)), 200);
+      expect('otherDomain cannot read the history', await status(accounts.otherDomain.token, 'GET', at('/versiones/000001')), 403);
+      expect('a classmate cannot delete the history', await commit(c.token, [remove(`trabajos/${tid}/versiones/000001`)]), 403);
+    }
+    expect('classmate writes their own progress', await commit(c.token, [put(`trabajos/${tid}/avance/${c.uid}`, { steps: { 'H1.1': { d: true, u: true } } })]), 200);
+    expect('classmate cannot write the progress of someone else', await commit(c.token, [put(`trabajos/${tid}/avance/${s.uid}`, { steps: {} })]), 403);
+    expect('student reads the progress of the group', await status(s.token, 'GET', at(`/avance/${c.uid}`)), 200);
+    expect('classmate keeps their own log of AI use', await commit(c.token, [put(`trabajos/${tid}/ia/${c.uid}`, { log: [{ step: 'H1', prompt: 'x' }] })]), 200);
+    expect('classmate marks when they can meet', await commit(c.token, [put(`trabajos/${tid}/disponible/${c.uid}`, { weeks: { '2026-11-23': [1, 2, 3] } })]), 200);
+    expect('nobody marks the availability of someone else', await commit(c.token, [put(`trabajos/${tid}/disponible/${s.uid}`, { weeks: {} })]), 403);
+    const pid = appId();
+    const meet = { week: '2026-11-23', slot: 40, len: 2 };
+    expect('a proposal with someone else’s yes is refused', await commit(c.token, [stamped(`trabajos/${tid}/reunion/${pid}`, { ...meet, by: c.uid, si: [s.uid], no: [] }, ['updated'], true)]), 403);
+    expect('classmate proposes an hour', await commit(c.token, [stamped(`trabajos/${tid}/reunion/${pid}`, { ...meet, by: c.uid, si: [c.uid], no: [] }, ['updated'], true)]), 200);
+    expect('student says yes for themself', await commit(s.token, [stamped(`trabajos/${tid}/reunion/${pid}`, { ...meet, by: c.uid, si: [c.uid, s.uid], no: [] }, ['updated'])]), 200);
+    expect('student cannot remove the classmate’s yes', await commit(s.token, [stamped(`trabajos/${tid}/reunion/${pid}`, { ...meet, by: c.uid, si: [s.uid], no: [] }, ['updated'])]), 403);
+    expect('student cannot move the hour', await commit(s.token, [stamped(`trabajos/${tid}/reunion/${pid}`, { ...meet, slot: 41, by: c.uid, si: [c.uid, s.uid], no: [] }, ['updated'])]), 403);
+    expect('otherDomain cannot read the proposals', await status(accounts.otherDomain.token, 'GET', at('/reunion')), 403);
+    expect('classmate keeps their list of trabajos', await commit(c.token, [put(`misTrabajos/${c.uid}`, { ids: [tid] })]), 200);
+    expect('student cannot read the list of someone else', await status(s.token, 'GET', `/misTrabajos/${c.uid}`), 403);
+    expect('classmate cannot delete the progress of someone else', await commit(c.token, [remove(`trabajos/${tid}/avance/${s.uid}`)]), 403);
+    expect('the owner deletes a member\'s progress (deleting the trabajo)', await commit(s.token, [remove(`trabajos/${tid}/avance/${c.uid}`)]), 200);
+    expect('the owner deletes a member\'s AI log (deleting the trabajo)', await commit(s.token, [remove(`trabajos/${tid}/ia/${c.uid}`)]), 200);
+    expect('the owner removes a member', await commit(s.token, [remove(`trabajos/${tid}/miembros/${c.uid}`)]), 200);
+    expect('a removed member cannot read the trabajo', await status(c.token, 'GET', at('')), 403);
+    expect('a removed member cannot write progress', await commit(c.token, [put(`trabajos/${tid}/avance/${c.uid}`, { steps: {} })]), 403);
+    // Sharing the guide outside the group: a read-only copy in publicas/{tid}, written only by the trabajo's owner.
+    const pub = (over = {}) => ({ title: 'Guía compartida', course: 'Redes', kind: 'trabajo', visibility: 'link', owner: s.uid, ownerName: 'Ana', outline: gz('{}'), encoding: 'gzip', ...over });
+    expect('a classmate cannot publish someone else\'s trabajo', await commit(c.token, [stamped(`publicas/${tid}`, pub({ owner: c.uid }), ['updated'], true)]), 403);
+    expect('a copy carrying more fields (the invitation code) is refused', await commit(s.token, [stamped(`publicas/${tid}`, pub({ code }), ['updated'], true)]), 403);
+    expect('a visibility that does not exist is refused', await commit(s.token, [stamped(`publicas/${tid}`, pub({ visibility: 'everyone' }), ['updated'], true)]), 403);
+    expect('the owner shares the guide by link, with its chapters', await commit(s.token, [stamped(`publicas/${tid}`, pub(), ['updated'], true), stamped(`publicas/${tid}/hitos/H1`, { data: gz('{}'), encoding: 'gzip' }, ['updated'])]), 200);
+    expect('any member with the link reads it', await status(accounts.otherStudent?.token ?? c.token, 'GET', `/publicas/${tid}`), 200);
+    expect('…and its chapters', await status(c.token, 'GET', `/publicas/${tid}/hitos/H1`), 200);
+    expect('otherDomain cannot read it', await status(accounts.otherDomain.token, 'GET', `/publicas/${tid}`), 403);
+    expect('a link-only guide is not listed', await list(c.token, 'publicas', { fieldFilter: { field: { fieldPath: 'visibility' }, op: 'EQUAL', value: { stringValue: 'link' } } }), 403);
+    expect('a classmate cannot change the copy', await commit(c.token, [stamped(`publicas/${tid}`, pub({ title: 'Otra' }), ['updated'])]), 403);
+    expect('a classmate cannot add a chapter to the copy', await commit(c.token, [stamped(`publicas/${tid}/hitos/H2`, { data: gz('{}'), encoding: 'gzip' }, ['updated'])]), 403);
+    expect('the owner makes it public', await commit(s.token, [stamped(`publicas/${tid}`, pub({ visibility: 'public' }), ['updated'])]), 200);
+    expect('members list the public guides', await list(c.token, 'publicas', { fieldFilter: { field: { fieldPath: 'visibility' }, op: 'EQUAL', value: { stringValue: 'public' } } }), 200);
+    expect('listing every copy (private ones too) is refused', await list(c.token, 'publicas'), 403);
+    // Reactions on a shared guide (his words, 2026-11-30): a reader thanks it; the owner cannot thank their own; the
+    // owner chooses whether the numbers show.
+    const reac = (who, kinds) => put(`kudos/${tid}__${who.uid}`, { guide: tid, kinds });
+    expect('a reader thanks a shared guide', await commit(c.token, [reac(c, ['gracias', 'entendi'])]), 200);
+    expect('the owner cannot thank their own shared guide', await commit(s.token, [reac(s, ['gracias'])]), 403);
+    expect('the owner hides the number of reactions', await commit(s.token, [stamped(`publicas/${tid}`, pub({ visibility: 'public', reacciones: false }), ['updated'])]), 200);
+    expect('…which is a yes or a no, nothing else', await commit(s.token, [stamped(`publicas/${tid}`, pub({ visibility: 'public', reacciones: 'muchas' }), ['updated'])]), 403);
+    expect('the reader takes back its thanks', await commit(c.token, [remove(`kudos/${tid}__${c.uid}`)]), 200);
+    expect('the copy carries the guide\'s template and a student\'s CSS', await commit(s.token, [stamped(`publicas/${tid}`, pub({ visibility: 'public', plantilla: 'u-abc123', estilo: ':root { --lb-bg: #fff }' }), ['updated'])]), 200);
+    expect('…a template name with markup is refused', await commit(s.token, [stamped(`publicas/${tid}`, pub({ visibility: 'public', plantilla: '<b>x' }), ['updated'])]), 403);
+    expect('…a CSS over 100 000 characters is refused', await commit(s.token, [stamped(`publicas/${tid}`, pub({ visibility: 'public', estilo: 'a'.repeat(100001) }), ['updated'])]), 403);
+    expect('a classmate cannot unshare it', await commit(c.token, [remove(`publicas/${tid}`)]), 403);
+    expect('the owner makes it private again (chapters, then the copy)', await commit(s.token, [remove(`publicas/${tid}/hitos/H1`), remove(`publicas/${tid}`)]), 200);
+    expect('once private, nobody outside reads it', await status(c.token, 'GET', `/publicas/${tid}`), 403);
+    expect('a guide no longer shared cannot be thanked', await commit(c.token, [reac(c, ['gracias'])]), 403);
+    expect('the owner deletes the trabajo', await commit(s.token, [remove(`trabajos/${tid}`)]), 200);
+  }
+
+  // «Amigos»: a code, a friendship written on both sides by whoever accepts the other's link, ended by either side,
+  // and an invitation to a trabajo between friends.
+  {
+    const stamped = (path, data, stamps, create = false) => {
+      touched.add(path);
+      return { update: { name: `${base}/${path}`, fields: fields(data) }, updateTransforms: stamps.map((f) => ({ fieldPath: f, setToServerValue: 'REQUEST_TIME' })), ...(create ? { currentDocument: { exists: false } } : {}) };
+    };
+    const sCode = randomBytes(24).toString('base64url');
+    const cCode = randomBytes(24).toString('base64url');
+    const myCode = (who, code) => [stamped(`amigos/${who.uid}`, { code }, ['updated']), stamped(`amigoCodes/${code}`, { uid: who.uid, name: 'Nombre' }, ['updated'], true)];
+    expect('a code that is not the person\'s current one is refused', await commit(s.token, [stamped(`amigoCodes/${sCode}`, { uid: s.uid, name: 'Ana' }, ['updated'], true)]), 403);
+    expect('student makes a friend code', await commit(s.token, myCode(s, sCode)), 200);
+    expect('a code in someone else\'s name is refused', await commit(c.token, [stamped(`amigos/${c.uid}`, { code: cCode }, ['updated']), stamped(`amigoCodes/${cCode}`, { uid: s.uid, name: 'Ana' }, ['updated'], true)]), 403);
+    expect('classmate makes a friend code', await commit(c.token, myCode(c, cCode)), 200);
+    expect('a member reads whose a code is', await status(c.token, 'GET', `/amigoCodes/${sCode}`), 200);
+    expect('otherDomain cannot read a code', await status(accounts.otherDomain.token, 'GET', `/amigoCodes/${sCode}`), 403);
+    expect('nobody reads someone else\'s current code', await status(c.token, 'GET', `/amigos/${s.uid}`), 403);
+    const pair = (who, other, code) => [stamped(`amigos/${who.uid}/lista/${other.uid}`, { name: 'Ana', code }, ['since'], true), stamped(`amigos/${other.uid}/lista/${who.uid}`, { name: 'Bea', code }, ['since'], true)];
+    expect('a friendship without the other\'s code is refused', await commit(c.token, pair(c, s, cCode)), 403);
+    expect('a friendship with a made-up code is refused', await commit(c.token, pair(c, s, 'z'.repeat(32))), 403);
+    expect('otherDomain cannot befriend with the code', await commit(accounts.otherDomain.token, [stamped(`amigos/${accounts.otherDomain.uid}/lista/${s.uid}`, { name: 'X', code: sCode }, ['since'], true)]), 403);
+    expect('classmate accepts the student\'s link: friends on both sides', await commit(c.token, pair(c, s, sCode)), 200);
+    expect('student lists their friends', await status(s.token, 'GET', `/amigos/${s.uid}/lista`), 200);
+    expect('classmate cannot list the student\'s friends', await status(c.token, 'GET', `/amigos/${s.uid}/lista`), 403);
+    // An invitation to a trabajo, between friends.
+    const tid = appId();
+    const tcode = randomBytes(24).toString('base64url');
+    expect('student creates a trabajo to invite to', await commit(s.token, [
+      stamped(`trabajos/${tid}`, { title: 'T', parts: 2, owner: s.uid, code: tcode, statement: gz('e'), encoding: 'gzip' }, ['created', 'updated'], true), stamped(`trabajos/${tid}/miembros/${s.uid}`, { name: 'Ana', code: tcode }, ['joined'], true)]), 200);
+    const invite = (code = tcode, from = s.uid) => [stamped(`amigos/${c.uid}/invitaciones/${tid}`, { title: 'T', from, name: 'Ana', code }, ['at'], true)];
+    expect('an invitation with a wrong code is refused', await commit(s.token, invite('y'.repeat(32))), 403);
+    expect('an invitation in someone else\'s name is refused', await commit(s.token, invite(tcode, c.uid)), 403);
+    expect('a friend invites to a trabajo', await commit(s.token, invite()), 200);
+    expect('the invited reads their invitations', await status(c.token, 'GET', `/amigos/${c.uid}/invitaciones`), 200);
+    expect('the invited joins with the invitation\'s code', await commit(c.token, [stamped(`trabajos/${tid}/miembros/${c.uid}`, { name: 'Bea', code: tcode }, ['joined'], true), remove(`amigos/${c.uid}/invitaciones/${tid}`)]), 200);
+    // «Pedir a tu amigo que la escriba»: the owner names the friend, who may then write only the outline.
+    const pedido = (from = s.uid) => [stamped(`amigos/${c.uid}/pedidos/${tid}`, { title: 'T', from, name: 'Ana', code: tcode, repo: '', note: 'hola' }, ['at'], true)];
+    expect('only the owner asks a friend to write the guide', await commit(c.token, [stamped(`amigos/${s.uid}/pedidos/${tid}`, { title: 'T', from: c.uid, name: 'Bea', code: tcode, repo: '', note: '' }, ['at'], true)]), 403);
+    expect('the owner asks a friend to write the guide', await commit(s.token, pedido()), 200);
+    expect('the owner puts the statement\'s files', await commit(s.token, [stamped(`trabajos/${tid}/archivos/0`, { name: 'enunciado.pdf', type: 'application/pdf', data: 'JVBERi0x' }, ['updated'], true)]), 200);
+    expect('a member cannot put files', await commit(c.token, [stamped(`trabajos/${tid}/archivos/1`, { name: 'x.pdf', type: 'application/pdf', data: 'x' }, ['updated'], true)]), 403);
+    expect('a member reads the statement\'s files', await status(c.token, 'GET', `/trabajos/${tid}/archivos/0`), 200);
+    expect('before being named, the friend cannot write the outline', await commit(c.token, [stamped(`trabajos/${tid}`, { outline: gz('{}') }, ['updated'])].map((w) => ({ ...w, updateMask: { fieldPaths: ['outline'] } }))), 403);
+    expect('the owner names the friend as the guide\'s writer', await commit(s.token, [{ ...stamped(`trabajos/${tid}`, { escritor: c.uid }, ['updated']), updateMask: { fieldPaths: ['escritor'] } }]), 200);
+    expect('the named friend writes the outline', await commit(c.token, [{ ...stamped(`trabajos/${tid}`, { outline: gz('{}') }, ['updated']), updateMask: { fieldPaths: ['outline'] } }]), 200);
+    // The book's engine writes a history with every change (his decision, 2026-11-30: Trabajos in the book): the friend asked to write it writes its history too.
+    expect('the named friend keeps a piece of the guide in its history', await commit(c.token, [stamped(`trabajos/${tid}/objetos/${'c'.repeat(64)}`, { data: gz('{"x":1}'), encoding: 'gzip' }, ['updated'], true)]), 200);
+    expect('…and saves a version, signed by them', await commit(c.token, [stamped(`trabajos/${tid}/versiones/000001`, { n: 1, padre: '', esquema: 'c'.repeat(64), hitos: {}, etiqueta: 'Esquema', nota: '', tipo: 'base', by: c.uid }, ['at'], true)]), 200);
+    expect('the named friend cannot change the title', await commit(c.token, [{ ...stamped(`trabajos/${tid}`, { title: 'Otro' }, ['updated']), updateMask: { fieldPaths: ['title'] } }]), 403);
+    expect('the friend drops the request', await commit(c.token, [remove(`amigos/${c.uid}/pedidos/${tid}`)]), 200);
+    expect('classmate ends the friendship, on both sides', await commit(c.token, [remove(`amigos/${c.uid}/lista/${s.uid}`), remove(`amigos/${s.uid}/lista/${c.uid}`)]), 200);
+    expect('no invitation once they are not friends', await commit(s.token, invite()), 403);
+    expect('a renewed code voids the old one', await commit(s.token, [stamped(`amigos/${s.uid}`, { code: `${sCode}x` }, ['updated']), remove(`amigoCodes/${sCode}`), stamped(`amigoCodes/${sCode}x`, { uid: s.uid, name: 'Ana' }, ['updated'], true)]), 200);
+    expect('the old link no longer makes friends', await commit(c.token, pair(c, s, sCode)), 403);
   }
 
   expect('nobody writes elsewhere', await status(s.token, 'PATCH', `/other/${tag}`, write), 403);

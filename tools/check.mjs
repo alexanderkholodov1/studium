@@ -1,5 +1,6 @@
 // Checks that public/ is a valid Studium release before anything is packed:
-// - only the app shell ships: public/index.html and public/assets/ (guides live in the database, never here);
+// - only the app shell ships: public/index.html, public/assets/ and the mallas in public/data/mallas/ (guides live in
+//   the database, never here);
 // - every root-absolute resource stays inside the /studium/ mount (the portfolio's rule for mounted apps);
 // - no key material, except the public Firebase web key, and only in public/assets/config.js;
 // - config.js has default settings with at least one active community, and firestore.rules reads the live ones;
@@ -25,7 +26,13 @@ const rel = (file) => path.relative(ROOT, file).split(path.sep).join('/');
 if (!existsSync(path.join(ROOT, 'index.html'))) errors.push('public/index.html is missing');
 for (const file of files) {
   const name = rel(file);
-  if (name !== 'index.html' && !name.startsWith('assets/')) errors.push(`${file}: only index.html and assets/ ship; guides go to the database`);
+  // The mallas and the minors are the university's public data, read by tools/malla.mjs and tools/minors.mjs;
+  // nothing else ships beside the app.
+  const malla = /^data\/mallas\/[0-9A-Z]+\.json$|^data\/mallas\/index\.json$|^data\/minors\/index\.json$|^data\/models\.json$|^data\/changelog\.json$/.test(name);
+  // frame.html is the empty frame a guide is drawn in (viewer.js), never a guide; guia.html, the empty frame of a study
+  // guide brought as one HTML page (estudio.js); figura.html, the empty frame of one
+  // figure of a study guide (estudio.js).
+  if (name !== 'index.html' && name !== 'frame.html' && name !== 'figura.html' && name !== 'guia.html' && !name.startsWith('assets/') && !malla) errors.push(`${file}: only index.html, assets/ and data/mallas/ ship; guides go to the database`);
   if (name.startsWith('assets/') && name.endsWith('.html')) errors.push(`${file}: no HTML pages in assets/; guides go to the database`);
 }
 
@@ -58,6 +65,48 @@ if (existsSync(CONFIG)) {
   if (!rules.includes('in settings().domains')) errors.push('firestore.rules does not take the accepted domains from settings/app');
   if (!rules.includes("settings().get('confirmEmail', false)")) errors.push('firestore.rules does not take the confirmation from settings/app');
 } else errors.push(`${CONFIG} is missing`);
+
+// The page's content policy: every inline script is allowed by its hash, and nothing else inline runs. The guide
+// frame (frame.html) has the same policy as the guides themselves (viewer.js POLICY).
+{
+  const { createHash } = await import('node:crypto');
+  const page = readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const csp = page.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)?.[1] ?? '';
+  if (!csp) errors.push('index.html has no content policy');
+  if (/script-src[^;]*'unsafe-inline'/.test(csp)) errors.push('index.html: the policy allows inline scripts');
+  for (const [, code] of page.matchAll(/<script>([\s\S]*?)<\/script>/g)) {
+    const hash = `'sha256-${createHash('sha256').update(code, 'utf8').digest('base64')}'`;
+    if (!csp.includes(hash)) errors.push(`index.html: an inline script is not in the policy (${hash})`);
+  }
+  const { POLICY } = await import(pathToFileURL(path.resolve(ROOT, 'assets', 'viewer.js')).href);
+  const frame = readFileSync(path.join(ROOT, 'frame.html'), 'utf8');
+  if (!frame.includes(`content="${POLICY}"`)) errors.push('frame.html: its policy differs from the guides\' (viewer.js POLICY)');
+}
+
+// The changelog is public: security work is announced only as «Mejoras de seguridad», never what was exploitable or
+// how it was fixed (his rule; the details live in the private project notes).
+{
+  const file = path.join(ROOT, 'data', 'changelog.json');
+  if (existsSync(file)) {
+    let log = null;
+    try { log = JSON.parse(readFileSync(file, 'utf8')); } catch { errors.push('data/changelog.json is not valid JSON'); }
+    const REVEALING = /vulnerab|exploit|inyecci|injection|bypass|xss|csrf|fuga|leak|parche de seguridad|security patch|agujero|hueco de seguridad|escalad|privilege|sin autenticar|unauthenticated|cve-/i;
+    for (const v of log?.versions ?? []) {
+      if (!/^\d+\.\d+\.\d+(-beta\.\d+)?$/.test(v.version ?? '')) errors.push(`data/changelog.json: a version without a valid number (${v.version})`);
+      for (const line of [v.title, ...(v.new ?? []), ...(v.improved ?? []), ...(v.fixed ?? [])]) {
+        if (REVEALING.test(String(line))) errors.push(`data/changelog.json ${v.version}: security details are never public; say «Mejoras de seguridad» («${String(line).slice(0, 60)}…»)`);
+      }
+    }
+  }
+}
+
+// Two animations with the same name: the last one wins everywhere, silently. 2026-11-20: a second «bob» made the
+// landing's cards fly forward and back, and a second «fade-out» slid every page change down.
+for (const file of files.filter((f) => f.endsWith('.css'))) {
+  const names = [...readFileSync(file, 'utf8').matchAll(/@keyframes\s+([\w-]+)/g)].map((m) => m[1]);
+  const twice = [...new Set(names.filter((n, i) => names.indexOf(n) !== i))];
+  if (twice.length) errors.push(`${file}: animations defined more than once (the last one wins everywhere): ${twice.join(', ')}`);
+}
 
 if (errors.length) {
   console.error(errors.join('\n'));

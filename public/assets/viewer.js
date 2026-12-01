@@ -30,6 +30,11 @@ const HELPER = `<script>(() => {
     if (!link || link.target || (link.getAttribute('href') || '').startsWith('#')) return;
     link.target = '_blank'; link.rel = 'noopener';
   }, true);
+  // Converting a guide reads it as it is drawn, with what its own code built (convert.js): the page asks, once.
+  addEventListener('message', (event) => {
+    if (event.source !== parent || event.data?.studiumSnapshot !== true) return;
+    parent.postMessage({ studiumSnapshot: document.documentElement.outerHTML }, '*');
+  });
   addEventListener('message', (event) => {
     if (event.source !== parent || typeof event.data?.studiumAnchor !== 'string') return;
     const target = document.getElementById(event.data.studiumAnchor);
@@ -41,6 +46,25 @@ const HELPER = `<script>(() => {
 export function prepareGuide(html) {
   const rest = String(html).replace(/^﻿?\s*<!doctype[^>]*>/i, '');
   return `<!doctype html><meta http-equiv="Content-Security-Policy" content="${POLICY}">${HELPER}${rest}`;
+}
+
+// A guide is shown in frame.html, a document of its own (a srcdoc frame would inherit the page's strict policy and
+// block the guide's code): the frame loads, says it is ready, and receives the guide once.
+// From the mount's root, not from this file: a release moves the assets into assets/<version>/ (tools/pack.sh).
+const FRAME = import.meta.url.replace(/\/assets\/.*$/, '/frame.html');
+let shown = 0;
+export function showGuide(frame, html, anchor = '') {
+  const doc = prepareGuide(html);
+  if (frame._studiumReady) removeEventListener('message', frame._studiumReady);
+  const ready = (event) => {
+    if (event.source !== frame.contentWindow || event.data?.studiumFrame !== 'ready') return;
+    removeEventListener('message', ready);
+    frame._studiumReady = null;
+    frame.contentWindow.postMessage({ studiumGuide: doc, anchor }, '*');
+  };
+  frame._studiumReady = ready;
+  addEventListener('message', ready);
+  frame.src = `${FRAME}?v=${++shown}`;
 }
 
 export function showAnchor(frame, anchor) {

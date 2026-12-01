@@ -75,6 +75,8 @@ export function createQueue({ store, process, now = () => Date.now(), timers = g
       return c;
     },
     // The files of a group: those dropped in this page, or those the store kept.
+    // The names of a group's files, for the person to see what is being read.
+    filesNames(gid) { return (files.get(gid) ?? []).map((f) => f.name); },
     async filesOf(gid) {
       if (files.has(gid)) return files.get(gid);
       const kept = await store.getFiles(gid);
@@ -143,6 +145,16 @@ export function createQueue({ store, process, now = () => Date.now(), timers = g
       api.start();
       poke();
     },
+    // «Descartar todo»: everything not published leaves, with its files; a part being read now is ignored when it ends.
+    async discardAll() {
+      for (const j of [...jobs.values()]) if (j.state !== 'published') { jobs.delete(j.id); await store.deleteJob(j.id); }
+      for (const g of [...groups.values()]) {
+        if ([...jobs.values()].some((j) => j.gid === g.id)) continue;
+        groups.delete(g.id); files.delete(g.id); await store.deleteGroup(g.id);
+      }
+      status.paused = false; status.stopped = ''; status.waitUntil = 0; status.note = '';
+      changed();
+    },
     // What is reviewed, not chosen or empty leaves the list; a group with nothing left leaves with its files.
     async clearFinished() {
       for (const j of [...jobs.values()]) if (['published', 'discarded', 'off'].includes(j.state)) { jobs.delete(j.id); await store.deleteJob(j.id); }
@@ -191,23 +203,30 @@ export function createQueue({ store, process, now = () => Date.now(), timers = g
       await save(job); changed();
       try {
         const result = await process(job, g, list);
+        if (!jobs.has(job.id)) continue; // discarded while it was being read
         job.state = 'done'; job.result = result; job.error = ''; job.attempts = 0;
         await save(job); changed({ done: job });
       } catch (e) {
+        if (!jobs.has(job.id)) continue; // discarded while it was being read
         const kind = e?.kind ?? 'job';
         job.error = String(e?.message ?? e);
         if (kind === 'rate' || kind === 'daily') {
           job.state = 'waiting'; job.retryAt = e.retryAt || now() + backoff;
+          // Only the queue really waits and goes on: it says so here, never in the error itself (his report, 2026-11-29:
+          // a guide said «Studium vuelve a probar» and nothing tried again).
+          if (kind === 'rate') job.error = `${job.error} Studium sigue solo cuando pase la pausa.`;
           status.note = job.error;
           // A daily limit holds every part: they all go to the same AI.
           if (kind === 'daily') for (const j of jobs.values()) if (j.state === 'waiting') j.retryAt = Math.max(j.retryAt ?? 0, job.retryAt);
         } else if (kind === 'transient') {
           job.attempts += 1;
           if (job.attempts >= RETRIES) job.state = 'error';
-          else { job.state = 'waiting'; job.retryAt = now() + backoff * 2 ** (job.attempts - 1); }
-        } else if (kind === 'account' || kind === 'cancel') {
+          else { job.state = 'waiting'; job.retryAt = now() + backoff * 2 ** (job.attempts - 1); job.error = `${job.error} Studium lo vuelve a intentar solo en unos minutos.`; }
+        } else if (kind === 'account' || kind === 'model' || kind === 'cancel') {
+          // The account or its model cannot do it (no free model left): the queue stops once, with one message,
+          // instead of failing every part the same way.
           job.state = 'waiting'; job.retryAt = 0;
-          if (kind === 'account') status.stopped = job.error; else status.paused = true;
+          if (kind === 'cancel') status.paused = true; else status.stopped = job.error;
         } else {
           job.state = 'error';
         }

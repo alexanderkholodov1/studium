@@ -1,0 +1,29 @@
+<!doctype html>
+<meta charset="utf-8">
+<!-- The frame of one figure of a study guide (estudio.js, block «figura»): its own document, so the page's strict
+     policy is not inherited, with no limit on what it draws (his words, 2026-11-29: «NO DEBE TENER LIMITACIONES
+     ALGUNAS»): any HTML, SVG, canvas, WebGL, script or library from anywhere. It runs sandboxed, without Studium's
+     origin: it never reaches the page, the account or the keys. It takes the figure from the page, once, becomes it,
+     and tells the page its height and any error (an error is shown, never hidden). -->
+<meta http-equiv="Content-Security-Policy" content="default-src * data: blob: 'unsafe-inline' 'unsafe-eval'; script-src * data: blob: 'unsafe-inline' 'unsafe-eval'; style-src * data: blob: 'unsafe-inline'; img-src * data: blob:; font-src * data: blob:; connect-src * data: blob:; media-src * data: blob:; worker-src * data: blob:; frame-src * data: blob:">
+<title>Figura</title>
+<script>
+addEventListener("message", (event) => {
+  if (event.source !== parent || typeof event.data?.studiumFigura !== "string") return;
+  const { studiumFigura, theme } = event.data;
+  const helper = `<script>(() => {
+  const tell = (m) => parent.postMessage(m, "*");
+  const size = () => tell({ studiumFiguraH: Math.ceil(Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0)) });
+  addEventListener("error", (e) => tell({ studiumFiguraErr: String(e.message || (e.target && e.target.src ? "No cargó " + e.target.src : "error")) }), true);
+  addEventListener("unhandledrejection", (e) => tell({ studiumFiguraErr: String(e.reason && e.reason.message || e.reason) }));
+  addEventListener("load", size);
+  new ResizeObserver(size).observe(document.documentElement);
+  setInterval(size, 1000);
+  const memory = () => { const m = new Map(); return { get length() { return m.size; }, key: (i) => [...m.keys()][i] ?? null, getItem: (k) => (m.has(String(k)) ? m.get(String(k)) : null), setItem: (k, v) => { m.set(String(k), String(v)); }, removeItem: (k) => { m.delete(String(k)); }, clear: () => m.clear() }; };
+  for (const name of ["localStorage", "sessionStorage"]) { try { window[name].length; } catch { try { Object.defineProperty(window, name, { value: memory(), configurable: true }); } catch {} } }
+})();<\/script><style>html{color-scheme:${theme === "dark" ? "dark" : "light"}}body{margin:0;font-family:system-ui,sans-serif}</style>`;
+  const body = String(studiumFigura).replace(/^﻿?\s*<!doctype[^>]*>/i, "");
+  document.open(); document.write(`<!doctype html><meta charset="utf-8">${helper}${body}`); document.close();
+});
+parent.postMessage({ studiumFrame: "ready" }, "*");
+</script>

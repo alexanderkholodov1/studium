@@ -4,8 +4,8 @@
 import { loadProfile, saveProfile } from './data.js';
 
 export const MODES = {
-  examenes: { name: 'Para exámenes', text: 'Lo primero que ves es cuánto falta para tu próximo examen, con su guía a mano.' },
-  gusto: { name: 'Por gusto', text: 'Sin cuentas regresivas: el mapa y las guías para explorar a tu ritmo.' },
+  examenes: { name: 'Para exámenes', text: 'Tus pendientes y el enfoque primero; cuánto falta para tu próximo examen, con su guía a mano.' },
+  gusto: { name: 'Por gusto', text: 'Sin cuentas regresivas: el grafo y las guías para explorar a tu ritmo.' },
   intensivo: { name: 'Intensivo', text: 'Temporizador de enfoque al frente, y lo justo alrededor.' },
   metas: { name: 'Paso a paso', text: 'Metas pequeñas, tu progreso a la vista y un sonido cada vez que cumples una.' },
 };
@@ -17,12 +17,27 @@ export const AMBIENCES = {
 };
 export const THEMES = { auto: 'Como tu sistema', light: 'Día', dark: 'Noche' };
 
+// Seeing colors differently (his words, 2026-11-29: accessibility is part of Studium's principles, «modos para personas
+// con colorblindness»). Each mode corrects the colors of the whole page, guides and their drawings included, with a
+// color matrix (daltonization: Machado et al. 2009 simulation, the lost difference moved to channels the person sees).
+export const VISIONS = { '': 'Colores normales', deutan: 'Verde difícil (deuteranopía)', protan: 'Rojo difícil (protanopía)', tritan: 'Azul y amarillo difíciles (tritanopía)', gris: 'Sin colores (escala de grises, más contraste)' };
+const VISION_MATRIX = {
+  protan: '1 0 0 0 0 0.4789 0.4769 0.0442 0 0 0.5973 -0.6887 1.0914 0 0 0 0 0 1 0',
+  deutan: '1 0 0 0 0 0.1628 0.725 0.1122 0 0 0.4547 -0.6454 1.1907 0 0 0 0 0 1 0',
+  tritan: '0.7412 -0.4072 0.666 0 0 0.0751 0.5852 0.3397 0 0 0 0 1 0 0 0 0 0 1 0',
+};
+function visionFilters() {
+  if (document.getElementById('st-vision') || !document.body) return;
+  document.body.insertAdjacentHTML('beforeend', `<svg id="st-vision" width="0" height="0" style="position:absolute" aria-hidden="true"><defs>${Object.entries(VISION_MATRIX).map(([k, m]) => `<filter id="st-vision-${k}" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="${m}"/></filter>`).join('')}</defs></svg>`);
+}
 export const AVATARS = ['blue', 'red', 'teal', 'butter', 'sky', 'peach'];
 const LANG = /^en\b/i.test(globalThis.navigator?.language ?? '') ? 'en' : 'es';
 const DEFAULTS = { mode: 'examenes', ambience: 'vivo', sound: false, theme: 'auto', lang: LANG, avatar: 'blue', semester: 0, career: '', nickname: '', name: '', goals: [], progress: {},
-  deadlines: [], tiles: [], notes: '', links: [], focus: { study: 25, rest: 5 }, bubbles: false, courses: [], interests: [], known: [] };
+  deadlines: [], todos: [], tiles: [], notes: '', links: [], focus: { study: 25, rest: 5 }, bubbles: false, courses: [], interests: [], known: [], malla: '', passed: [], plan: [], planner: {}, vision: '', newsSeen: '' };
 // The tiles the home page can show (space.js draws them).
-const TILE_IDS = ['countdown', 'deadlines', 'week', 'goals', 'timer', 'notes', 'links', 'recent', 'news', 'explore'];
+const TILE_IDS = ['shelf', 'decor', 'schedule', 'todos', 'countdown', 'deadlines', 'week', 'goals', 'timer', 'notes', 'links', 'recent', 'news', 'explore', 'grade'];
+// The kinds of a dated event (Fechas y entregas, the month of «Mi horario»).
+export const EVENT_KINDS = { examen: 'Examen', entrega: 'Entrega', presentacion: 'Presentación', reunion: 'Reunión', otro: 'Otro' };
 const rid = () => Math.random().toString(36).slice(2, 10);
 const range = (v, lo, hi, d) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : d; };
 const KEYS = Object.keys(DEFAULTS);
@@ -35,6 +50,8 @@ const clean = (p) => {
   if (!(out.mode in MODES)) out.mode = DEFAULTS.mode;
   if (!(out.ambience in AMBIENCES)) out.ambience = DEFAULTS.ambience;
   if (!(out.theme in THEMES)) out.theme = DEFAULTS.theme;
+  if (!(out.vision in VISIONS)) out.vision = '';
+  out.newsSeen = /^\d+\.\d+\.\d+$/.test(String(out.newsSeen ?? '')) ? out.newsSeen : '';
   out.sound = !!out.sound;
   out.bubbles = !!out.bubbles;
   out.semester = Math.max(0, Math.min(20, Number(out.semester) || 0));
@@ -44,16 +61,32 @@ const clean = (p) => {
   if (!['es', 'en'].includes(out.lang)) out.lang = LANG;
   if (!AVATARS.includes(out.avatar)) out.avatar = 'blue';
   out.goals = (Array.isArray(out.goals) ? out.goals : []).slice(0, 60)
-    .map((g) => ({ id: String(g.id ?? Math.random().toString(36).slice(2, 10)).slice(0, 16), text: String(g.text ?? '').slice(0, 140), done: !!g.done, ...(g.guide ? { guide: String(g.guide).slice(0, 100) } : {}) }))
+    .map((g) => ({ id: String(g.id ?? Math.random().toString(36).slice(2, 10)).slice(0, 16), text: String(g.text ?? '').slice(0, 140), done: !!g.done, ...(g.guide ? { guide: String(g.guide).slice(0, 100) } : {}), ...(/^\d{4}-\d{2}-\d{2}$/.test(g.due ?? '') ? { due: g.due } : {}) }))
     .filter((g) => g.text);
   out.deadlines = (Array.isArray(out.deadlines) ? out.deadlines : []).slice(0, 60)
-    .map((d) => ({ id: String(d.id ?? rid()).slice(0, 16), text: String(d.text ?? '').slice(0, 100), date: /^\d{4}-\d{2}-\d{2}$/.test(d.date) ? d.date : '', ...(d.course ? { course: String(d.course).slice(0, 80) } : {}) }))
+    .map((d) => ({ id: String(d.id ?? rid()).slice(0, 16), text: String(d.text ?? '').slice(0, 100), date: /^\d{4}-\d{2}-\d{2}$/.test(d.date) ? d.date : '', ...(d.course ? { course: String(d.course).slice(0, 80) } : {}),
+      ...(d.kind in EVENT_KINDS ? { kind: d.kind } : {}), ...(/^[A-Za-z0-9]{20}$/.test(d.guide ?? '') ? { guide: d.guide } : {}), ...(/^\d{2}:\d{2}$/.test(d.time ?? '') ? { time: d.time } : {}) }))
     .filter((d) => d.text && d.date);
+  // «Pendientes»: a to-do, done or not, with an optional time (a day, or a day and an hour) and an optional class of
+  // «Mi horario» (its id and its name, as it was when linked).
+  out.todos = (Array.isArray(out.todos) ? out.todos : []).slice(0, 80)
+    .map((t) => ({
+      id: String(t.id ?? rid()).slice(0, 16), text: String(t.text ?? '').slice(0, 140), done: !!t.done,
+      ...(/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/.test(t.due ?? '') ? { due: t.due } : {}),
+      ...(/^[a-z0-9]{1,24}$/i.test(t.cls ?? '') ? { cls: t.cls, label: String(t.label ?? '').slice(0, 80) } : {}),
+      // With an exact hour it may be placed in the week of «Mi horario», for its duration (minutes).
+      ...(t.sched && /T\d{2}:\d{2}$/.test(t.due ?? '') ? { sched: true, dur: range(t.dur, 10, 480, 60) } : {}),
+      // A pendiente may count toward a meta (its id).
+      ...(/^[a-z0-9]{1,16}$/i.test(t.goal ?? '') ? { goal: t.goal } : {}),
+    }))
+    .filter((t) => t.text);
   const tiles = new Set();
+  // A tile is "id@x.y.w.h", its place and size in the home page's grid (grid.js); the older "id" and "id:s" are
+  // still read, and laid out again.
   out.tiles = (Array.isArray(out.tiles) ? out.tiles : []).map(String).filter((t) => {
-    const [id, size] = t.split(':');
-    if (!TILE_IDS.includes(id) || (size && !['s', 'l'].includes(size)) || tiles.has(id)) return false;
-    tiles.add(id); return true;
+    const m = t.match(/^([a-z]+)(?::[sl]|@\d{1,3}\.\d{1,3}\.\d{1,2}\.\d{1,2})?$/);
+    if (!m || !TILE_IDS.includes(m[1]) || tiles.has(m[1])) return false;
+    tiles.add(m[1]); return true;
   }).slice(0, 16);
   out.notes = String(out.notes ?? '').slice(0, 4000);
   out.links = (Array.isArray(out.links) ? out.links : []).slice(0, 12)
@@ -66,6 +99,28 @@ const clean = (p) => {
   out.courses = keys(out.courses, 40, /^[a-z0-9-]{1,90}$/);
   out.interests = keys(out.interests, 40, /^(area|course):[a-z0-9-]{1,90}$/);
   out.known = keys(out.known, 1500, /^[a-z0-9-]{1,120}$/);
+  // «Mi malla»: the career's code on the university's page (1CMP) and the classes the person marked as passed.
+  out.malla = /^[0-9A-Z]{2,8}$/.test(out.malla ?? '') ? out.malla : '';
+  out.passed = keys(out.passed, 150, /^[A-Z]{2,9}( [0-9]{1,4}[A-Z]?)?$/);
+  // What the person plans to take next semester, from «Mi malla» (up to 12 classes).
+  out.plan = keys(out.plan, 12, /^[A-Z]{2,9}( [0-9]{1,4}[A-Z]?)?$/);
+  // The planner (Preparar mi inscripción): what the CAPP says is in progress, the minors chosen, how much each course
+  // matters to the person (0 no, 1 si cabe, 2 me gustaría, 3 imprescindible), their own say on professors (1 sí, -1
+  // mejor no; never shown to anyone), and their comfort (most credits, earliest hour, fewer days or fewer gaps).
+  const pl = out.planner && typeof out.planner === 'object' ? out.planner : {};
+  const code = /^[A-Z]{2,9}( [0-9]{1,4}[A-Z]?)?$/;
+  const entries = (o, max, k, v) => Object.fromEntries(Object.entries(o && typeof o === 'object' ? o : {}).filter(([a, b]) => k.test(a) && v(b)).slice(0, max));
+  const cf = pl.comfort && typeof pl.comfort === 'object' ? pl.comfort : {};
+  out.planner = {
+    cursando: keys(pl.cursando, 40, code),
+    minors: keys(pl.minors, 3, /^[a-z0-9-]{2,80}$/),
+    prio: entries(pl.prio, 60, code, (b) => [0, 1, 2, 3].includes(b)),
+    profs: entries(pl.profs, 120, /^[a-z0-9 ]{3,80}$/, (b) => b === 1 || b === -1),
+    comfort: { max: range(cf.max, 6, 22, 16), start: range(cf.start, 420, 1050, 420), prefer: ['dias', 'huecos', ''].includes(cf.prefer) ? cf.prefer : '' },
+  };
+  // Untouched, it is not written: a profile without it is accepted by the rules of every published version.
+  const np = out.planner;
+  if (!np.cursando.length && !np.minors.length && !Object.keys(np.prio).length && !Object.keys(np.profs).length && np.comfort.max === 16 && np.comfort.start === 420 && !np.comfort.prefer) delete out.planner;
   out.progress = Object.fromEntries(Object.entries(out.progress && typeof out.progress === 'object' ? out.progress : {})
     .filter(([, v]) => v === 'reading' || v === 'done').slice(0, 300));
   return out;
@@ -84,9 +139,19 @@ function apply() {
   root.lang = state.lang;
   root.style.setProperty('--me', `var(--${state.avatar})`);
   if (state.theme === 'auto') delete root.dataset.theme; else root.dataset.theme = state.theme;
+  if (state.vision) { visionFilters(); root.dataset.vision = state.vision; } else delete root.dataset.vision;
   try { localStorage.setItem(LOCAL, JSON.stringify(state)); } catch { /* the browser does not keep it */ }
 }
 apply();
+// Another tab changed something (a note, a goal, the theme): this tab takes it, so its next save never writes back an
+// older copy of the profile over it.
+addEventListener('storage', (e) => {
+  if (e.key !== LOCAL || !e.newValue) return;
+  try { state = clean({ ...DEFAULTS, ...JSON.parse(e.newValue) }); } catch { return; }
+  root.dataset.ambience = state.ambience; root.lang = state.lang;
+  if (state.theme === 'auto') delete root.dataset.theme; else root.dataset.theme = state.theme;
+  for (const fn of listeners) fn(state, { loaded: true });
+});
 
 export const prefs = {
   get: () => state,

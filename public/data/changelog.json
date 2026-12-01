@@ -1,0 +1,172 @@
+{
+  "about": "Lo que trae cada versión de Studium, en palabras simples. Las mejoras de seguridad se anuncian sin detalles.",
+  "versions": [
+    {
+      "version": "0.6.0-beta.4",
+      "date": "",
+      "new": [
+        "Mi horario del próximo semestre: al terminar de inscribirte, súbelo y pasa a ser tu horario cuando empiece.",
+        "Accesibilidad: modos para quien distingue mal algunos colores, y gráficas descritas para quien no las ve.",
+        "Clases (antes Profes): cuenta cómo es una clase, un profe o los dos, bueno y malo, en tus palabras, con notas y post-its de colores; cada clase dice cuánto cambia según quién la dé.",
+        "Compartir una guía: un botón a la vista, con quién la ve (solo tú, con el enlace o todo Studium) y el enlace para copiar; también desde el ⋯ de cada guía.",
+        "Escuchar tu guía (experimental): con la voz de tu dispositivo, sección por sección, con sus gráficas descritas y preguntas con tiempo para pensar; seguir donde quedaste en otro dispositivo.",
+        "Trae tu propia guía en HTML al empezar una guía nueva: Studium lee de ella la materia, la evaluación y la fecha, y la abre completa, adaptada a Studium (con sus secciones, si le faltan) o tal cual.",
+        "Historial de cada guía, como un árbol: cada cambio es una versión que puedes ver y a la que puedes volver sin borrar nada; si vuelves y cambias, nace una rama, y puedes traer a la actual el tema que te gustó de otra.",
+        "Guías de estudio como un libro: por temas, con un hilo, preguntas como las de tu evaluación respondidas ahí mismo, un simulacro que se corrige y tarjetas que se voltean; tu IA las escribe y las cambia con tus palabras.",
+        "Ármalo por mí: trae todos los paralelos de tus materias de una vez (un marcador en tu navegador o el puente), dile qué tanto te importa cada una y qué profes prefieres, y Studium te propone horarios A, B y C, sin choques y nunca con una materia y su prerrequisito juntas, con los NRC en orden y qué usar si uno se llena.",
+        "Mi malla lee tu CAPP: pegas la página y marca lo que aprobaste y lo que estás cursando, que cuenta como prerrequisito. Y eliges tu minor entre los que publica la universidad.",
+        "Trabajos en grupo: tu IA escribe una guía desde el enunciado y la rúbrica, con el reparto por persona y cada paso explicado; invitas a tu grupo y ven juntos cuándo reunirse.",
+        "Amigos en Comunidad, con tu enlace de amigo.",
+        "Mi horario: tu semana por bloques desde una captura, una foto o tu Excel, con la hora de ahora marcada; y un modo para preparar tu inscripción con borradores.",
+        "Mi malla: la malla de tu carrera tal como la publica la universidad, con lo que aprobaste, lo que puedes tomar ahora y lo que te falta para abrir cada materia.",
+        "Guía del estudiante: las reglas y trámites de la universidad en corto, con tu nota y tu GPA (con calculadora), cada consejo con su página del manual.",
+        "Estudiar: suelta todo tu material en un solo lugar y se ordena a la vista, por materia, en tu escritorio de trabajo.",
+        "Pendientes en Inicio, con día, hora y clase si quieres.",
+        "Pasar al formato actual cualquier guía que ya tenías (otra página, un PDF, Markdown), con tu propia IA, sin perder nada.",
+        "Feedback desde cualquier parte, también para cuando algo sale mal con la IA.",
+        "Specter, la mascota de Studium, en 3D, y recorridos guiados: uno general y uno para cada parte, con el botón «?».",
+        "Secretos nuevos que dejan algo en tu Inicio, y una radio antigua con estaciones.",
+        "Reacciones en las guías compartidas: agradece una guía que te sirvió (Me salvó, Por fin lo entendí, Me sirvió en el examen, Gracias); quien la escribió decide si los demás ven el número, y las guías públicas de Estudiar y Trabajos aparecen en Guías.",
+        "Plantillas de la guía: Libro, Cuaderno, Pizarra o Revista, o tu propia plantilla en CSS (Studium la limpia y la usa solo dentro de la guía).",
+        "Trabajos y Estudiar con el mismo lector: un trabajo se lee como un libro, con quién hace cada paso, qué hacer, «Lo hice», la reunión, la defensa y el grupo; los trabajos que ya tenías se abren así, sin perder nada.",
+        "«Lo entendí» paso a paso, en las guías de estudio y en los trabajos."
+      ],
+      "improved": [
+        "Tu IA, clara: eliges cuál y qué modelo para cada cosa, ves las instrucciones exactas y el registro de cada pedido, y nunca se usa un modelo que pueda cobrarte sin avisarte.",
+        "Cada modelo gratis, verificado en la página oficial de su proveedor.",
+        "Tus claves de IA te siguen a tus dispositivos.",
+        "Lo tuyo tiene historial: antes de cambiar o borrar algo, se guarda cómo estaba, y puedes volver.",
+        "«Mapa» ahora es «Grafo», con «Documentos» dentro; «Estudiar» reúne las guías.",
+        "La portada, reescrita.",
+        "La página va más fluida.",
+        "Mejoras de seguridad."
+      ],
+      "fixed": [
+        "Las guías hechas en un formato antiguo se ven y funcionan.",
+        "Dos pestañas abiertas a la vez ya no se pisan lo que guardan.",
+        "Cuando una IA falla, Studium lo dice en palabras y prueba con otra gratis."
+      ],
+      "highlights": [
+        {
+          "title": "Guías de estudio como un libro",
+          "text": "Con historial de versiones, y tu IA las cambia con tus palabras.",
+          "href": "#/estudiar",
+          "doc": "historial"
+        },
+        {
+          "title": "Plantillas y reacciones",
+          "text": "Cambia cómo se ve tu guía y agradece las guías que te sirvieron.",
+          "href": "#/estudiar"
+        },
+        {
+          "title": "Trae tu propia guía",
+          "text": "Una página HTML tuya, adaptada a Studium o tal cual.",
+          "href": "#/estudiar",
+          "doc": "traer-guia"
+        },
+        {
+          "title": "Escuchar tu guía",
+          "text": "Experimental: tu guía leída, con sus gráficas descritas.",
+          "href": "#/estudiar",
+          "doc": "escuchar"
+        },
+        {
+          "title": "Compartir una guía",
+          "text": "Con el enlace o con todo Studium, y el enlace para copiar.",
+          "href": "#/estudiar",
+          "doc": "compartir"
+        },
+        {
+          "title": "Clases",
+          "text": "Cómo es cada clase y cada profe, contado por estudiantes.",
+          "href": "#/clases",
+          "doc": "clases"
+        },
+        {
+          "title": "Trabajos en grupo",
+          "text": "Una guía de solución con el reparto por persona.",
+          "href": "#/trabajos"
+        },
+        {
+          "title": "Tu semestre",
+          "text": "Mi horario, Ármalo por mí, Mi malla con tu CAPP.",
+          "href": "#/horario"
+        },
+        {
+          "title": "Accesibilidad",
+          "text": "Modos de color en Ajustes.",
+          "href": "#/ajustes",
+          "doc": "accesibilidad"
+        }
+      ]
+    },
+    {
+      "version": "0.5.3",
+      "date": "2026-11-14",
+      "title": "Tu IA de varias formas, y una cola para todo tu material",
+      "new": [
+        "Tu IA de varias formas: Gemini gratis, tu suscripción desde tu computadora (el puente), OpenRouter y Puter.",
+        "Una cola para cualquier cantidad de material: sigue aunque recargues la página y espera los límites de cada IA."
+      ],
+      "improved": [
+        "Los errores de cada IA, explicados en palabras."
+      ],
+      "fixed": [
+        "Varias pestañas abiertas se ponen de acuerdo sin perder partes."
+      ]
+    },
+    {
+      "version": "0.5.2",
+      "date": "2026-11-09",
+      "title": "Cada aporte con su dueño y su crédito",
+      "new": [],
+      "improved": [
+        "Lo que se sube a nombre de alguien conserva su dueño, su crédito y su huella, para no repetir el mismo archivo."
+      ],
+      "fixed": []
+    },
+    {
+      "version": "0.5.1",
+      "date": "2026-11-05",
+      "title": "Un grafo que crece con rutas, vistas y filtros",
+      "new": [
+        "Rutas, vistas, filtros y selección en el grafo.",
+        "Cualquier archivo se lee en tu navegador, y se pueden hacer guías desde el grafo."
+      ],
+      "improved": [
+        "Un mismo estándar para lo que aprende el grafo: evaluaciones, semestres, otros nombres de un concepto.",
+        "Las actualizaciones llegan a todos."
+      ],
+      "fixed": [
+        "El mismo archivo dos veces se procesa una sola vez."
+      ]
+    },
+    {
+      "version": "0.5.0",
+      "date": "2026-11-05",
+      "title": "Administración, sonido nuevo y una página sin retrasos",
+      "new": [
+        "Panel de administración y ajustes en vivo.",
+        "Tu IA con varios proveedores, y el modelo se elige al usarlo.",
+        "Burbujas de vidrio, solo para quien las quiere."
+      ],
+      "improved": [
+        "Sonidos rehechos: cada gesto con el suyo.",
+        "La página se desplaza sin retrasos.",
+        "Todo lo nuevo también en inglés."
+      ],
+      "fixed": []
+    },
+    {
+      "version": "0.4.5",
+      "date": "2026-11-05",
+      "title": "Entrar más simple",
+      "new": [],
+      "improved": [
+        "Ya no hace falta confirmar el correo para entrar."
+      ],
+      "fixed": []
+    }
+  ],
+  "earlier": "Antes de la 0.4.5 (del 3 al 4 de noviembre de 2026): el catálogo de guías, las cuentas, el grafo de conocimiento, las fuentes y tu espacio."
+}

@@ -28,7 +28,11 @@ Each person connects their AI in Settings in whatever way they have, as many way
 - **The local bridge, with their subscription:** `bridge.mjs`, downloaded from Studium and run with
   `node studium-bridge.mjs`, lets the page use the Claude Code, Codex or Antigravity already signed in on their computer,
   with no API. It listens on 127.0.0.1 only, answers only Studium's origins and only with the code it prints (its link
-  pairs it), runs each CLI read-only in a folder of its own that it deletes, and one request at a time per CLI.
+  pairs it), and runs up to three requests at once per CLI (a fourth waits its turn): by default read-only in a temporary folder it deletes; or, if the
+  person chooses, in a folder of theirs added through their computer's own folder dialog, with the permission they give
+  it (read only, write files, or also git), never outside it and never on the web. It finds each Claude account of the
+  computer and uses the one chosen, shows in its window each file the AI reads or changes, and says when a newer
+  version must be downloaded.
 - **OpenRouter** (free models) and **Puter**, each signed in with one click.
 - **An API key** of Claude, ChatGPT or Gemini, which bills per use.
 - **The chat**, with no connection at all (a free Claude account included): every part comes with its instructions, to
@@ -163,6 +167,10 @@ reads only what changed; removal records drop what stopped being public.
   active community, and the rules read the live ones.
 - `tools/test-queue.mjs`: tests the queue (a reload in the middle, rate and daily limits, an account without balance,
   retries, files without room, the chat, two tabs) and what each provider's errors mean, with a store in memory.
+- `tools/release-notes.mjs <version>`: the release notes of a version, from `public/data/changelog.json` (the same text
+  as «Novedades» on the page); the release workflow uses it and refuses a version the changelog does not have.
+- `tools/test-convert.mjs`: tests how «Convertir al formato actual» cuts a guide into parts, finds the texts its code
+  keeps, and counts which words of the original are missing in the result (`public/assets/conversion.js`).
 - `tools/test-bridge.mjs`: tests the local bridge with fake CLIs (`.cmd` shims on Windows): origins, the pairing code,
   read-only runs, limits, models refused, timeouts, hostile file names, one run at a time.
 - `tools/test-rules.mjs`: tests the rules with temporary accounts and documents, and deletes them afterwards; with
