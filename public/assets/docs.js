@@ -14,7 +14,7 @@ export const DOCS = [
     steps: [
       { text: 'El puente es un archivo (studium-bridge.mjs) que abres tú en una terminal. Mientras su ventana está abierta, Studium puede pedirle cosas; si la cierras o pulsas Ctrl+C, se acaba.' },
       { text: 'Solo responde a las direcciones de Studium, y solo a pedidos que traen el código de enlace que te mostró al abrirse. Otra página, u otro programa sin ese código, no puede usarlo.' },
-      { text: 'Cada pedido trabaja en una carpeta temporal nueva (studium-run-…, en la carpeta temporal del sistema), que se borra al terminar. Si una quedó de antes, se borra la próxima vez que lo abras.', sel: '[data-tj-ws][value="temp"]' },
+      { text: 'Cada pedido trabaja en una carpeta temporal nueva (studium-run-…, en la carpeta temporal del sistema), que queda en tu computadora: el puente nunca borra nada por su cuenta.', sel: '[data-tj-ws][value="temp"]' },
       { text: 'Si tú le prestas una carpeta tuya, trabaja dentro de ella, en una subcarpeta propia (.studium/run-…), con el permiso que elegiste. Nunca acepta un disco entero ni tu carpeta personal.', sel: '.tj-places' },
       { text: 'Tu IA deja lo que escribe en «salida» (por ejemplo, esquema.json y un archivo por capítulo). Studium lee esos archivos tal cual y los revisa con reglas fijas, sin otra IA en medio.' },
       { text: 'Mientras trabaja, Studium solo le pregunta su avance para mostrártelo. La ventana de Claude Code, si la dejas activada, te muestra cada archivo que lee o cambia.' },
@@ -23,9 +23,9 @@ export const DOCS = [
       { text: '«Leer con el puente» (Preparar mi inscripción): abre una ventana de Chrome o Edge propia, solo en la Oferta de cursos de la U. Ahí inicias sesión tú, con tu cuenta; la ventana guarda la sesión como cualquier navegador, en ~/.studium-bridge-catalogo. Luego pide a la Oferta, una materia a la vez y con una pausa, lo mismo que su botón «Actualizar Cursos», y cierra la ventana. Solo lee: no inscribe ni cambia nada. Studium le manda solo los códigos y el periodo, nunca código que ejecutar. Necesita Node 22 o más nuevo.', sel: '[data-ar-bridge]' },
     ],
     more: [
-      'Guarda en tu computadora: ~/.studium-bridge.json (el código de enlace y las últimas 40 sesiones de Claude Code con su carpeta) y ~/.studium-bridge-results (las respuestas de los últimos 7 días, hasta 20, también lo que tu IA alcanzó a escribir si el pedido falló).',
+      'Guarda en tu computadora: ~/.studium-bridge.json (el código de enlace y las últimas 40 sesiones de Claude Code con su carpeta) y ~/.studium-bridge-results (cada respuesta, también lo que tu IA alcanzó a escribir si el pedido falló). No borra ninguna: las borras tú, si quieres.',
       'Las carpetas que prestas viven solo en su memoria: nunca se guardan en el disco, y se olvidan al cerrarlo.',
-      'Un pedido espera hasta 20 minutos (una guía completa, hasta una hora); después se detiene y lo dice.',
+      'Tu IA trabaja el tiempo que necesite: el puente nunca la corta. Si se cierra la página, se duerme la computadora o se cierra el puente, sigue trabajando, y Studium recoge lo que hizo. Solo «Detener» la para.',
       'No acepta pedidos de más de 64 MB.',
     ],
   },
@@ -66,7 +66,7 @@ export const DOCS = [
     lede: 'Si tu IA escribió algo y no llegó a tu guía (se cortó, se cerró la página o falló al guardarlo), se recupera sin volver a pedírselo.',
     steps: [
       { text: 'Cada respuesta de tu IA para una guía (el esquema, cada capítulo, cada ajuste) se guarda en este navegador apenas llega, antes de leerla: las últimas 12 de cada guía, por 14 días.' },
-      { text: 'Con el puente, además: lo que guardó él (7 días) y lo que Claude Code anotó en su propio registro, en tu computadora, archivo por archivo.' },
+      { text: 'Con el puente, además: lo que guardó él y lo que Claude Code anotó en su propio registro, en tu computadora, archivo por archivo.' },
       { text: '«Aplicar a esta guía» lo pone tal cual, sin pedirle nada a tu IA, y lo puedes deshacer.', sel: '[data-tj="collect-apply"]' },
     ],
   },
