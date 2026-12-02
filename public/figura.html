@@ -8,6 +8,36 @@
 <meta http-equiv="Content-Security-Policy" content="default-src * data: blob: 'unsafe-inline' 'unsafe-eval'; script-src * data: blob: 'unsafe-inline' 'unsafe-eval'; style-src * data: blob: 'unsafe-inline'; img-src * data: blob:; font-src * data: blob:; connect-src * data: blob:; media-src * data: blob:; worker-src * data: blob:; frame-src * data: blob:">
 <title>Figura</title>
 <script>
+// Studium's own look, ready inside every figure (his words, 2026-12-01: «TODO lo que está dentro de las guías no sigue
+// la identidad de Studium, y no es necesario que lo construya cada vez desde 0 el agente constructor de guía, hay que
+// reutilizar la UI»): its letters, its colors for light and dark (--st-…), and its pieces (.st-card, .st-btn, .st-chip,
+// .st-grid, .st-label, .st-good, .st-bad, plain controls). The guide writer uses them for everything that is not the
+// drawing itself. Keep the colors equal to studium.css's.
+const KIT = (theme) => {
+  const dark = theme === "dark";
+  const c = dark
+    ? { blue: "#4f7dff", red: "#ff5241", teal: "#2dd4bf", butter: "#ffd166", sky: "#7cc4ff", peach: "#ff9a76", ink: "#f1f4fb", ink2: "#c6cee2", muted: "#8b95ad", line: "rgba(255,255,255,.12)", card: "#111a2e", card2: "#17213b", bg: "#0a0e1a", ok: "#3ddc97", danger: "#ff6b6b", shadow: "rgba(0,3,15,.7)" }
+    : { blue: "#2453e6", red: "#e23b2b", teal: "#0e9f8b", butter: "#f2b705", sky: "#2f8fe0", peach: "#f0703f", ink: "#131722", ink2: "#343b4c", muted: "#676e82", line: "rgba(19,23,34,.12)", card: "#fffdf8", card2: "#f4efe4", bg: "#f5f2ea", ok: "#0b8a5a", danger: "#c8253e", shadow: "rgba(30,40,80,.3)" };
+  return `<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:ital,wght@0,400..800;1,400..800&family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,400..800&display=swap">
+<style id="studium-kit">
+:root{color-scheme:${dark ? "dark" : "light"};--st-blue:${c.blue};--st-red:${c.red};--st-teal:${c.teal};--st-butter:${c.butter};--st-sky:${c.sky};--st-peach:${c.peach};--st-ink:${c.ink};--st-ink-2:${c.ink2};--st-muted:${c.muted};--st-line:${c.line};--st-card:${c.card};--st-card-2:${c.card2};--st-bg:${c.bg};--st-ok:${c.ok};--st-danger:${c.danger};--st-shadow:${c.shadow};--st-display:"Bricolage Grotesque",system-ui,sans-serif;--st-body:"Atkinson Hyperlegible Next","Atkinson Hyperlegible",system-ui,sans-serif}
+body{margin:0;font:400 16px/1.55 var(--st-body);color:var(--st-ink);background:transparent}
+h1,h2,h3,h4,.st-display{font-family:var(--st-display);letter-spacing:-.01em;line-height:1.15;margin:.2em 0 .4em}
+.st-card{background:var(--st-card);border:1px solid var(--st-line);border-radius:18px;padding:14px 16px;box-shadow:0 1px 0 rgba(255,255,255,.06) inset,0 12px 26px -16px var(--st-shadow)}
+.st-grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(160px,1fr))}
+.st-label{font:700 12px/1.3 var(--st-display);text-transform:uppercase;letter-spacing:.06em;color:var(--st-muted)}
+.st-btn,button{font:700 14px/1 var(--st-display);padding:9px 16px;border-radius:999px;border:1px solid var(--st-line);background:var(--st-card-2);color:var(--st-ink);cursor:pointer;box-shadow:0 2px 0 rgba(0,0,0,.12)}
+.st-btn:hover,button:hover{filter:brightness(1.06)}
+.st-btn.primary,button.primary{background:var(--st-blue);border-color:transparent;color:#fff;box-shadow:0 8px 18px -10px var(--st-blue)}
+.st-chip{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;font:700 12.5px/1.6 var(--st-display);background:color-mix(in oklab,var(--st-blue) 14%,transparent);color:var(--st-ink)}
+.st-chip.red{background:color-mix(in oklab,var(--st-red) 16%,transparent)}.st-chip.teal{background:color-mix(in oklab,var(--st-teal) 18%,transparent)}.st-chip.butter{background:color-mix(in oklab,var(--st-butter) 24%,transparent)}
+.st-good{color:var(--st-ok);font-weight:700}.st-bad{color:var(--st-danger);font-weight:700}
+input,select,textarea{font:inherit;color:var(--st-ink);background:var(--st-card);border:1px solid var(--st-line);border-radius:12px;padding:7px 10px}
+input[type=range]{accent-color:var(--st-blue);padding:0;border:0;background:none}
+table{border-collapse:collapse}th,td{padding:6px 10px;border-bottom:1px solid var(--st-line);text-align:left}th{font-family:var(--st-display)}
+svg text{font-family:var(--st-body);fill:var(--st-ink)}
+</style>`;
+};
 addEventListener("message", (event) => {
   if (event.source !== parent || typeof event.data?.studiumFigura !== "string") return;
   const { studiumFigura, theme } = event.data;
@@ -21,7 +51,7 @@ addEventListener("message", (event) => {
   setInterval(size, 1000);
   const memory = () => { const m = new Map(); return { get length() { return m.size; }, key: (i) => [...m.keys()][i] ?? null, getItem: (k) => (m.has(String(k)) ? m.get(String(k)) : null), setItem: (k, v) => { m.set(String(k), String(v)); }, removeItem: (k) => { m.delete(String(k)); }, clear: () => m.clear() }; };
   for (const name of ["localStorage", "sessionStorage"]) { try { window[name].length; } catch { try { Object.defineProperty(window, name, { value: memory(), configurable: true }); } catch {} } }
-})();<\/script><style>html{color-scheme:${theme === "dark" ? "dark" : "light"}}body{margin:0;font-family:system-ui,sans-serif}</style>`;
+})();<\/script>${KIT(theme)}`;
   const body = String(studiumFigura).replace(/^﻿?\s*<!doctype[^>]*>/i, "");
   document.open(); document.write(`<!doctype html><meta charset="utf-8">${helper}${body}`); document.close();
 });

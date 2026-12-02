@@ -556,7 +556,7 @@ service cloud.firestore {
     // Who writes a guide's history: its owner, or the friend the owner asked to write it («Pedir a tu amigo»), a member.
     function writesTrabajo(tid) { return ownsTrabajo(tid) || (inTrabajo(tid) && get(trabajoAt(tid)).data.get('escritor', '') == request.auth.uid); }
     function trabajo(d) {
-      return d.keys().hasOnly(['title', 'course', 'group', 'deadline', 'prefs', 'parts', 'owner', 'code', 'statement', 'outline', 'encoding', 'ai', 'repo', 'escritor', 'session', 'created', 'updated'])
+      return d.keys().hasOnly(['title', 'course', 'clase', 'group', 'deadline', 'prefs', 'parts', 'owner', 'code', 'statement', 'outline', 'encoding', 'ai', 'repo', 'escritor', 'session', 'created', 'updated'])
         && (!('escritor' in d) || d.escritor is string)
         && (!('session' in d) || (d.session is string && d.session.matches('[A-Za-z0-9_-]{8,80}')))
         && d.keys().hasAll(['title', 'parts', 'owner', 'code', 'statement', 'encoding', 'created', 'updated'])
@@ -566,6 +566,13 @@ service cloud.firestore {
         && d.statement is bytes && d.statement.size() <= 600000 && d.encoding == 'gzip'
         && (!('outline' in d) || (d.outline is bytes && d.outline.size() <= 600000))
         && (!('ai' in d) || made(d.ai))
+        // The course as the university has it (trabajos.js claseOf): which class, professor, semester, NRC, code.
+        && (!('clase' in d) || (d.clase is map && d.clase.keys().hasOnly(['kind', 'prof', 'term', 'nrc', 'code'])
+          && (!('kind' in d.clase) || d.clase.kind in ['teoria', 'ejercicios', 'laboratorio', 'otra'])
+          && (!('prof' in d.clase) || (d.clase.prof is string && d.clase.prof.size() <= 80))
+          && (!('term' in d.clase) || (d.clase.term is string && d.clase.term.matches('[0-9]{6}')))
+          && (!('nrc' in d.clase) || (d.clase.nrc is string && d.clase.nrc.matches('[0-9]{1,12}')))
+          && (!('code' in d.clase) || (d.clase.code is string && d.clase.code.size() <= 12))))
         && (!('prefs' in d) || (d.prefs is map && d.prefs.size() <= 30 && (!('note' in d.prefs) || (d.prefs.note is string && d.prefs.note.size() <= 1500))))
         && (!('repo' in d) || (d.repo is map && d.repo.keys().hasOnly(['owner', 'name']) && text(d.repo.owner, 100) && text(d.repo.name, 100)))
         && d.created is timestamp && d.updated == request.time;

@@ -47,8 +47,10 @@ try {
   await B.shot('02-materia');
   await click('Siguiente');
   await W(300);
-  ok('the course is needed', /Escríbelo para seguir/.test(await B.js(`return document.querySelector('#eg-body .tj-warn')?.textContent ?? ''`)));
-  await type('#eg-body input[name="v"]', 'Cálculo II');
+  ok('the course is needed', /para seguir/.test(await B.js(`return document.querySelector('#eg-body .tj-warn')?.textContent ?? ''`)));
+  // The course as the university has it (his words, 2026-12-01): «Cálculo II Ejercicios» is the course and its class.
+  ok('…with which of its classes, the professor, the semester and the NRC', await B.js(`return ['kind', 'prof', 'term', 'nrc'].every((n) => document.querySelector('#eg-body [name="' + n + '"]'))`));
+  await type('#eg-body input[name="course"]', 'Cálculo II Ejercicios');
   await click('Siguiente'); await W(300);
   ok('2 · for which evaluation', /Para qué evaluación/.test(await head()), await head());
   await type('#eg-body input[name="v"]', 'Examen 2');
@@ -108,14 +110,25 @@ try {
   ok('Estudiar lists the guide, with the ⋯ menu', /Examen 2/.test(await B.js(`return document.querySelector('#eg-body')?.innerText ?? ''`)) && await B.js(`return !!document.querySelector('#eg-body .tj-card .tj-menu')`));
   await B.js(`document.querySelector('#eg-body [data-tj="study-new"]').click();`);
   await B.wait(`/Qué vas a estudiar/.test(document.querySelector('#eg-body .tj-wizard h1')?.textContent)`);
-  await type('#eg-body input[name="v"]', 'Física I');
+  await type('#eg-body input[name="course"]', 'Física I');
+  // A reload while creating it brings it back (his report, 2026-12-01: «si reinicias la página… solo se borra»).
+  await W(800);
+  await B.js(`location.reload();`); await W(3500);
+  await B.wait(`document.querySelector('#eg-body .tj-wizard h1')`, 20000);
+  ok('a reload while creating a guide brings back the same question, with what was written', await B.js(`return document.querySelector('#eg-body input[name="course"]')?.value`) === 'Física I');
   await click('Guardar y salir');
   await B.wait(`location.hash === '#/estudiar' && document.querySelector('#eg-body .tj-draft')`, 15000);
   ok('«Guardar y salir» keeps it as a draft in Estudiar', /Física I/.test(await B.js(`return document.querySelector('#eg-body')?.innerText ?? ''`)));
   await B.shot('13-tus-guias');
   await B.js(`document.querySelector('#eg-body [data-tj="draft-resume"]').click();`);
   await B.wait(`document.querySelector('#eg-body .tj-wizard h1')`);
-  ok('«Seguir» brings it back where it was', await B.js(`return document.querySelector('#eg-body input[name="v"]')?.value`) === 'Física I');
+  ok('«Seguir» brings it back where it was', await B.js(`return document.querySelector('#eg-body input[name="course"]')?.value`) === 'Física I');
+  // «Descartar»: nothing of it is kept (asked once more).
+  await click('Descartar'); await W(200);
+  ok('«Descartar» asks once more', /Pulsa otra vez/.test(await B.js(`return document.querySelector('#eg-body [data-tj="discard"]')?.textContent ?? ''`)));
+  await B.js(`document.querySelector('#eg-body [data-tj="discard"]').click();`);
+  await B.wait(`location.hash === '#/estudiar' && !document.querySelector('#eg-body .tj-wizard')`, 15000); await W(800);
+  ok('…and the draft is gone', !/Física I/.test(await B.js(`return document.querySelector('#eg-body')?.innerText ?? ''`)));
 
   // Trabajos does not show study guides
   await B.js(`location.hash = '#/trabajos';`); await W(2000);

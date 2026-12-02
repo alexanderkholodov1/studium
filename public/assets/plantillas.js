@@ -13,7 +13,7 @@ import { collection, doc, getDocs, query, where, setDoc, deleteDoc, serverTimest
 import { db, auth } from './data.js';
 
 export const BUILTIN = {
-  libro: { name: 'Libro', note: 'el de Studium: sobrio, con tu tema claro u oscuro' },
+  libro: { name: 'Studium', note: 'el de Studium: sus letras y colores, claro u oscuro' },
   cuaderno: { name: 'Cuaderno', note: 'claro y cálido, con resaltador: como tus apuntes' },
   pizarra: { name: 'Pizarra', note: 'oscuro y sereno, para concentrarse de noche' },
   revista: { name: 'Revista', note: 'editorial, con aire y títulos grandes' },

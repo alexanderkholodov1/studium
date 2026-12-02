@@ -42,7 +42,7 @@ try {
   await B.js(`document.querySelector('[data-tj="new"]').click();`);
   await B.wait(`document.querySelector('.tj-wizard input[name="v"]')`);
   await B.js(`const v = document.querySelector('.tj-wizard input[name="v"]'); v.value = 'Laboratorio 3 (prueba automática)'; v.dispatchEvent(new Event('input', { bubbles: true }));`);
-  await next(); await next();
+  for (let i = 0; i < 8 && !/Trae el enunciado/.test(await step()); i += 1) await next();
   ok('reached «Trae el enunciado»', /Trae el enunciado/.test(await step()), await step());
   // A file with a very long name (his report: the screen broke with long file names)
   const longName = path.join(SHOTS, 'Enunciado_del_laboratorio_final_de_redes_de_computadores_con_rubrica_anexos_y_plantilla_de_informe_v2_definitivo.txt');
@@ -80,7 +80,7 @@ try {
   await B.js(`document.querySelector('[data-tj="new"]').click();`);
   await B.wait(`document.querySelector('.tj-wizard input[name="v"]')`);
   await B.js(`const v = document.querySelector('.tj-wizard input[name="v"]'); v.value = 'Repo nuevo (prueba automática)';`);
-  await next(); await next();
+  for (let i = 0; i < 8 && !/Trae el enunciado/.test(await step()); i += 1) await next();
   await B.js(`[...document.querySelectorAll('.tj-wizard button')].find((b) => /pegar el texto/.test(b.textContent)).click();`);
   await W(300);
   await B.js(`document.querySelector('.tj-wizard textarea').value = 'Enunciado corto de prueba.';`);

@@ -9,7 +9,8 @@
 import {
   doc, getDoc, getDocs, setDoc, deleteDoc, collection, writeBatch, serverTimestamp, Bytes, query, where, limit,
 } from 'https://www.gstatic.com/firebasejs/12.8.0/firebase-firestore-lite.js';
-import { db, auth, gzip, gunzip, loadProfile } from './data.js';
+import { db, auth, gzip, gunzip, loadProfile, loadSchedule } from './data.js';
+import * as TPLS from './plantillas.js';
 import * as ai from './ai.js';
 import { prepare } from './files.js';
 import * as amigos from './amigos.js';
@@ -895,6 +896,25 @@ async function saveDraftNow() {
   const keep = { ...draft, pairing: false, owner: uid(), saved: Date.now() };
   await draftStore('readwrite', (st) => st.put(keep, keep.id)).catch((e) => console.warn('draft', e));
 }
+// The draft on screen, remembered for this tab: a reload brings the person back to the same question, with what they
+// had written (his report, 2026-12-01: reloading while creating a guide lost it).
+const OPEN = 'studium-open-draft';
+const markOpen = (id) => { try { if (id) sessionStorage.setItem(OPEN, id); else sessionStorage.removeItem(OPEN); } catch { /* not kept */ } };
+// A saved draft opens on the question it was on, found by its key: the order of the questions may have changed since.
+function placed(d) {
+  if (!d) return d;
+  const qs = questionsOf(d);
+  if (d.atKey && qs[d.at]?.key !== d.atKey) { const i = qs.findIndex((x) => x.key === d.atKey); if (i >= 0) d.at = i; }
+  return d;
+}
+async function reopen(study) {
+  let id = '';
+  try { id = sessionStorage.getItem(OPEN) ?? ''; } catch { /* not kept */ }
+  if (!id) return null;
+  const d = await getDraft(id);
+  if (!d || d.owner !== uid() || !!isStudy(d) !== study) return null;
+  return placed(d);
+}
 const listDrafts = (kind = '') => draftStore('readonly', (st) => st.getAll()).then((all) => (all ?? []).filter((d) => d.owner === uid() && d.kind !== 'files' && (d.kind ?? '') === kind).sort((a, b) => b.saved - a.saved)).catch(() => []);
 const dropDraft = (id) => draftStore('readwrite', (st) => st.delete(id)).catch(() => {});
 const getDraft = (id) => draftStore('readonly', (st) => st.get(id)).catch(() => null);
@@ -1037,7 +1057,12 @@ const inviteLink = (tid, code) => `${location.origin}${location.pathname}#/traba
 /* ---------- a new trabajo: one question at a time ---------- */
 const TJ_QUESTIONS = [
   { key: 'title', ask: '¿Cómo se llama el trabajo?', hint: 'Como aparece en el enunciado, o como lo llaman ustedes.', input: 'text', placeholder: 'Proyecto final de Machine Learning', required: true },
-  { key: 'course', ask: '¿De qué materia es?', input: 'text', placeholder: 'Machine Learning', optional: true },
+  { key: 'course', ask: '¿De qué materia es?', hint: 'La materia, su clase (teoría, ejercicios o laboratorio), el profesor y el semestre: así el trabajo se ubica en el grafo de conocimiento.', input: 'clase' },
+  // The group before what the guide will be (his words, 2026-12-01: «no entiendo porque el resumen de lo que vas a
+  // generar y la plantilla estan ANTES de las preguntas ¿Cuántos son en el grupo?»).
+  { key: 'parts', ask: '¿Cuántos son en el grupo?', hint: 'La guía se divide en una parte por persona.', input: 'count' },
+  { key: 'group', ask: '¿Cómo se llama el grupo?', hint: 'Algunos trabajos lo piden en el informe.', input: 'text', placeholder: 'Grupo 4', optional: true },
+  { key: 'deadline', ask: '¿Cuándo es la entrega?', input: 'date', optional: true },
   { key: 'statement', ask: 'Trae el enunciado', hint: 'Y todo lo que lo acompaña: la rúbrica, archivos de inicio, un ZIP. Puedes traer varios.', input: 'files', required: true },
   { key: 'goal', ask: '¿Qué quieres hacer con este trabajo?', hint: 'Así tu IA sabe desde dónde partir.', input: 'goal' },
   // One question per screen (his rule, 2026-11-22; the audit of 2026-11-30 found two on this one).
@@ -1048,16 +1073,13 @@ const TJ_QUESTIONS = [
   { key: 'cite', ask: '¿Tienen que citar el uso de IA?', hint: 'Algunos cursos piden decir cómo usaron la IA y con qué instrucciones.', input: 'cite' },
   { key: 'ai', ask: 'Tu IA para este trabajo', input: 'ai' },
   { key: 'prefs', ask: '¿Cómo quieres la guía?', hint: 'Elige lo que prefieras; lo demás queda como viene.', input: 'prefs' },
-  { key: 'parts', ask: '¿Cuántos son en el grupo?', hint: 'La guía se divide en una parte por persona.', input: 'count' },
-  { key: 'group', ask: '¿Cómo se llama el grupo?', hint: 'Algunos trabajos lo piden en el informe.', input: 'text', placeholder: 'Grupo 4', optional: true },
-  { key: 'deadline', ask: '¿Cuándo es la entrega?', input: 'date', optional: true },
   { key: 'ready', ask: 'Todo listo', input: 'ready' },
 ];
-export const PREF_DEFAULT = { goal: 'solve', goalNote: '', balance: 'both', share: 'each', repoUrl: '', template: 'cuaderno', writeAll: 'all', tone: 'balanced', level: 'zero', length: 'normal', text: 'some', cards: true, defense: true, practice: false, visuals: true, note: '', cite: 'si' };
+export const PREF_DEFAULT = { goal: 'solve', goalNote: '', balance: 'both', share: 'each', repoUrl: '', template: 'cuaderno', plantilla: 'libro', writeAll: 'all', tone: 'balanced', level: 'zero', length: 'normal', text: 'some', cards: true, defense: true, practice: false, visuals: true, note: '', cite: 'si' };
 // A study guide, one question per screen: what, for which evaluation, when, the material, what enters, how to study,
 // the AI, how the guide should be. Only the course is needed; everything else has a default or «Saltar».
 const STUDY_QUESTIONS = [
-  { key: 'course', ask: '¿Qué vas a estudiar?', hint: 'La materia, como la llamas.', input: 'text', placeholder: 'Cálculo II, Redes de Computadores, Historia del arte…', required: true },
+  { key: 'course', ask: '¿Qué vas a estudiar?', hint: 'La materia, su clase (teoría, ejercicios o laboratorio), el profesor y el semestre: así tu guía se ubica en el grafo de conocimiento.', input: 'clase', required: true },
   { key: 'title', ask: '¿Para qué evaluación?', hint: 'La guía se arma pensando en ese día.', input: 'text', placeholder: 'Examen 2, el final, la lección del viernes…', optional: true },
   { key: 'deadline', ask: '¿Cuándo es?', input: 'date', optional: true },
   { key: 'material', ask: 'Trae tu material', hint: 'Apuntes, diapositivas, fotos del cuaderno, exámenes anteriores, deberes: todo lo que tengas. Va solo a tu IA.', input: 'files', optional: true },
@@ -1068,7 +1090,7 @@ const STUDY_QUESTIONS = [
   { key: 'prefs', ask: '¿Cómo quieres la guía?', hint: 'Elige lo que prefieras; lo demás queda como viene.', input: 'prefs' },
   { key: 'ready', ask: 'Todo listo', input: 'ready' },
 ];
-export const STUDY_DEFAULT = { kind: 'estudio', goal: 'review', goalNote: '', scope: '', style: '', template: 'cuaderno', writeAll: 'all', tone: 'balanced', level: 'basic', length: 'normal', text: 'some', cards: true, examq: true, practice: false, visuals: true, note: '' };
+export const STUDY_DEFAULT = { kind: 'estudio', goal: 'review', goalNote: '', scope: '', style: '', template: 'cuaderno', plantilla: 'libro', writeAll: 'all', tone: 'balanced', level: 'basic', length: 'normal', text: 'some', cards: true, examq: true, practice: false, visuals: true, note: '' };
 // A guide the person already made (his words, 2026-11-29: «cuando pones crear la guía, te debe dar la opción de traer una
 // propia ya hecha»): one screen, with what Studium read from the page, to confirm.
 const BYO_QUESTIONS = [{ key: 'byo', ask: 'Tu guía, lista para Studium', input: 'byo' }];
@@ -1224,7 +1246,7 @@ function bringHTML() {
   return `<div class="tj-sources">
       ${rows.length ? `<ul class="tj-files">${rows.join('')}</ul>` : ''}
       ${draft.addLink ? `<p class="tj-linkadd"><input class="tj-input" name="link" type="url" inputmode="url" placeholder="https://… (la página del profe, un documento, un repositorio de GitHub)" maxlength="500" autocomplete="off"> <button type="button" class="button ghost small" data-tj="src-link-add">Agregar</button></p>` : ''}
-      <p class="tj-addsrc"><button type="button" class="link" data-tj="src-link">+ Un enlace o un repositorio de GitHub</button> ${infoButton('fuentes', 'De dónde saca tu IA la información')}</p>
+      <p class="tj-addsrc"><button type="button" class="link" data-tj="src-link">+ Un enlace${isStudy(draft) ? ' o un repositorio de GitHub' : ' (una página, un documento)'}</button> ${infoButton('fuentes', 'De dónde saca tu IA la información')}</p>
       ${draft.srcBridge && bridgeLive.state !== 'ok' ? `<div data-bridge-state>${bridgeStateHTML()}</div><p class="fine">O, sin el puente, sube sus archivos con «Elegir una carpeta…».</p>` : ''}
       <p class="fine" id="tj-src-status" role="status"></p>
       ${links.length ? `<p class="fine">Claude Code abre los enlaces por el puente (solo esos sitios) y la guía guarda lo que leyó.${!paired ? ' Con otra IA, solo recibe la dirección.' : ai.bridgeAtLeast('1.12.0') ? '' : ` Tu puente no los abre todavía: <a href="${esc(ai.BRIDGE_URL)}" download="studium-bridge.mjs">descarga la versión ${esc(ai.BRIDGE_VERSION)}</a> y ábrelo otra vez.`}</p>` : ''}
@@ -1286,6 +1308,67 @@ async function addFiles(list) {
   }
   if (unread.length) draft.unread = unread;
 }
+/* ---------- the course, as the university has it (his words, 2026-12-01: «no considera que hay clases de teoria,
+   ejercicios y laboratorio, aunque todos son de la misma materia; dudo que considera el semestre, profesor…»):
+   the course's name, which of its classes, the professor, the semester and the NRC. Taken from «Mi horario» in one tap
+   when the class is there; the knowledge graph places the guide or the trabajo with it. ---------- */
+export const CLASS_KINDS = { teoria: 'Teoría', ejercicios: 'Ejercicios', laboratorio: 'Laboratorio', otra: 'Otra' };
+// «Redes Laboratorio», «Física II - Lab», «Cálculo (ejercicios)»: the course and which of its classes.
+export function splitKind(name) {
+  const raw = String(name ?? '').trim();
+  const kinds = [['laboratorio', /[\s(·,-]*\b(laboratorio|lab)\b\.?\)?\s*$/i], ['ejercicios', /[\s(·,-]*\b(ejercicios|ejercitaci[oó]n|ejer)\b\.?\)?\s*$/i], ['teoria', /[\s(·,-]*(teor[ií]a)\.?\)?\s*$/i]];
+  for (const [kind, rx] of kinds) if (rx.test(raw)) return { name: raw.replace(rx, '').trim(), kind };
+  return { name: raw, kind: '' };
+}
+const kindOf = (k) => { const v = String(k ?? '').toLowerCase(); return /^lab/.test(v) ? 'laboratorio' : /^ejer/.test(v) ? 'ejercicios' : /^teor/.test(v) || !v ? 'teoria' : 'otra'; };
+// The semester the university is in: «Mi horario»'s, or by the date (202610: August to December 2026; 202620: January to
+// May 2027, as the university's calendar names them). Between semesters, none is guessed.
+let mySched = null;
+const schedNow = () => (mySched ??= loadSchedule(uid()).catch(() => null));
+function termByDate(d = new Date()) {
+  const m = d.getMonth() + 1; const y = d.getFullYear();
+  return m >= 8 ? `${y}10` : m <= 5 ? `${y - 1}20` : '';
+}
+const termLabel = (t) => (/^\d{6}$/.test(t ?? '') ? `${t.slice(4) === '10' ? 'Primer' : t.slice(4) === '20' ? 'Segundo' : 'Otro'} semestre ${t.slice(0, 4)}–${Number(t.slice(0, 4)) + 1} (${t})` : '');
+export function claseOf(d) {
+  const c = d?.clase ?? {};
+  const out = {};
+  if (CLASS_KINDS[c.kind]) out.kind = c.kind;
+  if (c.prof) out.prof = String(c.prof).trim().slice(0, 80);
+  if (/^\d{6}$/.test(c.term ?? '')) out.term = c.term;
+  if (/^\d{1,12}$/.test(c.nrc ?? '')) out.nrc = c.nrc;
+  if (/^[A-Z]{2,5}[- ]?\d{3,4}[A-Z]?$/i.test(c.code ?? '')) out.code = String(c.code).toUpperCase().replace(' ', '-');
+  return out;
+}
+// One line for the AI and the lists: «Redes de Computadores (CMP-4005), laboratorio, prof. Ana Pérez, semestre 202610».
+export function courseLine(course, clase = {}) {
+  const c = claseOf({ clase });
+  const bits = [c.kind ? CLASS_KINDS[c.kind].toLowerCase() : '', c.prof ? `prof. ${c.prof}` : '', c.term ? `semestre ${c.term}` : '', c.nrc ? `NRC ${c.nrc}` : ''].filter(Boolean);
+  return `${course}${c.code ? ` (${c.code})` : ''}${bits.length ? `, ${bits.join(', ')}` : ''}`;
+}
+function claseHTML() {
+  const c = draft.clase ??= { kind: '', prof: '', term: '', nrc: '', code: '' };
+  if (!c.term && !c.termSet) c.term = termByDate();
+  // The classes of «Mi horario», one tap each (drawn when the schedule arrives).
+  if (!draft.schedAsked) {
+    draft.schedAsked = true;
+    schedNow().then((sc) => {
+      const o = sc?.mine?.classes?.length ? sc.mine : sc?.options?.[sc?.active ?? 0];
+      draft.myClasses = (o?.classes ?? []).slice(0, 20).map((x) => ({ name: x.name, code: x.code, nrc: x.nrc, prof: x.prof, kind: kindOf(x.kind) }));
+      if (sc?.term && /^\d{6}$/.test(sc.term) && !c.termSet) c.term = sc.term;
+      if (draft && questionsOf(draft)[draft.at]?.input === 'clase' && draft.myClasses.length) renderDraft();
+    });
+  }
+  const mine = draft.myClasses ?? [];
+  const terms = [...new Set([c.term, termByDate(), termByDate(new Date(Date.now() - 150 * 864e5)), termByDate(new Date(Date.now() + 150 * 864e5))].filter((t) => /^\d{6}$/.test(t ?? '')))].sort().reverse();
+  return `${mine.length ? `<p class="fine">De tu horario:</p><p class="tj-chips">${mine.map((x, i) => `<button type="button" class="chip ${draft.course === x.name && c.kind === x.kind && (c.nrc || '') === (x.nrc || '') ? 'on' : ''}" data-tj="clase-pick" data-i="${i}">${esc(x.name)}${x.kind !== 'teoria' ? ` · ${esc(CLASS_KINDS[x.kind])}` : ''}${x.nrc ? ` <small>NRC ${esc(x.nrc)}</small>` : ''}</button>`).join('')}</p>` : ''}
+    <label class="field"><span>Materia</span><input class="tj-input" name="course" value="${esc(draft.course)}" list="tj-courses" maxlength="120" placeholder="Redes de Computadores" autocomplete="off"></label>${coursesList()}
+    <fieldset class="tj-seg-field"><legend>¿Qué clase de la materia?</legend><div class="tj-seg" role="radiogroup">${Object.entries(CLASS_KINDS).map(([k, v]) => `<label class="${c.kind === k ? 'on' : ''}"><input type="radio" name="kind" value="${k}" ${c.kind === k ? 'checked' : ''}>${esc(v)}</label>`).join('')}</div>
+      <small class="fine">Teoría, ejercicios y laboratorio son la misma materia: el grafo los junta y sabe de cuál es cada cosa.</small></fieldset>
+    <div class="tj-when"><label class="field"><span>Profesor <small>(opcional)</small></span><input name="prof" value="${esc(c.prof)}" maxlength="80" placeholder="Como aparece en tu horario" autocomplete="off"></label>
+      <label class="field"><span>Semestre</span><select name="term">${terms.map((t) => `<option value="${t}" ${c.term === t ? 'selected' : ''}>${esc(termLabel(t))}</option>`).join('')}<option value="" ${!c.term ? 'selected' : ''}>No lo sé</option></select></label>
+      <label class="field"><span>NRC <small>(opcional)</small></span><input name="nrc" value="${esc(c.nrc)}" inputmode="numeric" maxlength="12" autocomplete="off"></label></div>`;
+}
 // On the first screen of a new study guide (whichever it is: a guide started from a course opens at its second
 // question), the way to bring one already made.
 function byoOffer() {
@@ -1295,6 +1378,12 @@ function byoOffer() {
 // Whether the person brought anything for the AI to read: files, pasted text, a lent folder or links.
 const draftHasMaterial = (d) => !!(d.files?.length || String(d.text ?? '').trim() || d.kept || (d.links ?? []).length || (d.workspace && d.workspace !== 'temp'));
 function renderDraft(error = '') {
+  if (draft) {
+    const qs = questionsOf(draft);
+    draft.at = Math.max(0, Math.min(draft.at, qs.length - 1));
+    draft.atKey = qs[draft.at].key;
+  }
+  if (draft?.id) { markOpen(draft.id); saveDraft(); }
   saveDraft();
   const q = questionsOf(draft)[draft.at];
   const dots = questionsOf(draft).map((_, i) => `<i class="${i < draft.at ? 'done' : i === draft.at ? 'now' : ''}"></i>`).join('');
@@ -1302,6 +1391,7 @@ function renderDraft(error = '') {
   let hint = q.hint ?? '';
   if (q.key === 'scope' && !draftHasMaterial(draft)) hint = 'Si no lo sabes, salta: tu IA parte de lo que sabe del tema.';
   if (q.input === 'text') control = `<input class="tj-input" name="v" value="${esc(draft[q.key])}" placeholder="${esc(q.placeholder ?? '')}" maxlength="${q.key === 'group' ? 80 : q.key === 'course' ? 120 : 160}" autocomplete="off" ${q.key === 'course' ? 'list="tj-courses"' : ''}>${q.key === 'course' ? coursesList() : ''}`;
+  if (q.input === 'clase') control = claseHTML();
   if (q.input === 'count') control = `<div class="tj-count">${[1, 2, 3, 4, 5, 6, 7, 8].map((n) => `<button type="button" class="button ${n === draft.parts ? 'primary' : 'ghost'}" data-tj="count" data-n="${n}">${n}</button>`).join('')}</div>`;
   if (q.input === 'date') {
     control = `<div class="tj-when"><label class="field"><span>Día</span><input type="date" name="date" value="${esc(draft.date)}"></label>
@@ -1355,6 +1445,9 @@ function renderDraft(error = '') {
     const seg = (key, choices) => `<div class="tj-seg" role="radiogroup">${choices.map(([v, label]) => `<label class="${draft.prefs[key] === v ? 'on' : ''}"><input type="radio" name="p-${key}" value="${v}" data-tj-pref="${key}" ${draft.prefs[key] === v ? 'checked' : ''}>${esc(label)}</label>`).join('')}</div>`;
     // Only what exists (his words: «no prometas las cosas que aún no están hechas»): with GitHub (a repo they have, or a
     // new one) or without it. One question at a time on this screen, each answer opening the next.
+    // A repository brought with the statement is the trabajo's repo: never asked twice (his report, 2026-12-01).
+    const brought = (draft.links ?? []).find((l) => /github\.com\/[\w.-]+\/[\w.-]+/i.test(l.url));
+    if (brought && !draft.ghTaken) { draft.ghTaken = true; draft.prefs.share = 'repo'; draft.prefs.repoUrl = brought.url; }
     const share = ['repo', 'newrepo'].includes(draft.prefs.share) ? 'github' : draft.prefs.share === 'each' ? 'none' : '';
     const pick = (name, v, label, note, on) => `<label class="tj-pick ${on ? 'on' : ''}"><input type="radio" name="${name}" value="${v}" data-tj="${name}" ${on ? 'checked' : ''}> <span><b>${esc(label)}</b><br><small>${esc(note)}</small></span></label>`;
     control = `<div class="tj-goals">
@@ -1363,6 +1456,7 @@ function renderDraft(error = '') {
       ${share === 'github' ? `<h3>¿Ya tienen el repo?</h3><div class="tj-goals">
         ${pick('share-repo', 'repo', 'Sí, ya lo tenemos', 'pegas su enlace', draft.prefs.share === 'repo')}
         ${pick('share-repo', 'newrepo', 'No, hay que crearlo', 'eliges quién lo crea', draft.prefs.share === 'newrepo')}</div>` : ''}
+      ${brought && draft.prefs.share === 'repo' && draft.prefs.repoUrl === brought.url ? '<p class="fine">Es el repositorio que trajiste con el enunciado; cámbialo aquí si es otro.</p>' : ''}
       ${draft.prefs.share === 'repo' ? `<label class="field"><span>El enlace del repo</span><input class="tj-input" name="repoUrl" value="${esc(draft.prefs.repoUrl)}" placeholder="https://github.com/usuario/repo" autocomplete="off"></label>` : ''}
       ${draft.prefs.share === 'newrepo' ? newRepoHTML() : ''}
       ${share === 'github' && ai.bridgeOf()?.token && !ai.bridgeOld() ? toolsHTML('github') : ''}`;
@@ -1400,7 +1494,7 @@ function renderDraft(error = '') {
     const seg = (key, choices) => `<div class="tj-seg" role="radiogroup">${choices.map(([v, label]) => `<label class="${draft.prefs[key] === v ? 'on' : ''}"><input type="radio" name="p-${key}" value="${v}" data-tj-pref="${key}" ${draft.prefs[key] === v ? 'checked' : ''}>${esc(label)}</label>`).join('')}</div>`;
     const box = (key, label) => `<label class="tj-pick ${draft.prefs[key] ? 'on' : ''}"><input type="checkbox" data-tj-pref="${key}" ${draft.prefs[key] ? 'checked' : ''}> ${esc(label)}</label>`;
     control = `<div class="tj-prefs">
-        <div><h3>Cómo se ve</h3><div class="tpl-pick">${Object.entries(TEMPLATES).map(([k, v]) => `<label class="tpl-card ${draft.prefs.template === k ? 'on' : ''}"><input type="radio" name="template" value="${k}" data-tj-pref="template" ${draft.prefs.template === k ? 'checked' : ''}><span class="tpl-prev">${templateSample(k)}</span><b>${esc(v.name)}</b><small>${esc(v.note)}</small></label>`).join('')}</div></div>
+        <div><h3>Cómo se ve</h3><div class="tpl-pick">${Object.entries(PLANTILLAS).map(([k, v]) => `<label class="tpl-card ${(draft.prefs.plantilla || 'libro') === k ? 'on' : ''}"><input type="radio" name="plantilla" value="${k}" data-tj-pref="plantilla" ${(draft.prefs.plantilla || 'libro') === k ? 'checked' : ''}><span class="tpl-prev">${bookSample(k)}</span><b>${esc(v.name)}</b><small>${esc(v.note)}</small></label>`).join('')}</div><p class="fine">Cada quien la cambia después desde la guía (⋯ → Apariencia).</p></div>
         <div><h3>Al terminar el esquema</h3>${seg('writeAll', [['all', `Escribir todos los ${isStudy(draft) ? 'temas' : 'capítulos'} de una vez`], ['outline', 'Primero el esquema, para revisarlo']])}</div>
         <div><h3>Algo más que tu IA deba saber <small>(opcional)</small></h3><textarea class="tj-paste plain" name="note" rows="3" maxlength="1500" placeholder="${isStudy(draft) ? 'Por ejemplo: el examen es sin calculadora; quiero las fórmulas al final de cada tema.' : 'Por ejemplo: el profesor pide todo en inglés; ya tenemos el scraper hecho.'}">${esc(draft.prefs.note)}</textarea></div>
         <details class="tj-more" data-tj-more ${draft.moreOpen ? 'open' : ''}><summary>Más opciones <small>cómo explica, desde dónde parte, qué tan larga, cuánto texto y qué incluye</small></summary><div class="tj-prefs">
@@ -1431,7 +1525,7 @@ function renderDraft(error = '') {
       : `Tu IA va a leer el enunciado de <b>${esc(draft.title)}</b> y escribir una guía de solución para <b>${draft.parts} ${draft.parts === 1 ? 'persona' : 'personas'}</b>, paso a paso, con cada línea explicada.`;
     control = `<p class="tj-sentence">${sentence}</p>
       ${ai.ready() ? ai.pickerHTML('solution') : '<p class="tj-warn">Para escribirla necesitas una IA conectada. <button type="button" class="link" data-tj="connect" data-vendor="gemini">Conectar Gemini, gratis</button>, o créala ahora y escríbela después.</p>'}
-      ${ai.promptHTML((ai.choice('solution').provider === 'bridge:claude' && draft.prefs.writeAll !== 'outline' && !ai.bridgeOld() ? wholePrompt : outlinePrompt)({ parts: draft.parts, course: draft.course, deadline: deadlineText(draftDeadline()), prefs: s ? studyPrefs(draft) : draft.prefs }), '', s ? 'tu material' : 'el enunciado y lo que trajiste')}
+      ${ai.promptHTML((ai.choice('solution').provider === 'bridge:claude' && draft.prefs.writeAll !== 'outline' && !ai.bridgeOld() ? wholePrompt : outlinePrompt)({ parts: draft.parts, course: courseLine(draft.course, draft.clase), deadline: deadlineText(draftDeadline()), prefs: s ? studyPrefs(draft) : draft.prefs }), '', s ? 'tu material' : 'el enunciado y lo que trajiste')}
       <p class="tj-vis">${s ? 'La guía es privada: solo tú la ves en Studium.' : 'Lo ven solo tú y quienes invites después: tus amigos de Studium, o quien tenga su enlace.'}</p>
       <div class="tj-graph-wip"><label class="toggle set-off" aria-disabled="true"><input type="checkbox" disabled><span class="knob"></span>Sumar ${s ? 'esta guía' : 'este trabajo'} al grafo de conocimiento</label>${tape("Pronto el grafo de conocimiento crecerá con cada guía de estudio, cada trabajo y cada archivo que subas, si tú quieres. Hoy crece con los aportes y las guías publicadas en Guías.")}</div>`;
   }
@@ -1447,6 +1541,7 @@ function renderDraft(error = '') {
       <div class="tj-wizard-nav">
         ${draft.at || draft.byo ? '<button type="button" class="link" data-tj="back">← Atrás</button>' : ''}
         <button type="button" class="link mut" data-tj="cancel">Guardar y salir</button>
+        <button type="button" class="link danger" data-tj="discard">${draft.tid ? 'Descartar los cambios' : 'Descartar'}</button>
         <span></span>
         ${q.optional ? `<button type="button" class="link" data-tj="skip">${q.input === 'date' ? (isStudy(draft) ? 'Todavía no sé' : 'Todavía no sabemos') : q.input === 'files' && isStudy(draft) && !draft.files.length && !draft.text ? 'No tengo material' : 'Saltar'}</button>` : ''}
         ${q.input === 'byo' ? '<button class="button primary big" type="submit">Crear mi guía</button>' : q.input === 'ready'
@@ -1491,6 +1586,15 @@ function keepAnswer() {
   const form = $('#tj-wizard', root);
   if (!form) return;
   if (q.input === 'text') draft[q.key] = String(form.v.value).trim();
+  if (q.input === 'clase' && form.course) {
+    const c = draft.clase ??= {};
+    const typed = splitKind(form.course.value);
+    draft.course = typed.name;
+    c.kind = form.kind?.value || typed.kind || c.kind || '';
+    c.prof = String(form.prof.value).trim().slice(0, 80);
+    c.nrc = String(form.nrc.value).replace(/\D/g, '').slice(0, 12);
+    c.term = form.term.value; c.termSet = true;
+  }
   if (q.input === 'files' && form.text) draft.text = String(form.text.value).trim();
   if (q.input === 'files' && form.link?.value.trim() && linkOk(form.link.value.trim()) && !(draft.links ?? []).some((l) => l.url === form.link.value.trim())) draft.links = [...(draft.links ?? []), { url: form.link.value.trim(), role: 'contexto' }].slice(0, 10);
   if (q.input === 'prefs' && form.note) draft.prefs.note = String(form.note.value).trim().slice(0, 1500);
@@ -1506,6 +1610,7 @@ function nextQuestion() {
   keepAnswer();
   const q = questionsOf(draft)[draft.at];
   if (q.required && q.input === 'text' && !draft[q.key]) return renderDraft('Escríbelo para seguir.');
+  if (q.required && q.input === 'clase' && !draft.course) return renderDraft('Escribe la materia para seguir.');
   // A date already gone is said once (it may be right: a guide to review an old exam).
   if ((q.input === 'date' || q.input === 'byo') && draft.date && draft.date < new Date().toLocaleDateString('en-CA') && draft.pastOk !== draft.date) {
     draft.pastOk = draft.date;
@@ -1648,7 +1753,7 @@ async function createTrabajo() {
   const code = newCode();
   const batch = writeBatch(db);
   batch.set(ref, {
-    title: titleOf(draft).slice(0, 160), course: draft.course.slice(0, 120), group: draft.group.slice(0, 80), deadline: draftDeadline(), prefs: { ...draft.prefs, inFolder: !!(draft.workspace && draft.workspace !== 'temp'), links: (draft.links ?? []).slice(0, 10), sinMaterial: !draftHasMaterial(draft) },
+    title: titleOf(draft).slice(0, 160), course: draft.course.slice(0, 120), ...(Object.keys(claseOf(draft)).length ? { clase: claseOf(draft) } : {}), group: draft.group.slice(0, 80), deadline: draftDeadline(), prefs: { ...draft.prefs, inFolder: !!(draft.workspace && draft.workspace !== 'temp'), links: (draft.links ?? []).slice(0, 10), sinMaterial: !draftHasMaterial(draft) },
     parts: s ? 1 : draft.parts, owner: uid(), code, ...repoOf(draft.prefs), statement: await fitStatement(statement + (binaries.length ? `\n\n(Archivos entregados a la IA tal como son: ${binaries.map((p) => `${p.role ?? ''} ${p.name}`.trim()).join(', ')})` : '')),
     encoding: 'gzip', created: serverTimestamp(), updated: serverTimestamp(),
   });
@@ -1673,7 +1778,7 @@ async function updateTrabajo() {
   if (binaries.length) { pdfs = [...pdfs, ...binaries]; await keepFiles(tid, pdfs); }
   if (add || binaries.length) statement = `${old}\n\n${add}${binaries.length ? `\n\n(Archivos agregados, entregados a la IA tal como son: ${binaries.map((x) => x.name).join(', ')})` : ''}`;
   await setDoc(tRef(tid), {
-    title: titleOf(draft).slice(0, 160), course: draft.course.slice(0, 120), group: draft.group.slice(0, 80), deadline: draftDeadline(), prefs: { ...draft.prefs, inFolder: !!(draft.workspace && draft.workspace !== 'temp'), links: (draft.links ?? []).slice(0, 10), sinMaterial: !draftHasMaterial(draft) },
+    title: titleOf(draft).slice(0, 160), course: draft.course.slice(0, 120), ...(Object.keys(claseOf(draft)).length ? { clase: claseOf(draft) } : {}), group: draft.group.slice(0, 80), deadline: draftDeadline(), prefs: { ...draft.prefs, inFolder: !!(draft.workspace && draft.workspace !== 'temp'), links: (draft.links ?? []).slice(0, 10), sinMaterial: !draftHasMaterial(draft) },
     parts: isStudy(draft) ? 1 : draft.parts, ...repoOf(draft.prefs), ...(statement ? { statement: await fitStatement(statement) } : {}), updated: serverTimestamp(),
   }, { merge: true });
   keepFolder(tid, draft.workspace);
@@ -1691,7 +1796,7 @@ async function draftFromTrabajo(at = questionsOf(T).length - 1) {
   const kind = study() ? 'estudio' : undefined;
   const folder = folderOf(T.id);
   draft = {
-    id: `e${T.id}`, tid: T.id, at, title: T.title ?? '', course: T.course ?? '', text: '', files: [], parts: T.parts ?? 3, group: T.group ?? '', date, time: time.slice(0, 5), pasting: false,
+    id: `e${T.id}`, tid: T.id, at, title: T.title ?? '', course: T.course ?? '', clase: { ...(T.clase ?? {}), termSet: true }, text: '', files: [], parts: T.parts ?? 3, group: T.group ?? '', date, time: time.slice(0, 5), pasting: false,
     workspace: folderState(folder) === 'ok' ? folder : 'temp', links, prefs, kept: { chars: T.statement?.length ?? 0, files: kept.map((f) => ({ name: f.name, size: f.data?.length ?? 0 })) },
     ...(kind ? { kind, graph: false } : {}),
   };
@@ -1728,7 +1833,7 @@ function working(text, live = false) {
 }
 
 async function generateOutline(files = [], live = null) {
-  const system = outlinePrompt({ parts: T.parts, course: T.course, deadline: deadlineText(T.deadline), prefs: promptPrefs() });
+  const system = outlinePrompt({ parts: T.parts, course: courseLine(T.course, T.clase), deadline: deadlineText(T.deadline), prefs: promptPrefs() });
   const text = sourceText();
   let r;
   try { r = await askAI('solution', system, text, files, `Esquema de «${T.title}»`, live, '', 'outline'); T.lastError = null; failed.delete(T.id); } catch (e) { T.lastError = errInfo(e, 'Escribir la guía'); failed.set(T.id, T.lastError); throw e; }
@@ -1744,7 +1849,7 @@ async function generateOutline(files = [], live = null) {
 // An older bridge cannot hand back files: with it, the guide goes chapter by chapter (and the page asks to update it).
 const wholeAtOnce = () => ai.choice('solution').provider === 'bridge:claude' && T.prefs?.writeAll !== 'outline' && !ai.bridgeOld();
 async function generateWhole(files = [], live = null) {
-  const system = wholePrompt({ parts: T.parts, course: T.course, deadline: deadlineText(T.deadline), prefs: promptPrefs() });
+  const system = wholePrompt({ parts: T.parts, course: courseLine(T.course, T.clase), deadline: deadlineText(T.deadline), prefs: promptPrefs() });
   const text = sourceText();
   let r;
   try { r = await askAI('solution', system, text, files, `Guía completa de «${T.title}»`, live, '', 'whole'); T.lastError = null; failed.delete(T.id); } catch (e) { T.lastError = errInfo(e, 'Escribir la guía'); failed.set(T.id, T.lastError); throw e; }
@@ -1841,6 +1946,7 @@ function fonts() {
   document.head.append(link);
 }
 // The guide's look: three templates, chosen when the guide is made and changeable by each reader (kept on their device).
+const PLANTILLAS = TPLS.BUILTIN;
 export const TEMPLATES = {
   cuaderno: { name: 'Cuaderno', note: 'claro y cálido, con resaltador: como tus apuntes' },
   pizarra: { name: 'Pizarra', note: 'oscuro y sereno, para concentrarse de noche' },
@@ -1853,6 +1959,14 @@ function templateOf() {
 }
 function keepTemplate(id) { try { const m = JSON.parse(localStorage.getItem(TPL) ?? '{}'); m[T.id] = id; localStorage.setItem(TPL, JSON.stringify(m)); } catch { /* this time only */ } }
 // A small, real sample of a guide in a template, for choosing it.
+// A guide's look as the book shows it (estudio.js, plantillas.js): the same reader and template, in miniature.
+function bookSample(id) {
+  return `<div class="lb-app tpl-sample" data-plantilla="${id}" data-theme="${document.documentElement.dataset.theme === 'light' || matchMedia('(prefers-color-scheme: light)').matches && document.documentElement.dataset.theme !== 'dark' ? 'light' : 'dark'}" aria-hidden="true">
+    <div class="lb-book"><article class="lb-topic"><h2>Preparar los datos</h2>
+      <p>La idea: <b>separar el test antes de todo</b>, para que nada se filtre.</p>
+      <p>Un <b>pipeline</b> encadena cada paso, así el preprocesamiento aprende solo del entrenamiento.</p>
+      <p><span class="lb-btn">Lo entendí</span></p></article></div></div>`;
+}
 function templateSample(id) {
   return `<div class="tjg-app tpl-sample" data-template="${id}" aria-hidden="true"><div class="wrap">
     <header class="hero"><div><h1>Proyecto final</h1><p>Guía de solución · Machine Learning</p></div></header>
@@ -2903,7 +3017,26 @@ function wire(root) {
       return;
     }
     if (kind === 'copy-link') { navigator.clipboard.writeText(b.dataset.text).then(() => ctx.toast('Enlace copiado.'), () => ctx.toast(b.dataset.text)); b.closest('details')?.removeAttribute('open'); return; }
+    if (kind === 'clase-pick') {
+      const x = draft.myClasses?.[Number(b.dataset.i)];
+      if (!x) return;
+      draft.course = x.name; draft.clase = { ...(draft.clase ?? {}), kind: x.kind, prof: x.prof ?? '', nrc: x.nrc ?? '', code: x.code ?? '' };
+      saveDraft(); renderDraft(); return;
+    }
+    if (kind === 'discard') {
+      // «Descartar»: nothing of this draft is kept. Asked once more, as deleting a draft from the list.
+      if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = draft.tid ? '¿Descartar tus cambios? Pulsa otra vez' : '¿Descartarlo todo? Pulsa otra vez'; return; }
+      clearTimeout(saving);
+      const was = isStudy(draft); const tid = draft.tid;
+      await dropDraft(draft.id);
+      draft = null; markOpen('');
+      ctx.toast(tid ? 'Descartaste los cambios: quedó como estaba.' : 'Descartado.');
+      if (tid) { location.hash = `#/${was ? 'estudio' : 'trabajos'}/${tid}`; return; }
+      if (was) { if (location.hash === '#/estudiar') renderStudyList(); else location.hash = '#/estudiar'; } else renderList();
+      return;
+    }
     if (kind === 'cancel') {
+      markOpen('');
       keepAnswer();
       await saveDraftNow();
       const was = isStudy(draft);
@@ -2912,7 +3045,7 @@ function wire(root) {
       if (was) { if (location.hash === '#/estudiar') renderStudyList(); else location.hash = '#/estudiar'; } else renderList();
       return;
     }
-    if (kind === 'draft-resume') { const d = await getDraft(b.dataset.id); if (d) { draft = d; renderDraft(); } return; }
+    if (kind === 'draft-resume') { const d = await getDraft(b.dataset.id); if (d) { draft = placed(d); renderDraft(); } return; }
     if (kind === 'draft-drop') {
       const card = b.closest('.tj-card');
       if (b.dataset.sure) { await dropDraft(b.dataset.id); await (root?.id === 'eg-body' ? renderStudyList() : renderList()); return; }
@@ -3267,6 +3400,7 @@ export async function renderTrabajos(arg = []) {
   T = null;
   root = $('#tj-body');
   if (isStudy(draft)) draft = null; // kept in «Tus guías»
+  if (!draft) draft = await reopen(false);
   if (draft) return renderDraft();
   return renderList();
 }
@@ -3290,6 +3424,7 @@ export async function publicShelf(el) {
 export async function renderStudyHome() {
   T = null;
   root = $('#eg-body');
+  if (!draft) draft = await reopen(true);
   if (isStudy(draft)) { const shown = root.querySelector('#tj-wizard'); if (shown && shown.dataset.d === draft.id && Number(shown.dataset.at) === draft.at) return; renderDraft(); return; }
   return renderStudyList();
 }
@@ -3367,6 +3502,7 @@ export async function renderStudy(arg = []) {
   // A course by its graph id (course:…) or by its name.
   const given = String(arg[0] ?? '');
   const named = given ? graphOf?.nameOf?.(given) ?? given.replace(/^course:/, '') : '';
+  if (!isStudy(draft)) draft = await reopen(true) ?? draft;
   if (!isStudy(draft) || (named && draft.course !== named && draft.at > 0)) draft = newStudy({ course: named });
   if (named && !draft.course) { draft.course = named; draft.at = 1; }
   // The route may run twice while the page loads: the questions already on screen are not drawn again under the
@@ -3412,7 +3548,7 @@ export async function studyShelf(el) {
     const card = b.closest('.tj-card');
     const extra = card?.querySelector('[data-extra]');
     const { eg, id } = b.dataset;
-    if (eg === 'resume') { const d = await getDraft(id); if (d) { draft = d; location.hash = '#/estudiar/guia'; } return; }
+    if (eg === 'resume') { const d = await getDraft(id); if (d) { draft = placed(d); location.hash = '#/estudiar/guia'; } return; }
     if (eg === 'drop') {
       if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = '¿Eliminarla? Pulsa otra vez'; return; }
       await dropDraft(id); await studyShelf(el); return;

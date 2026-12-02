@@ -71,7 +71,7 @@ try {
   const head = () => B.js(`return [...document.querySelectorAll('#tj-body h1, #tj-body h2')].find((e) => e.offsetParent)?.textContent.trim() ?? ''`);
   const next = async () => { await B.js(`[...document.querySelectorAll('#tj-body button')].find((b) => b.offsetParent && /^Siguiente|Todavía no sabemos/.test(b.textContent.trim()))?.click(); return 1;`); await W(500); };
   await B.js(`const i = document.querySelector('#tj-body .tj-input'); i.value = 'Planificador de procesos'; i.dispatchEvent(new Event('input', { bubbles: true })); return 1;`);
-  await next(); await next();
+  for (let i = 0; i < 8 && !/Trae el enunciado/.test(await head()); i += 1) await next();
   await B.js(`[...document.querySelectorAll('#tj-body button')].find((b) => /pegar el texto/.test(b.textContent))?.click(); return 1;`); await W(300);
   await B.js(`const p = document.querySelector('#tj-body textarea'); p.value = 'Implementar stride y lotería en xv6.'; p.dispatchEvent(new Event('input', { bubbles: true })); return 1;`);
   const seen = [];

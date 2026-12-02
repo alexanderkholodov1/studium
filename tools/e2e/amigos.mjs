@@ -78,7 +78,7 @@ try {
   await A.js(`document.querySelector('[data-tj="new"]').click();`);
   await A.wait(`document.querySelector('.tj-wizard input[name="v"]')`);
   await A.js(`const v = document.querySelector('.tj-wizard input[name="v"]'); v.value = 'Lab de Redes (prueba automática)'; v.dispatchEvent(new Event('input', { bubbles: true }));`);
-  await next(A); await next(A);
+  await until(A, /Trae el enunciado/, 8);
   await click(A, '.tj-wizard button', 'pegar el texto'); await W(300);
   await A.js(`const t = document.querySelector('.tj-wizard textarea'); t.value = 'Laboratorio 4: OSPF multiárea y una VPN. Entregar el .pkt y un informe.'; t.dispatchEvent(new Event('input', { bubbles: true }));`);
   ok('reached «Tu IA»', await until(A, /Tu IA/), await step(A));
@@ -111,13 +111,13 @@ try {
   await A.shot('a5-de-vuelta-tu-ia');
   for (let i = 0; i < 8 && !/Trae el enunciado/.test(await step(A)); i += 1) { await click(A, '[data-tj="back"]'); await W(400); }
   ok('«Atrás» reaches «Trae el enunciado», which keeps what was brought', /Ya está guardado el enunciado/.test(await A.js(`return document.querySelector('.tj-kept')?.innerText ?? ''`)));
-  await click(A, '[data-tj="back"]'); await W(400); await click(A, '[data-tj="back"]'); await W(400);
+  for (let i = 0; i < 8 && !/Cómo se llama el trabajo/.test(await step(A)); i += 1) { await click(A, '[data-tj="back"]'); await W(400); }
   ok('…and the title is still there', (await A.js(`return document.querySelector('.tj-wizard input[name="v"]')?.value`)) === 'Lab de Redes (prueba automática)');
   await A.shot('a6-atras-titulo');
   for (let i = 0; i < 14 && !/Cómo se llama el grupo/.test(await step(A)); i += 1) await next(A);
   await A.js(`const v = document.querySelector('.tj-wizard input[name="v"]'); v.value = 'Grupo 7'; v.dispatchEvent(new Event('input', { bubbles: true }));`);
   await A.js(`document.querySelector('.tj-wizard [type=submit]').click();`); await W(500);
-  await until(A, /Todo listo/);
+  await until(A, /Todo listo/, 16);
   const runsBefore = runs.length;
   await A.js(`document.querySelector('.tj-wizard [type=submit]').click();`);
   await A.wait(`location.hash === '#/trabajos/${tid}' && document.querySelector('#tjg-body .lb-app')`, 20000);

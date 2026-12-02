@@ -714,6 +714,12 @@ try {
     expect('a trabajo without its creator as member is refused', await commit(s.token, [stamped(`trabajos/${tid}`, trabajoDoc(), ['created', 'updated'], true)]), 403);
     expect('student creates a trabajo, joining it in the same write', await commit(s.token, [
       stamped(`trabajos/${tid}`, trabajoDoc(), ['created', 'updated'], true), stamped(`trabajos/${tid}/miembros/${s.uid}`, { name: 'Ana', code }, ['joined'], true)]), 200);
+    const withClass = appId();
+    expect('a trabajo with its class (laboratory, professor, semester, NRC) is accepted', await commit(s.token, [
+      stamped(`trabajos/${withClass}`, trabajoDoc({ clase: { kind: 'laboratorio', prof: 'Ana Pérez', term: '202610', nrc: '1652', code: 'CMP-4005' } }), ['created', 'updated'], true), stamped(`trabajos/${withClass}/miembros/${s.uid}`, { name: 'Ana', code }, ['joined'], true)]), 200);
+    const badClass = appId();
+    expect('a class of another kind is refused', await commit(s.token, [
+      stamped(`trabajos/${badClass}`, trabajoDoc({ clase: { kind: 'seminario' } }), ['created', 'updated'], true), stamped(`trabajos/${badClass}/miembros/${s.uid}`, { name: 'Ana', code }, ['joined'], true)]), 403);
     const forged = appId();
     expect('a trabajo in someone else\'s name is refused', await commit(s.token, [
       stamped(`trabajos/${forged}`, trabajoDoc({ owner: c.uid }), ['created', 'updated'], true), stamped(`trabajos/${forged}/miembros/${s.uid}`, { name: 'Ana', code }, ['joined'], true)]), 403);
