@@ -2,8 +2,46 @@
   "about": "Lo que trae cada versión de Studium, en palabras simples. Las mejoras de seguridad se anuncian sin detalles.",
   "versions": [
     {
-      "version": "0.6.0-beta.4",
+      "version": "0.6.0-beta.5",
       "date": "",
+      "new": [
+        "Tus secretos como cartas, en Ajustes: por detrás mientras no los encuentras, con su rareza (común, rara o secreta), y de frente cuando los encuentras.",
+        "La ruleta de pistas: Specter te explica los secretos y te deja girarla una vez; te dice cómo encontrar un secreto común que aún no tienes.",
+        "Un secreto nuevo con traje para Specter: sombrero de copa, rizos naranjas y corbatín de lunares.",
+        "Tu horario con tus amigos, en Comunidad: amigo por amigo eliges si ve nada, tus horas ocupadas o tus clases; «¿Cuándo podemos todos?» muestra las horas en que todos están libres, propones una hora y cada uno dice si puede."
+      ],
+      "improved": [
+        "Crear una guía o un trabajo: si recargas la página vuelves a la misma pregunta con lo que escribiste, y puedes descartarla.",
+        "La materia como la tiene la universidad: de tu horario con un toque, con su clase (teoría, ejercicios o laboratorio), el profesor, el semestre y el NRC.",
+        "En un trabajo, primero el grupo y al final cómo será la guía; GitHub se pregunta una sola vez.",
+        "Dentro de las guías, las letras y colores de Studium, y las gráficas de tu IA usan sus piezas.",
+        "Specter te acompaña dentro de las guías en Juguetón y Vivo, y se aparta solo cuando vas a pulsar algo debajo de él."
+      ],
+      "fixed": [
+        "Recargar mientras creabas una guía la perdía."
+      ],
+      "highlights": [
+        {
+          "title": "Tus secretos, como cartas",
+          "text": "Y una ruleta que te da una pista.",
+          "href": "#/ajustes",
+          "doc": "secretos"
+        },
+        {
+          "title": "Tu horario con tus amigos",
+          "text": "Tú eliges qué ve cada uno, y encuentran cuándo reunirse.",
+          "href": "#/comunidad"
+        },
+        {
+          "title": "Crear una guía",
+          "text": "No se pierde al recargar, y la materia con su clase, profe y semestre.",
+          "href": "#/estudiar"
+        }
+      ]
+    },
+    {
+      "version": "0.6.0-beta.4",
+      "date": "2026-12-01",
       "new": [
         "Mi horario del próximo semestre: al terminar de inscribirte, súbelo y pasa a ser tu horario cuando empiece.",
         "Accesibilidad: modos para quien distingue mal algunos colores, y gráficas descritas para quien no las ve.",

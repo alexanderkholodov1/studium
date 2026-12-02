@@ -32,7 +32,8 @@ export async function renderNews(el) {
 
 // What is new in this version, in a window of its own and of another color (his words, 2026-11-29: as part of Inicio
 // «no se entiende nada de qué es a primera vista»), for whoever has not dismissed this version's news. Each new part
-// with a big button to review it (its section, and Specter shows it) and one to read how it works. «Descartar» hides it
+// with a big button to review it (its section, and Specter shows it) and one to read how it works. Each beta has its own
+// news: dismissing the beta 4's does not hide the beta 5's. «Descartar» hides it
 // for this version on every device (profile newsSeen); it comes back with the next version. Closed without dismissing
 // («Más tarde», ×, Esc), it shows again on the next visit (not again in this tab). A beta build counts as its version.
 export const baseVersion = (v = VERSION) => String(v).replace(/-.*$/, '');
@@ -42,8 +43,8 @@ export const shownVersion = (v = VERSION) => (String(v).replace(/^v/, '').match(
 const LATER = 'studium-news-later';
 let prefsNow = null;
 let setPref = null;
-const seenNow = () => { try { return [localStorage.getItem(SEEN) ?? '', prefsNow?.().newsSeen ?? ''].includes(baseVersion()); } catch { return false; } };
-const laterNow = () => { try { return sessionStorage.getItem(LATER) === baseVersion(); } catch { return false; } };
+const seenNow = () => { try { return [localStorage.getItem(SEEN) ?? '', prefsNow?.().newsSeen ?? ''].includes(shownVersion()); } catch { return false; } };
+const laterNow = () => { try { return sessionStorage.getItem(LATER) === shownVersion(); } catch { return false; } };
 export function newsWith(prefs) { prefsNow = () => prefs.get(); setPref = (v) => prefs.set({ newsSeen: v }); }
 export async function newsWindow({ force = false } = {}) {
   if (!force && (seenNow() || laterNow() || document.querySelector('dialog.news-window'))) return;
@@ -62,9 +63,9 @@ export async function newsWindow({ force = false } = {}) {
       <div class="nw-foot"><a class="nw-all" href="#/novedades">Todo lo nuevo de la versión ${esc(shownVersion())}</a><span></span>
         <button type="button" class="nw-later" data-nw-later>Más tarde</button><button type="button" class="nw-dismiss" data-nw-dismiss>Descartar</button></div>`;
     document.body.append(d);
-    const later = () => { try { sessionStorage.setItem(LATER, baseVersion()); } catch { /* this time */ } };
+    const later = () => { try { sessionStorage.setItem(LATER, shownVersion()); } catch { /* this time */ } };
     d.addEventListener('click', (e) => {
-      if (e.target.closest('[data-nw-dismiss]')) { try { localStorage.setItem(SEEN, baseVersion()); } catch { /* the account keeps it */ } setPref?.(baseVersion()); d.close(); return; }
+      if (e.target.closest('[data-nw-dismiss]')) { try { localStorage.setItem(SEEN, shownVersion()); } catch { /* the account keeps it */ } setPref?.(shownVersion()); d.close(); return; }
       if (e.target.closest('[data-nw-later]') || e.target === d) { later(); d.close(); return; }
       // Going to review a part: the window closes for now and comes back on the next visit until it is dismissed.
       if (e.target.closest('[data-news-tour], a')) { later(); d.close(); }

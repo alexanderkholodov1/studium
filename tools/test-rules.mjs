@@ -377,6 +377,8 @@ try {
   expect('student saves what the hint wheel told it', await commit(s.token, [put(`profiles/${s.uid}`, profile({ ruleta: { egg: 'cake', n: 1 } }))]), 200);
   expect('a hint wheel with other fields is refused', await commit(s.token, [put(`profiles/${s.uid}`, profile({ ruleta: { egg: 'cake', n: 1, all: true } }))]), 403);
   expect('a hint wheel with too many spins is refused', await commit(s.token, [put(`profiles/${s.uid}`, profile({ ruleta: { egg: 'cake', n: 99 } }))]), 403);
+  expect('the news of a beta can be dismissed (each beta has its own)', await commit(s.token, [put(`profiles/${s.uid}`, profile({ newsSeen: '0.6.0-beta.5' }))]), 200);
+  expect('a news version that is not a version is refused', await commit(s.token, [put(`profiles/${s.uid}`, profile({ newsSeen: '0.6.0-<b>' }))]), 403);
   expect('a profile whose known concepts are not a list is refused', await commit(s.token, [put(`profiles/${s.uid}`, profile({ known: 'subred' }))]), 403);
   expect('student keeps its drafts of «Crea tu guía»', await commit(s.token, [put(`drafts/${s.uid}`, { material: { course: 'Redes' }, guide: { course: 'Cálculo II', level: 'standard' } })]), 200);
   expect('student reads its drafts', await status(s.token, 'GET', `/drafts/${s.uid}`), 200);

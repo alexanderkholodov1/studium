@@ -176,7 +176,7 @@ service cloud.firestore {
         && (!('ruleta' in d) || (d.ruleta is map && d.ruleta.keys().hasOnly(['egg', 'n']) && d.ruleta.egg is string
           && d.ruleta.egg.matches('[a-z]{2,12}') && d.ruleta.n is int && d.ruleta.n >= 1 && d.ruleta.n <= 9))
         // The version whose news on Inicio were dismissed (news.js).
-        && (!('newsSeen' in d) || (d.newsSeen is string && d.newsSeen.matches('([0-9]+[.][0-9]+[.][0-9]+)?')))
+        && (!('newsSeen' in d) || (d.newsSeen is string && d.newsSeen.matches('([0-9]+[.][0-9]+[.][0-9]+(-beta[.][0-9]+)?)?')))
         && (!('goals' in d) || (d.goals is list && d.goals.size() <= 60))
         && (!('progress' in d) || (d.progress is map && d.progress.size() <= 300))
         // The home page: the person's own dates, which tiles it shows, a notepad, quick links and the focus timer.
