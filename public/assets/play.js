@@ -684,62 +684,44 @@ function impact(b, speed, angle, other = null) {
   sfx.impact(b.r * 2, speed);
 }
 
-// What floats keeps off what is read (his words, 2026-11-30: «las burbujas sí deben estar atrás», and Specter, above
-// the text, «que se trate de apartar de los botones y texto donde puede»). Every second or so the page's text outside
-// the cards (which already hide what is behind them) is measured; a token over it is pushed gently to its nearest edge.
-const READ = 'h1, h2, h3, h4, p, li, dt, dd, label, blockquote, a.button, button, input, textarea, select, summary, .wordmark';
-let zones = [];
-let zonesAt = 0;
-function measureZones(now) {
-  if (now - zonesAt < 1200 && zones.length) return;
-  zonesAt = now;
-  const dy = back?.classList.contains('in-page') ? scrollY : 0;
-  const view = document.querySelector('main.view:not([hidden])') ?? document.body;
-  zones = [];
-  for (const el of view.querySelectorAll(READ)) {
-    if (el.closest('.glass, .tile, dialog, .card, [class*="card"]')) continue;
-    const r = el.getBoundingClientRect();
-    if (!r.width || !r.height || r.bottom < -60 || r.top > H + 60) continue;
-    zones.push({ l: r.left - 10, t: r.top + dy - 8, r: r.right + 10, b: r.bottom + dy + 8 });
-    if (zones.length > 80) break;
-  }
-}
-function keepOff(b, h) {
-  if (drag?.body === b) return;
-  for (const z of zones) {
-    if (b.x + b.r < z.l || b.x - b.r > z.r || b.y + b.r < z.t || b.y - b.r > z.b) continue;
-    // To the nearest side out of the block (left, right, up or down).
-    const out = [[z.l - b.r - b.x, 0], [z.r + b.r - b.x, 0], [0, z.t - b.r - b.y], [0, z.b + b.r - b.y]].sort((a, c) => Math.hypot(...a) - Math.hypot(...c))[0];
-    b.vx += out[0] * 3 * h; b.vy += out[1] * 3 * h;
-  }
-}
+// The bubbles stay behind what is read (his words, 2026-11-30: «las burbujas sí deben estar atrás»); they are not
+// pushed by the text any more (2026-12-01: «el sistema de que el texto empuje las burbujas atrás se ve raro»).
 // The phone's tab bar is the page's floor: Specter rests above it.
 const barLift = () => { const bar = document.querySelector('.tabbar'); if (!bar || getComputedStyle(bar).display === 'none') return 0; return Math.max(0, H - bar.getBoundingClientRect().top + 4 - 34 + 8); };
 const restY = (b) => H - b.r - 34 - barLift();
-// Specter: what is under his body (a button, a link, a line of text) makes him glide to the nearest free place on the
-// bottom edge; he stays where the person dropped him for a while, and where nothing is free he stays.
-const UNDER = 'a, button, input, select, textarea, label, summary, [role="button"], h1, h2, h3, h4, p, li, td, .tile, .glass';
 let lookAt = 0;
 let droppedAt = 0;
-function blockedAt(x, y, r) {
+// He steps aside only when the person is about to click something under him (his words, 2026-12-01: «Specter también
+// se aparta a veces aunque no tiene nada en su camino; debería apartarse si justo quiero dar click a un botón que está
+// debajo de él»): the pointer close to his body, over something that can be clicked behind him.
+const CLICKABLE = 'a, button, input, select, textarea, label, summary, [role="button"], [data-tj], [data-es], [tabindex]:not([tabindex="-1"])';
+function wantsUnder() {
+  if (!nodo || pointer.x < 0) return false;
+  if (Math.hypot(pointer.x - nodo.x, pointer.y - nodo.y) > nodo.r + 26) return false;
+  const el = document.elementsFromPoint(pointer.x, pointer.y).find((e) => !e.closest('#play, #fx-top, .fx-top, .play'));
+  return !!el?.closest(CLICKABLE);
+}
+function clickablesAt(x, y, r) {
   let n = 0;
   for (const [ox, oy] of [[0, 0], [-0.5, 0.2], [0.5, 0.2], [0, -0.55], [0, 0.6]]) {
     const px = x + ox * r; const py = y + oy * r;
     if (px < 0 || py < 0 || px > W || py > H) continue;
     const el = document.elementsFromPoint(px, py).find((e) => !e.closest('#play, #fx-top, .fx-top, .play'));
-    if (el?.closest(UNDER)) n += el.closest('a, button, input, select, textarea, label, summary, [role="button"]') ? 3 : 1;
+    if (el?.closest(CLICKABLE)) n += 1;
   }
   return n;
 }
 function findPlace(now) {
-  if (!nodo || nodo.gone || nodo.fly || drag?.body === nodo || away || now - lookAt < 1500 || now - droppedAt < 9000) return;
+  if (!nodo || nodo.gone || nodo.fly || drag?.body === nodo || away || now - lookAt < 250 || now - droppedAt < 1500) return;
   lookAt = now;
+  if (!wantsUnder()) return;
   const y = restY(nodo);
-  const here = blockedAt(nodo.home ?? nodo.x, y, nodo.r);
-  if (!here) return;
+  const here = Math.max(1, clickablesAt(nodo.home ?? nodo.x, y, nodo.r));
   let best = null;
   for (let x = nodo.r + 16; x <= W - nodo.r - 16; x += 36) {
-    const n = blockedAt(x, y, nodo.r);
+    // Never under the pointer again, and on as few clickable things as possible.
+    if (Math.abs(x - pointer.x) < nodo.r * 2 + 20) continue;
+    const n = clickablesAt(x, y, nodo.r);
     const cost = n * 1000 + Math.abs(x - nodo.x);
     if (n < here && (!best || cost < best.cost)) best = { x, cost };
   }
@@ -747,7 +729,6 @@ function findPlace(now) {
 }
 function step(h, now) {
   const t = now / 1000;
-  measureZones(now);
   findPlace(now);
   const wv = wander();
   for (const b of bodies) {
@@ -775,7 +756,6 @@ function step(h, now) {
       const k = Math.exp(-2.4 * h); b.vx *= k; b.vy *= k;
       b.a = 0; b.va = 0;
     } else {
-      keepOff(b, h);
       const wx = Math.sin(t * 0.21 + b.phase) * wv; const wy = Math.cos(t * 0.17 + b.phase * 1.3) * wv;
       const ease = Math.min(1, 0.55 * h * (b.tier ? 1.6 : 1));
       b.vx += (wx - b.vx) * ease; b.vy += (wy - b.vy) * ease;

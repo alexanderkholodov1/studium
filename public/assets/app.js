@@ -138,8 +138,13 @@ function show(view) {
     nav.hidden = view === 'boot' || view === 'guide' || view === 'trabajo';
     $('#tabbar').hidden = !member || PUBLIC.includes(view) && !['about', 'news', 'docs'].includes(view) || view === 'guide' || view === 'trabajo' || view === 'boot';
     $('#foot').hidden = ['guide', 'trabajo', 'map', 'boot'].includes(view);
-    const quiet = view === 'map' || view === 'guide' || view === 'trabajo';
+    // Inside a guide, Specter goes with the person in the playful and lively ambiences (his words, 2026-12-01: «Specter
+    // no vive dentro de las guías, aunque en modo Juguetón y Vivo debería seguirte hasta allá también»); the bubbles
+    // stay out of the reading.
+    const lively = ['jugueton', 'vivo'].includes(root.dataset.ambience);
+    const quiet = view === 'map' || view === 'guide' || (view === 'trabajo' && !lively);
     root.classList.toggle('quiet', quiet);
+    root.classList.toggle('reading-with-specter', view === 'trabajo' && lively);
     root.classList.toggle('in-tjg', view === 'trabajo'); // a guide's own environment: its own «Pedir un cambio a tu IA» in place of the tutorial
     play.setQuiet(quiet);
     for (const a of document.querySelectorAll('[data-tab]')) a.setAttribute('aria-current', String(a.dataset.tab === TABS[view]));

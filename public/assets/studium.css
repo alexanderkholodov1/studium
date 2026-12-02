@@ -4608,3 +4608,13 @@ a.lb-btn { text-decoration: none; display: inline-block; }
 .hj-q.fixed { box-shadow: inset 0 0 0 2px var(--ok); }
 .hj-vote { display: flex; gap: 6px; align-items: center; }
 @media (max-width: 640px) { .hj-week { margin-left: 0; } .hj-grid { grid-template-columns: 34px repeat(6, 1fr); padding: 6px; } }
+
+/* Specter inside a guide, in the playful and lively ambiences (app.js «reading-with-specter»): above the guide's own
+   page (z-index 40), the bubbles out of the reading. */
+.reading-with-specter .fx-top { z-index: 46; }
+.reading-with-specter .play { opacity: 0; visibility: hidden; }
+
+/* The look picked while creating a guide: the book itself in miniature (trabajos.js bookSample). */
+.tpl-prev .lb-app.tpl-sample { position: absolute; left: 0; top: 0; width: 760px; min-height: 520px; transform: scale(.3); transform-origin: 0 0; padding: 26px 34px; }
+.tpl-prev .lb-app.tpl-sample .lb-topic h2 { font-size: 44px; margin: 0 0 14px; }
+.tpl-prev .lb-app.tpl-sample p { font-size: 26px; margin: 0 0 12px; }
