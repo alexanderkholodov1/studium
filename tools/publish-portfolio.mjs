@@ -4,7 +4,8 @@
 // portfolio is the same, byte for byte, and its configuration (rewrites, headers) comes with the clone.
 // Usage: node tools/publish-portfolio.mjs <folder with the packed app> [--channel <id>] [--message <text>]
 //   --channel: release to a preview channel of the portfolio instead of live (created for 7 days if missing), to try it.
-// Key: PORTFOLIO_SERVICE_ACCOUNT_JSON (its content, as in CI) or PORTFOLIO_APPLICATION_CREDENTIALS (a path). Never printed.
+// Key: PORTFOLIO_SERVICE_ACCOUNT_JSON (its content, as in CI) or PORTFOLIO_APPLICATION_CREDENTIALS (a path), or
+// PORTFOLIO_ACCESS_TOKEN=cli (the signed-in Firebase CLI's token, on his laptop). Never printed.
 import { createSign, createHash } from 'node:crypto';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
@@ -23,6 +24,14 @@ const build = JSON.parse(readFileSync(path.join(dir, 'version.json'), 'utf8'));
 const message = opt('message') || `Studium v${build.version} at /${MOUNT}/; the rest of the portfolio unchanged`;
 
 async function token() {
+  // On his laptop, where the portfolio's key does not live: the access token of the Firebase CLI he signed in with
+  // (PORTFOLIO_ACCESS_TOKEN=cli reads it from the CLI's own store, refreshed by any firebase command run just before).
+  if (process.env.PORTFOLIO_ACCESS_TOKEN === 'cli') {
+    const home = process.env.USERPROFILE || process.env.HOME;
+    const store = JSON.parse(readFileSync(path.join(home, '.config', 'configstore', 'firebase-tools.json'), 'utf8'));
+    if (!store.tokens?.access_token || store.tokens.expires_at < Date.now() + 5 * 60e3) throw new Error('The Firebase CLI token is missing or about to expire: run any firebase command first (firebase projects:list)');
+    return store.tokens.access_token;
+  }
   const raw = process.env.PORTFOLIO_SERVICE_ACCOUNT_JSON
     || (process.env.PORTFOLIO_APPLICATION_CREDENTIALS && readFileSync(process.env.PORTFOLIO_APPLICATION_CREDENTIALS, 'utf8'));
   if (!raw) throw new Error('Set PORTFOLIO_SERVICE_ACCOUNT_JSON or PORTFOLIO_APPLICATION_CREDENTIALS to the portfolio project\'s service-account key');
