@@ -205,7 +205,7 @@ export async function renderEstudia(el, deps) {
         <p>Archivos, carpetas enteras, fotos del cuaderno. Mejor de una materia a la vez.</p>
         <div class="actions"><label class="button primary">Elegir archivos<input type="file" multiple hidden data-es-files></label><label class="button ghost">Elegir una carpeta<input type="file" webkitdirectory multiple hidden data-es-files></label></div>
         <p class="es-wait" data-es-wait role="status" hidden></p>
-        ${tape("Pronto, lo que subas aquí podrá sumarse al grafo de conocimiento de tus materias, si tú quieres. Hoy el grafo crece con los aportes y las guías publicadas en Guías.")}
+        ${tape("Pronto, lo que subas aquí podrá sumarse al grafo de conocimiento de tus materias, si tú quieres. Hoy el grafo crece con los aportes, las guías publicadas y el resumen de las guías que sus dueños suman.")}
         <form class="es-link" data-es-link><input type="url" placeholder="O pega un enlace: una página, un repo de GitHub…" aria-label="Pegar un enlace"><button class="button ghost small">Agregar</button></form>
       </div>
     </div>

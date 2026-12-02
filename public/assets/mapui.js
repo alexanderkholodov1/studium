@@ -866,7 +866,7 @@ export function openMap(arg = '') {
   // What the graph does not do yet, said on it (closed for this visit with ×).
   const wipBox = $('#map-wip');
   if (wipBox && !wipBox.childElementCount && sessionStorage.getItem('studium-map-wip') !== 'off') {
-    wipBox.innerHTML = `${tape("Pronto el grafo de conocimiento crecerá con cada guía de estudio, cada trabajo y cada archivo que subas, si tú quieres. Hoy crece con los aportes y las guías publicadas en Guías.")}<button type="button" class="map-wip-x" aria-label="Cerrar">×</button>`;
+    wipBox.innerHTML = `${tape("El grafo crece con los aportes, las guías publicadas en Guías y el resumen de las guías de estudio y los trabajos que sus dueños suman. Pronto, también con cada archivo que subas, si tú quieres.")}<button type="button" class="map-wip-x" aria-label="Cerrar">×</button>`;
     wipBox.querySelector('.map-wip-x').onclick = () => { wipBox.innerHTML = ''; try { sessionStorage.setItem('studium-map-wip', 'off'); } catch { /* this time */ } };
   }
   const g = graph();

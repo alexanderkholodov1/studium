@@ -9,7 +9,8 @@
 import {
   doc, getDoc, getDocs, setDoc, deleteDoc, collection, writeBatch, serverTimestamp, Bytes, query, where, limit,
 } from 'https://www.gstatic.com/firebasejs/12.8.0/firebase-firestore-lite.js';
-import { db, auth, gzip, gunzip, loadProfile, loadSchedule } from './data.js';
+import { db, auth, gzip, gunzip, loadProfile, loadSchedule, publishContribution, remove as removeItem } from './data.js';
+import { guessTheme } from './themes.js';
 import * as TPLS from './plantillas.js';
 import * as ai from './ai.js';
 import { prepare } from './files.js';
@@ -227,6 +228,60 @@ async function setVisibility(vis) {
   T.prefs = { ...(T.prefs ?? {}), visibility: vis };
   await setDoc(tRef(T.id), { prefs: T.prefs, updated: serverTimestamp() }, { merge: true });
 }
+// «Sumar al grafo de conocimiento» (plan §12b): the guide's anonymous summary joins the knowledge map as a contribution
+// of its course: the course as the university has it (class, professor, semester), the evaluation, its topics and the
+// terms of its glossary with their definitions. Never the person's material, chapters, name or progress. On by
+// default for a new study guide, off for a trabajo (asked on the last question of the wizard); a guide made before
+// this existed stays out until its owner turns it on, in «Compartir»; it follows the guide's changes.
+const inGraph = (t = T) => t?.prefs?.alGrafo === true;
+export function graphSummary(t) {
+  const o = t?.outline;
+  if (!o || !String(t.course ?? '').trim()) return null;
+  const terms = (o.glosario ?? []).filter((g) => String(g.termino ?? '').trim().length > 1).slice(0, 150);
+  // A study guide's outline has «temas»; a trabajo's, «hitos». What the guide set aside does not count.
+  const topics = (o.temas ?? o.hitos ?? []).filter((h) => !h.fuera && !h.extra).map((h) => String(h.titulo ?? '').trim()).filter(Boolean).slice(0, 60);
+  const concepts = [
+    ...terms.map((g) => ({ name: String(g.termino).trim().slice(0, 120), aka: [g.siglas, g.en].map((x) => String(x ?? '').trim()).filter((x) => x && x.length <= 60).slice(0, 3), summary: String(g.definicion ?? '').replace(/^\(tu .*\)$/, '').slice(0, 400) })),
+    ...topics.map((name) => ({ name: name.slice(0, 120) })),
+  ].filter((c, i, all) => all.findIndex((x) => x.name.toLowerCase() === c.name.toLowerCase()) === i).slice(0, 200);
+  if (!concepts.length) return null;
+  const c = t.clase ?? {};
+  const kind = isStudy(t) ? 'summary' : c.kind === 'laboratorio' ? 'lab' : 'homework';
+  const meta = { kind, course: String(t.course).trim().slice(0, 80), title: String(t.title || o.titulo || t.course).slice(0, 120), theme: guessTheme(t.course), visibility: 'public',
+    ...(c.code ? { code: String(c.code).slice(0, 30) } : {}), ...(c.prof ? { professor: String(c.prof).slice(0, 80) } : {}), ...(c.term ? { term: c.term } : {}),
+    ...(c.kind && c.kind !== 'teoria' ? { stage: { ejercicios: 'Ejercicios', laboratorio: 'Laboratorio', otra: 'Otra' }[c.kind] } : {}) };
+  return { meta, data: { concepts, questions: [], examples: [], plan: { units: topics.map((title) => ({ title, concepts: [title] })) } } };
+}
+// Reads the guide as Firestore holds it (the book writes its latest version there), so the summary is always the
+// current one, whichever page changed it. Returns the contribution's id ('' when it is not in the graph).
+const graphTimers = new Map();
+export function syncGraphOf(tid, { now = false } = {}) {
+  const run = async () => {
+    const snap = await getDoc(tRef(tid));
+    if (!snap.exists() || snap.data().owner !== uid()) return '';
+    const d = snap.data();
+    const prefsNow = d.prefs ?? {};
+    const was = prefsNow.grafo ?? '';
+    const outline = d.outline ? JSON.parse(await unpack(d.outline)) : null;
+    const sum = prefsNow.alGrafo === true ? graphSummary({ ...d, prefs: prefsNow, outline }) : null;
+    let id = was;
+    if (sum) id = await publishContribution(uid(), sum.meta, sum.data, was || undefined);
+    else if (was) { await removeItem({ type: 'contribution', id: was }); id = ''; }
+    if (id !== was) {
+      await setDoc(tRef(tid), { prefs: { grafo: id }, updated: serverTimestamp() }, { merge: true });
+      if (T?.id === tid) T.prefs = { ...(T.prefs ?? {}), grafo: id };
+    }
+    return id;
+  };
+  clearTimeout(graphTimers.get(tid));
+  if (now) return run();
+  graphTimers.set(tid, setTimeout(() => run().catch((e) => console.warn('graph', e)), 1500));
+  return null;
+}
+function syncGraph(now = false) {
+  if (!T || T.readonly || T.owner !== uid()) return null;
+  return syncGraphOf(T.id, { now });
+}
 let syncing = null;
 function syncPublic() {
   if (!T || T.readonly || T.owner !== uid() || visOf() === 'private') return;
@@ -247,6 +302,7 @@ function sharePanel() {
       <p class="mut small">Se comparte ${s ? 'la guía, sin tu material ni lo que marcaste' : 'la guía y el enunciado; nunca los miembros, el avance ni el registro de uso de IA'}. Quien la abre la lee sin poder cambiar nada. Cuando tu IA la ajusta, la copia compartida se actualiza sola.</p>
       <p class="tj-sharelink" ${now === 'private' ? 'hidden' : ''}><input readonly value="${esc(shareLink())}" aria-label="Enlace de la guía"> <button type="button" class="act" data-tj="share-copy">Copiar el enlace</button></p>
       <label class="tj-reacopt"><input type="checkbox" name="reacciones" ${T.prefs?.reacciones !== false ? 'checked' : ''}> Mostrar cuántas reacciones tiene (corazones y demás), en Guías y en la guía</label>
+      <label class="tj-reacopt"><input type="checkbox" name="alGrafo" ${inGraph() ? 'checked' : ''}> Sumar su resumen al grafo de conocimiento, sin tu nombre: la materia, su clase, el profesor, el semestre, sus temas y su glosario. Nunca tu material ni tu avance.</label>
       <p><button type="submit" class="act">Guardar</button> <span class="mut small" data-share-status role="status"></span></p>
       <div class="tj-sharewrite"><b>¿Quién puede cambiarla?</b>
         <p class="mut small">${(T.members ?? []).length > 1 ? `Tú y ${(T.members ?? []).length - 1} ${(T.members ?? []).length === 2 ? 'persona que invitaste' : 'personas que invitaste'}: pueden escribir sus capítulos y pedirle cambios a su IA; el esquema y quién la ve, solo tú.` : 'Solo tú. Quien la lee por el enlace o en Guías no puede cambiar nada; si quiere adaptarla a su manera, hace su propia copia («Hacer mi copia»), y la tuya no cambia.'}</p>
@@ -555,6 +611,7 @@ async function adoptAdjust(r, prompt = '') {
   }
   if (outline !== T.outline) {
     await setDoc(tRef(T.id), { outline: await pack(outline), updated: serverTimestamp() }, { merge: true });
+    syncGraph();
     T.outline = outline;
     changed.push('esquema');
   }
@@ -689,7 +746,7 @@ async function undoAdjust() {
   setTimeout(syncPublic, 0);
   const u = undo;
   undo = null;
-  if (u.changed.includes('esquema') && T.owner === uid()) { await setDoc(tRef(T.id), { outline: await pack(u.outline), updated: serverTimestamp() }, { merge: true }); T.outline = u.outline; }
+  if (u.changed.includes('esquema') && T.owner === uid()) { await setDoc(tRef(T.id), { outline: await pack(u.outline), updated: serverTimestamp() }, { merge: true }); T.outline = u.outline; syncGraph(); }
   for (const [hid, prev] of Object.entries(u.hitos)) {
     if (!prev) continue;
     const { by: _by, ai: aiOf, ...d } = prev;
@@ -1527,7 +1584,8 @@ function renderDraft(error = '') {
       ${ai.ready() ? ai.pickerHTML('solution') : '<p class="tj-warn">Para escribirla necesitas una IA conectada. <button type="button" class="link" data-tj="connect" data-vendor="gemini">Conectar Gemini, gratis</button>, o créala ahora y escríbela después.</p>'}
       ${ai.promptHTML((ai.choice('solution').provider === 'bridge:claude' && draft.prefs.writeAll !== 'outline' && !ai.bridgeOld() ? wholePrompt : outlinePrompt)({ parts: draft.parts, course: courseLine(draft.course, draft.clase), deadline: deadlineText(draftDeadline()), prefs: s ? studyPrefs(draft) : draft.prefs }), '', s ? 'tu material' : 'el enunciado y lo que trajiste')}
       <p class="tj-vis">${s ? 'La guía es privada: solo tú la ves en Studium.' : 'Lo ven solo tú y quienes invites después: tus amigos de Studium, o quien tenga su enlace.'}</p>
-      <div class="tj-graph-wip"><label class="toggle set-off" aria-disabled="true"><input type="checkbox" disabled><span class="knob"></span>Sumar ${s ? 'esta guía' : 'este trabajo'} al grafo de conocimiento</label>${tape("Pronto el grafo de conocimiento crecerá con cada guía de estudio, cada trabajo y cada archivo que subas, si tú quieres. Hoy crece con los aportes y las guías publicadas en Guías.")}</div>`;
+      <label class="toggle tj-graph-opt"><input type="checkbox" data-tj-graph ${(draft.prefs.alGrafo ?? s) ? 'checked' : ''}><span class="knob"></span>Sumar ${s ? 'esta guía' : 'este trabajo'} al grafo de conocimiento</label>
+      <p class="fine tj-graph-why">Sale solo su resumen, sin tu nombre: la materia, su clase, el profesor y el semestre, ${s ? 'la evaluación' : 'el título'}, sus temas y los términos del glosario con su definición. Nunca tu material, ${s ? 'la guía' : 'la guía, el enunciado'} ni tu avance. Lo cambias cuando quieras en «Compartir».</p>`;
   }
   root.innerHTML = `<form class="tj-wizard panel glass" id="tj-wizard" data-d="${esc(draft.id)}" data-at="${draft.at}">
       <div class="tj-dots" aria-hidden="true">${dots}</div>
@@ -1753,7 +1811,7 @@ async function createTrabajo() {
   const code = newCode();
   const batch = writeBatch(db);
   batch.set(ref, {
-    title: titleOf(draft).slice(0, 160), course: draft.course.slice(0, 120), ...(Object.keys(claseOf(draft)).length ? { clase: claseOf(draft) } : {}), group: draft.group.slice(0, 80), deadline: draftDeadline(), prefs: { ...draft.prefs, inFolder: !!(draft.workspace && draft.workspace !== 'temp'), links: (draft.links ?? []).slice(0, 10), sinMaterial: !draftHasMaterial(draft) },
+    title: titleOf(draft).slice(0, 160), course: draft.course.slice(0, 120), ...(Object.keys(claseOf(draft)).length ? { clase: claseOf(draft) } : {}), group: draft.group.slice(0, 80), deadline: draftDeadline(), prefs: { ...draft.prefs, alGrafo: draft.prefs.alGrafo ?? s, inFolder: !!(draft.workspace && draft.workspace !== 'temp'), links: (draft.links ?? []).slice(0, 10), sinMaterial: !draftHasMaterial(draft) },
     parts: s ? 1 : draft.parts, owner: uid(), code, ...repoOf(draft.prefs), statement: await fitStatement(statement + (binaries.length ? `\n\n(Archivos entregados a la IA tal como son: ${binaries.map((p) => `${p.role ?? ''} ${p.name}`.trim()).join(', ')})` : '')),
     encoding: 'gzip', created: serverTimestamp(), updated: serverTimestamp(),
   });
@@ -1778,7 +1836,7 @@ async function updateTrabajo() {
   if (binaries.length) { pdfs = [...pdfs, ...binaries]; await keepFiles(tid, pdfs); }
   if (add || binaries.length) statement = `${old}\n\n${add}${binaries.length ? `\n\n(Archivos agregados, entregados a la IA tal como son: ${binaries.map((x) => x.name).join(', ')})` : ''}`;
   await setDoc(tRef(tid), {
-    title: titleOf(draft).slice(0, 160), course: draft.course.slice(0, 120), ...(Object.keys(claseOf(draft)).length ? { clase: claseOf(draft) } : {}), group: draft.group.slice(0, 80), deadline: draftDeadline(), prefs: { ...draft.prefs, inFolder: !!(draft.workspace && draft.workspace !== 'temp'), links: (draft.links ?? []).slice(0, 10), sinMaterial: !draftHasMaterial(draft) },
+    title: titleOf(draft).slice(0, 160), course: draft.course.slice(0, 120), ...(Object.keys(claseOf(draft)).length ? { clase: claseOf(draft) } : {}), group: draft.group.slice(0, 80), deadline: draftDeadline(), prefs: { ...draft.prefs, alGrafo: draft.prefs.alGrafo ?? isStudy(draft), inFolder: !!(draft.workspace && draft.workspace !== 'temp'), links: (draft.links ?? []).slice(0, 10), sinMaterial: !draftHasMaterial(draft) },
     parts: isStudy(draft) ? 1 : draft.parts, ...repoOf(draft.prefs), ...(statement ? { statement: await fitStatement(statement) } : {}), updated: serverTimestamp(),
   }, { merge: true });
   keepFolder(tid, draft.workspace);
@@ -1842,6 +1900,7 @@ async function generateOutline(files = [], live = null) {
   const outline = cleanOutline(parseJSON(r.text), T.parts);
   await setDoc(tRef(T.id), { outline: await pack(outline), ai: madeBy(r), updated: serverTimestamp() }, { merge: true });
   T.outline = outline; T.ai = madeBy(r);
+  syncGraph();
   await logAI({ task: 'solution', step: 'esquema', model: r.model, provider: r.way, prompt: `${system}\n\n[el enunciado y lo que lo acompaña: ${T.statement.length} caracteres]` });
 }
 // The whole guide in one request, when the writer works in a folder (the bridge): the outline and every chapter come
@@ -1865,6 +1924,7 @@ async function generateWhole(files = [], live = null) {
   const outline = cleanOutline(parseJSON(got['esquema.json']), t.parts);
   await setDoc(tRef(t.id), { outline: await pack(outline), ai: madeBy(r), updated: serverTimestamp() }, { merge: true });
   t.outline = outline; t.ai = madeBy(r);
+  if (T?.id === t.id) { T.outline = outline; syncGraph(); }
   // A chapter that does not save is said, with why, after one more try (his rule: nothing dropped in silence; on
   // 2026-11-30 five chapters were lost to the console and the page said «Faltan 5 capítulos»).
   const lost = [];
@@ -2844,8 +2904,24 @@ function wire(root) {
       const st = form.querySelector('[data-share-status]');
       const reac = !!form.querySelector('[name="reacciones"]')?.checked;
       const reacChanged = reac !== (T.prefs?.reacciones !== false);
-      if (vis === visOf() && !reacChanged) { form.closest('.tj-sharepop')?.remove(); return; }
+      const graph = !!form.querySelector('[name="alGrafo"]')?.checked;
+      const graphChanged = graph !== inGraph();
+      if (vis === visOf() && !reacChanged && !graphChanged) { form.closest('.tj-sharepop')?.remove(); return; }
       if (reacChanged) T.prefs = { ...(T.prefs ?? {}), reacciones: reac };
+      if (graphChanged) {
+        T.prefs = { ...(T.prefs ?? {}), alGrafo: graph };
+        if (vis === visOf() && !reacChanged) {
+          await busy(button, async () => {
+            st.textContent = graph ? 'Sumando su resumen al grafo…' : 'Quitándola del grafo…';
+            await setDoc(tRef(T.id), { prefs: T.prefs, updated: serverTimestamp() }, { merge: true });
+            const id = await syncGraph(true);
+            repaint();
+            ctx.toast(graph ? (id ? 'Su resumen ya está en el grafo de conocimiento.' : 'Se sumará al grafo cuando tu IA escriba su esquema.') : 'Ya no está en el grafo de conocimiento.');
+          }).catch((e) => { st.textContent = e.message || 'No se pudo cambiar.'; });
+          return;
+        }
+        syncGraph();
+      }
       await busy(button, async () => {
         st.textContent = vis === 'private' ? 'Quitando la copia compartida…' : 'Compartiendo…';
         await setVisibility(vis);
@@ -2944,6 +3020,7 @@ function wire(root) {
   root.addEventListener('change', async (ev) => {
     const el = ev.target;
     const kind = el.dataset?.tj;
+    if (el.matches?.('[data-tj-graph]') && draft) { draft.prefs = { ...draft.prefs, alGrafo: el.checked }; saveDraft(); return; }
     if (el.matches?.('[data-tj-byo]') && el.files?.[0] && draft) {
       const file = el.files[0]; el.value = '';
       try {

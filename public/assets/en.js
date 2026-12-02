@@ -2125,3 +2125,18 @@ Object.assign(EN, { 'Al instante te muestra un': 'It instantly shows you a' });
 PATTERNS.push(
   [/^Source: (.+)$/, (m, s) => `Source: ${s.replace(/\(abril de (\d{4})\)/, '(April $1)').replace(/\bpág\. /, 'p. ').replace(/leído el (\d+) y el /, 'read on $1 and ').replace(/leído el /, 'read on ').replace(/vista el /, 'seen on ').replace(/^La malla publicada por la U$/, 'The curriculum published by the university').replace(/^Studium, a partir de una inscripción real/, 'Studium, from a real registration').replace(/^Correo a estudiantes y formulario /, 'Email to students and form ')}`],
 );
+// «Sumar al grafo» (0.6.0).
+Object.assign(EN, {
+  'El grafo crece con los aportes, las guías publicadas en Guías y el resumen de las guías de estudio y los trabajos que sus dueños suman. Pronto, también con cada archivo que subas, si tú quieres.': 'The map grows with contributions, the guides published in Guides and the summary of the study guides and projects their owners add. Soon, also with every file you upload, if you want.',
+  'Pronto, lo que subas aquí podrá sumarse al grafo de conocimiento de tus materias, si tú quieres. Hoy el grafo crece con los aportes, las guías publicadas y el resumen de las guías que sus dueños suman.': 'Soon, what you upload here can join the knowledge map of your courses, if you want. Today the map grows with contributions, published guides and the summary of the guides their owners add.',
+  'Sumar esta guía al grafo de conocimiento': 'Add this guide to the knowledge map',
+  'Sumar este trabajo al grafo de conocimiento': 'Add this project to the knowledge map',
+  'Sale solo su resumen, sin tu nombre: la materia, su clase, el profesor y el semestre, la evaluación, sus temas y los términos del glosario con su definición. Nunca tu material, la guía ni tu avance. Lo cambias cuando quieras en «Compartir».': 'Only its summary leaves, without your name: the course, its class, the professor and the semester, the evaluation, its topics and the glossary terms with their definitions. Never your material, the guide or your progress. Change it whenever you like in “Share”.',
+  'Sale solo su resumen, sin tu nombre: la materia, su clase, el profesor y el semestre, el título, sus temas y los términos del glosario con su definición. Nunca tu material, la guía, el enunciado ni tu avance. Lo cambias cuando quieras en «Compartir».': 'Only its summary leaves, without your name: the course, its class, the professor and the semester, the title, its topics and the glossary terms with their definitions. Never your material, the guide, the statement or your progress. Change it whenever you like in “Share”.',
+  'Sumar su resumen al grafo de conocimiento, sin tu nombre: la materia, su clase, el profesor, el semestre, sus temas y su glosario. Nunca tu material ni tu avance.': 'Add its summary to the knowledge map, without your name: the course, its class, the professor, the semester, its topics and its glossary. Never your material or your progress.',
+  'Sumando su resumen al grafo…': 'Adding its summary to the map…',
+  'Quitándola del grafo…': 'Removing it from the map…',
+  'Su resumen ya está en el grafo de conocimiento.': 'Its summary is now in the knowledge map.',
+  'Se sumará al grafo cuando tu IA escriba su esquema.': 'It will join the map when your AI writes its outline.',
+  'Ya no está en el grafo de conocimiento.': 'It is no longer in the knowledge map.',
+});

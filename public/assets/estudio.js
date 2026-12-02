@@ -13,7 +13,7 @@ import * as ai from './ai.js';
 import * as L from './estudio-libro.js';
 import { escenaHTML, escenaShow, cleanEscena } from './escena.js';
 import { loadLearned, lessonsOf, proposeLessons } from './aprendizajes.js';
-import { filesOf, groupHTML, groupOf, reloadGroup, partHolder, myLetter, citationFor, myRead, setMyRead, doneHTML, meetHTML, askedHTML, askedOf } from './trabajos.js';
+import { filesOf, groupHTML, groupOf, reloadGroup, partHolder, myLetter, citationFor, myRead, setMyRead, doneHTML, meetHTML, askedHTML, askedOf, syncGraphOf } from './trabajos.js';
 import { pdfPageCanvas } from './files.js';
 import * as V from './versiones.js';
 import * as HG from './guia-html.js';
@@ -1098,6 +1098,8 @@ async function save(next, meta, { ai: by = null, pendiente = null, exact = false
   if (left) ctx?.toast?.(left);
   // A shared guide stays current for whoever reads it: its copy is written again with the new version.
   if (['link', 'public'].includes(G.prefs?.visibility)) await setVisibility(G.prefs.visibility).catch((e) => console.warn('copia compartida', e));
+  // In the knowledge graph, if its owner added it: its summary follows the new version.
+  if (G.prefs?.alGrafo === true && G.owner === uid()) syncGraphOf(G.id);
   return v;
 }
 // The topics of the outline with no chapter at all in the tree.
@@ -1399,6 +1401,8 @@ function sharePopHTML() {
       ${group}
       ${Object.entries(VIS_INFO).map(([v, x]) => `<button type="button" class="lb-visopt ${visNow() === v ? 'on' : ''}" data-es="vis" data-v="${v}" aria-pressed="${visNow() === v}"><span class="lb-visic" aria-hidden="true">${x.icon}</span><b>${x.name}</b><small>${trabajo ? VIS_TRABAJO[v] : x.text}</small></button>`).join('')}
       ${visNow() !== 'private' ? `<p class="lb-sharelink"><input readonly value="${esc(guideLink(G.id))}" aria-label="El enlace de la guía"><button type="button" class="lb-btn primary" data-es="copy" data-text="${esc(guideLink(G.id))}">Copiar el enlace</button></p><p class="lb-mut">Tu progreso y tu historial siguen siendo solo tuyos. Lo que cambies en la guía les llega a quienes la leen.</p><label class="lb-reac-opt"><input type="checkbox" data-es="reac" ${countsShown() ? 'checked' : ''}> Mostrar cuántas reacciones tiene, en Guías y en la guía</label>` : ''}
+      ${G.owner === uid() ? `<label class="lb-reac-opt lb-graph-opt"><input type="checkbox" data-es="grafo" ${G.prefs?.alGrafo === true ? 'checked' : ''}> Sumar su resumen al grafo de conocimiento</label>
+      <p class="lb-mut">Sin tu nombre: la materia, su clase, el profesor, el semestre, sus temas y su glosario. Nunca tu material ni tu avance.</p>` : ''}
     </div>`;
 }
 async function setVisibility(vis) {
@@ -1728,6 +1732,18 @@ function wire(r) {
     if (kind === 'tpl') { await busy(b, async () => { await setPlantilla(b.dataset.v); for (const c of r.querySelectorAll('[data-es="tpl"]')) { c.classList.toggle('on', c.dataset.v === plantillaNow()); c.setAttribute('aria-pressed', String(c.dataset.v === plantillaNow())); } }); return; }
     if (kind === 'tpl-bring') { b.closest('.lb-tplrow')?.querySelector('[data-es-file="tpl"]')?.click(); return; }
     if (kind === 'tpl-base') { download('plantilla-studium.css', TPL.BASE_CSS, 'text/css'); return; }
+    if (kind === 'grafo') {
+      const on = b.checked; b.disabled = true;
+      try {
+        G.prefs = { ...G.prefs, alGrafo: on };
+        await setDoc(tRef(G.id), { prefs: { alGrafo: on }, updated: serverTimestamp() }, { merge: true });
+        const id = await syncGraphOf(G.id, { now: true });
+        G.prefs.grafo = id;
+        ctx?.toast?.(on ? (id ? 'Su resumen ya está en el grafo de conocimiento.' : 'Se sumará al grafo cuando tu IA escriba su esquema.') : 'Ya no está en el grafo de conocimiento.');
+      } catch (e) { b.checked = !on; G.prefs.alGrafo = !on; ctx?.toast?.(e?.message || 'No se pudo cambiar.'); }
+      b.disabled = false;
+      return;
+    }
     if (kind === 'reac') { const on = b.checked; b.disabled = true; try { await setReactions(on); paintReactions(); for (const x of r.querySelectorAll('[data-es="reac"]')) x.checked = on; ctx?.toast?.(on ? 'Los demás verán cuántas reacciones tiene.' : 'El número queda oculto para los demás.'); } catch (e) { b.checked = !on; ctx?.toast?.(`No se pudo guardar: ${e?.message ?? e}`); } finally { b.disabled = false; } return; }
     if (kind === 'ask-open') { openAsk(r, 'change'); return; }
     if (kind === 'rest') { openAsk(r, 'rest'); return; }
