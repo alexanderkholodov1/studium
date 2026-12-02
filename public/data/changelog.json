@@ -2,6 +2,21 @@
   "about": "Lo que trae cada versión de Studium, en palabras simples. Las mejoras de seguridad se anuncian sin detalles.",
   "versions": [
     {
+      "version": "0.6.0-beta.4.1",
+      "date": "2026-12-02",
+      "title": "Parche: tu IA termina lo que empieza",
+      "fixed": [
+        "Se corrigió un problema por el que una guía larga, escrita con tu IA desde tu computadora, podía quedar sin terminar si la página perdía la conexión con el puente.",
+        "Tu IA ya no tiene un tiempo máximo: trabaja lo que necesite y solo se detiene cuando pulsas «Detener».",
+        "Si recargas la página, se duerme tu computadora o se cierra el puente mientras tu IA escribe, ella sigue, y Studium recoge la guía en cuanto termina."
+      ],
+      "improved": [
+        "«Recoger lo que hizo tu IA» está a la vista en una guía que todavía no está escrita.",
+        "Lo que tu IA escribe en tu computadora se queda en tu computadora, también cuando un pedido no termina.",
+        "El puente pasa a la versión 1.15.0: Studium te avisa y te dice cómo actualizarlo."
+      ]
+    },
+    {
       "version": "0.6.0-beta.4",
       "date": "",
       "new": [

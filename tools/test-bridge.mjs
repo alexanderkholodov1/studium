@@ -117,14 +117,14 @@ const token = await new Promise((resolve, reject) => {
   bridge.on('exit', (code) => { clearTimeout(timer); reject(new Error(`the bridge exited (${code}):\n${printed}`)); });
 });
 
-function call(method, url, { body, auth = token, origin = SITE, raw = null } = {}) {
+function call(method, url, { body, auth = token, origin = SITE, raw = null, port = PORT } = {}) {
   return new Promise((resolve, reject) => {
     const headers = {};
     if (auth) headers.authorization = `Bearer ${auth}`;
     if (origin) headers.origin = origin;
     const payload = raw ?? (body === undefined ? null : JSON.stringify(body));
     if (payload) headers['content-type'] = 'application/json';
-    const req = http.request({ host: '127.0.0.1', port: PORT, path: url, method, headers }, (res) => {
+    const req = http.request({ host: '127.0.0.1', port, path: url, method, headers }, (res) => {
       const chunks = [];
       res.on('data', (c) => chunks.push(c));
       res.on('end', () => { const t = Buffer.concat(chunks).toString(); let data = t; try { data = JSON.parse(t); } catch { /* not JSON */ } resolve({ status: res.statusCode, headers: res.headers, data }); });
@@ -203,7 +203,7 @@ await test('claude runs read-only in a folder with the material and the instruct
   { const allowed = c.args.slice(c.args.indexOf('--allowedTools') + 1, c.args.indexOf('--disallowedTools')); check(allowed.every((t) => t === 'Read(./**)' || /^(Write|Edit)\(\.\/salida\/\*\*\)$/.test(t)), `writes only in salida: ${allowed.join(' ')}`); }
   check(c.args.includes('claude-haiku-5-5') && c.args.includes('low'), 'model or effort');
   check(!c.args.includes('--bare'), '--bare breaks macOS sign-in');
-  check(leftovers().length === 0, 'folder left behind');
+  check(leftovers().length > 0, 'the bridge deleted the run folder');
 });
 await test('links brought as a source: Claude Code may open only those sites, never search, and is told to keep a copy', async () => {
   scenario({ claude: { answer: '{}' } });
@@ -224,7 +224,7 @@ await test('links brought as a source: Claude Code may open only those sites, ne
   const [d] = calls();
   check(d.args.slice(d.args.indexOf('--disallowedTools') + 1).includes('WebFetch') && !d.args.some((t) => String(t).startsWith('WebFetch(')), 'without links, no internet at all');
 });
-await test('claude works in a folder of the person, with the tools of its permission, and leaves nothing there', async () => {
+await test('claude works in a folder of the person, with the tools of its permission, and its run stays in .studium', async () => {
   const work = mkdtempSync(path.join(tmpdir(), 'bridge-work-'));
   writeFileSync(path.join(work, 'notebook.ipynb'), '{}');
   const cfg = path.join(home, '.studium-bridge.json');
@@ -242,7 +242,7 @@ await test('claude works in a folder of the person, with the tools of its permis
     const allowed = c.args.slice(c.args.indexOf('--allowedTools') + 1, c.args.indexOf('--disallowedTools'));
     check(allowed.includes('Read(./**)') && !allowed.some((t) => /^(Edit|Write|Bash)/.test(t) && !/\/salida\/\*\*\)$/.test(t)), `read mode allowed ${allowed.join(' ')}`);
     for (const tool of ['Bash', 'Edit', 'Write', 'WebFetch']) check(c.args.includes(tool), `${tool} not disallowed`);
-    check(!readdirSync(work).includes('.studium'), '.studium left in the folder');
+    check(readdirSync(work).includes('.studium'), 'the bridge deleted the run in .studium');
     scenario({ claude: { answer: 'hecho' } });
     await run({ engine: 'claude', model: 'claude-haiku-5-5', folder: 'git' });
     const [g] = calls();
@@ -293,7 +293,7 @@ await test('a usage limit of Claude is a 429 with its reset time', async () => {
   const r = await run({ engine: 'claude', model: 'claude-sonnet-5-5' });
   check(r.status === 429 && r.data.error.code === 'limit', `status ${r.status}`);
   check(r.data.error.resetsAt === new Date(1894614400 * 1000).toISOString(), `resetsAt ${r.data.error.resetsAt}`);
-  check(leftovers().length === 0, 'folder left behind');
+  check(leftovers().length > 0, 'the bridge deleted the run folder');
 });
 await test('a weekly limit that says «out of usage credits» is a limit, not a request for credits', async () => {
   // His real message, 2026-11-22: the account ran out of its week; nothing was charged.
@@ -366,16 +366,16 @@ await test('a hostile file name stays inside the folder', async () => {
   const r = await run({ engine: 'claude', model: 'claude-sonnet-5-5', files: names.map((name) => ({ name, type: 'text/plain', text: 'x' })) });
   check(r.status === 200, `status ${r.status}`);
   const [c] = calls();
-  check(c.files.filter((f) => f !== 'salida').length === names.length + 1, `files ${c.files.join(' | ')}`);
+  check(c.files.filter((f) => f !== 'salida' && !f.startsWith('.')).length === names.length + 1, `files ${c.files.join(' | ')}`);
   check(c.files.every((f) => !f.includes('..') && !/[\\/:?]/.test(f)), c.files.join(' | '));
   check(c.instructions.includes('Instrucciones de Studium'), 'a file overwrote the instructions');
   check(!existsSync(path.join(temp, 'escape.txt')) && !existsSync(path.join(path.dirname(temp), 'escape.txt')), 'escaped');
 });
-await test('a timeout ends the CLI and answers 504', async () => {
-  scenario({ claude: { sleep: 60000 } });
+await test('an agent has no time limit: a «timeoutMs» does not cut it, and its folder stays', async () => {
+  scenario({ claude: { delay: 6500, answer: 'sin prisa' } });
   const r = await run({ engine: 'claude', model: 'claude-sonnet-5-5', timeoutMs: 5000 });
-  check(r.status === 504 && r.data.error.code === 'timeout', `status ${r.status}`);
-  check(leftovers().length === 0, 'folder left behind');
+  check(r.status === 200 && r.data.text === 'sin prisa', `status ${r.status} ${JSON.stringify(r.data).slice(0, 200)}`);
+  check(leftovers().length > 0, 'the bridge deleted the run folder');
 });
 await test('two runs of the same AI go at the same time, not one after the other', async () => {
   scenario({ claude: { delay: 2500, answer: 'a la vez' } });
@@ -404,10 +404,10 @@ await test('the bridge keeps each result, and Studium collects it again by its r
   check((await call('GET', '/v1/result?id=../../x')).data.unknown === true, 'a path is not an id');
   check((await call('GET', '/v1/result?id=rkeep0001', { auth: null })).status === 401, 'without the code it is refused');
   // a request that fails after writing: what it wrote is kept, with the error
-  scenario({ claude: { writes: { 'H3.json': '{"d":4}' }, sleep: 60000 } });
-  const t = await run({ engine: 'claude', model: 'claude-sonnet-5-5', runId: 'rkeep0002', timeoutMs: 5000 });
+  scenario({ claude: { writes: { 'H3.json': '{"d":4}' }, error: 'falló a medias' } });
+  const t = await run({ engine: 'claude', model: 'claude-sonnet-5-5', runId: 'rkeep0002' });
   const kept = await call('GET', '/v1/result?id=rkeep0002');
-  check(t.status === 504 && kept.data.outputs?.['H3.json'] === '{"d":4}' && /tard|time|minut|504|respond/i.test(kept.data.error ?? ''), JSON.stringify(kept.data).slice(0, 200));
+  check(t.status !== 200 && kept.data.outputs?.['H3.json'] === '{"d":4}' && /falló a medias/.test(kept.data.error ?? ''), JSON.stringify(kept.data).slice(0, 200));
 });
 await windowTest('«ver a Claude Code trabajando» opens the official CLI with the request, follows it live, and gets its answer', async () => {
   scenario({ claude: {} });
@@ -432,36 +432,78 @@ await windowTest('Claude Code ending with an error in its window is an error, no
   const r = await run({ engine: 'claude', model: 'claude-sonnet-5-5', watch: true });
   check(r.status === 502 && !/cerr/i.test(r.data.error.message), `${r.status} ${JSON.stringify(r.data)}`);
 });
-await windowTest('Studium\'s «Detener» closes the Claude Code window', async () => {
-  scenario({ claude: { neverDone: true, windowOpen: 60000 } });
-  const body = JSON.stringify({ engine: 'claude', model: 'claude-sonnet-5-5', system: 'x', text: 'y', files: [], watch: true });
-  const req = http.request({ host: '127.0.0.1', port: PORT, path: '/v1/run', method: 'POST', headers: { authorization: `Bearer ${token}`, origin: SITE, 'content-type': 'application/json' } });
+// His rule (2026-12-02): the bridge never cuts an agent. A closed connection (page reloaded, laptop asleep) leaves it
+// working; only «Detener», by the request's id, stops it.
+const openRun = (body, port = PORT) => {
+  const req = http.request({ host: '127.0.0.1', port, path: '/v1/run', method: 'POST', headers: { authorization: `Bearer ${token}`, origin: SITE, 'content-type': 'application/json' } });
   req.on('error', () => {});
-  req.end(body);
-  await new Promise((r) => setTimeout(r, 3000));
+  req.end(JSON.stringify({ model: 'claude-sonnet-5-5', system: 'x', text: 'y', files: [], ...body }));
+  return req;
+};
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+async function keptOf(id, ms = 30000, port = PORT) {
+  for (const t0 = Date.now(); Date.now() - t0 < ms; await wait(500)) {
+    const r = await call('GET', `/v1/result?id=${id}`, { port }).catch(() => null);
+    if (r && !r.data.unknown) return r.data;
+  }
+  return null;
+}
+await windowTest('closing the page leaves the Claude Code window working; «Detener» closes it', async () => {
+  scenario({ claude: { neverDone: true, windowOpen: 60000 } });
+  const req = openRun({ engine: 'claude', watch: true, runId: 'ventana-stop1' });
+  await wait(3000);
   req.destroy();
-  await new Promise((r) => setTimeout(r, 2000));
-  check(/se cerró la ventana de Claude Code/.test(printed), 'the bridge did not close it');
+  await wait(2000);
+  check(!/se cerró la ventana de Claude Code/.test(printed), 'closing the connection closed the window');
+  const c = await call('POST', '/v1/cancel', { body: { id: 'ventana-stop1' } });
+  check(c.status === 200 && c.data.stopped === true, `cancel ${c.status} ${JSON.stringify(c.data)}`);
+  const kept = await keptOf('ventana-stop1', 8000);
+  check(/se cerró la ventana de Claude Code/.test(printed), '«Detener» did not close it');
+  check(/detuviste/i.test(kept?.error ?? ''), `kept ${JSON.stringify(kept).slice(0, 200)}`);
   scenario({ claude: { answer: 'después' } });
   const next = await run({ engine: 'claude', model: 'claude-sonnet-5-5' });
   check(next.status === 200, `next ${next.status}`);
 });
-await test('when the page cancels or closes, the AI stops and the next request does not wait', async () => {
-  const before = leftovers().length;
-  scenario({ claude: { sleep: 60000 } });
-  const body = JSON.stringify({ engine: 'claude', model: 'claude-sonnet-5-5', system: 'x', text: 'y', files: [] });
-  const req = http.request({ host: '127.0.0.1', port: PORT, path: '/v1/run', method: 'POST', headers: { authorization: `Bearer ${token}`, origin: SITE, 'content-type': 'application/json' } });
-  req.on('error', () => {});
-  req.end(body);
-  await new Promise((r) => setTimeout(r, 2500));
+await test('closing the page does not stop the AI: it ends its work and the bridge keeps the result by its id', async () => {
+  scenario({ claude: { delay: 4000, writes: { 'H9.json': '{"e":5}' }, answer: 'terminé solo' } });
+  const before = printed.length;
+  const req = openRun({ engine: 'claude', runId: 'rhuerfano01', label: 'Guía completa de «Prueba»' });
+  await wait(1500);
   req.destroy();
-  await new Promise((r) => setTimeout(r, 2500));
-  check(/canceló el pedido/.test(printed), 'the bridge did not say it stopped');
+  const kept = await keptOf('rhuerfano01', 15000);
+  check(kept?.text === 'terminé solo' && kept.outputs?.['H9.json'] === '{"e":5}' && !kept.error, `kept ${JSON.stringify(kept).slice(0, 300)}`);
+  check(!/detuviste|canceló/i.test(printed.slice(before)), 'the bridge stopped it');
+});
+await test('«Detener» (POST /v1/cancel) stops the AI, and the next request does not wait', async () => {
+  scenario({ claude: { sleep: 60000 } });
+  const pending = run({ engine: 'claude', model: 'claude-sonnet-5-5', runId: 'rdetener01' });
+  await wait(2500);
+  const c = await call('POST', '/v1/cancel', { body: { id: 'rdetener01' } });
+  const r = await pending;
+  check(c.data.stopped === true && r.status === 499, `cancel ${JSON.stringify(c.data)} run ${r.status}`);
+  check(/Lo detuviste desde Studium/.test(printed), 'the bridge did not say it stopped');
   scenario({ claude: { answer: 'después' } });
   const t0 = Date.now();
   const next = await run({ engine: 'claude', model: 'claude-sonnet-5-5' });
   check(next.status === 200 && Date.now() - t0 < 15000, `next ${next.status} after ${Date.now() - t0} ms`);
-  check(leftovers().length <= before, 'folder left behind');
+  check((await call('POST', '/v1/cancel', { body: { id: '../x' } })).status === 400, 'a path is not an id');
+});
+await test('the bridge closes while the AI works: the AI goes on, and the next bridge collects what it did', async () => {
+  scenario({ claude: { delay: 5000, writes: { 'H7.json': '{"f":6}' }, answer: 'sin puente' } });
+  const other = (port) => spawn(process.execPath, [BRIDGE, '--port', String(port)], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+  const ready = (p) => new Promise((resolve) => { p.stdout.on('data', (d) => { if (/puente=/.test(String(d))) resolve(); }); });
+  const first = other(PORT + 2);
+  await ready(first);
+  openRun({ engine: 'claude', runId: 'rsinpuente1' }, PORT + 2);
+  await wait(2500);
+  first.kill();
+  await wait(4000);
+  const second = other(PORT + 3);
+  try {
+    await ready(second);
+    const kept = await keptOf('rsinpuente1', 30000, PORT + 3);
+    check(kept?.text === 'sin puente' && kept.outputs?.['H7.json'] === '{"f":6}', `kept ${JSON.stringify(kept).slice(0, 300)}`);
+  } finally { second.kill(); }
 });
 await test('a new private repository is created with gh, and its problems are said plainly', async () => {
   scenario({});

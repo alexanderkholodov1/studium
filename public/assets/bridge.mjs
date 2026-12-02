@@ -4,23 +4,24 @@
 // from Studium and runs `node studium-bridge.mjs`. Node 20 or newer, no dependencies, Windows, macOS and Linux.
 //
 // It listens on 127.0.0.1 only, answers only Studium's own origins, and only with the pairing code it prints. Each
-// request runs the chosen CLI read-only, in a fresh folder of its own that is deleted afterwards, one request at a
+// request runs the chosen CLI read-only, in a fresh folder of its own, which stays on this computer (never deleted by the bridge), one request at a
 // time per CLI. The material never leaves this computer except toward the student's own AI.
 import { createServer } from 'node:http';
 import { execFile, spawn } from 'node:child_process';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { chmodSync, closeSync, openSync, readSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, openSync, readSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, platform, tmpdir } from 'node:os';
 import path from 'node:path';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { inflateRawSync } from 'node:zlib';
 
-const VERSION = '1.14.0';
+const VERSION = '1.15.0';
 const NAME = 'studium-bridge';
 const DEFAULT_PORT = 41730;
 const MAX_BODY = 64 * 1024 * 1024;
+// Only for the bridge's own short checks («auth status», «models»…). An agent's run has no limit: his rule (2026-12-02),
+// the bridge never cuts an agent; only «Detener» stops it.
 const DEFAULT_TIMEOUT = 20 * 60 * 1000;
-const MAX_TIMEOUT = 60 * 60 * 1000;
 const DETECT_CACHE_MS = 60_000;
 const TEMP_PREFIX = 'studium-run-';
 // The temporary folder by its real, long path (the one Claude Code knows a session by).
@@ -81,7 +82,7 @@ function findSession(id, placePath = '') {
   return null;
 }
 // What the AI wrote, rebuilt from Claude Code's own record of the session (his words, 2026-11-24: collect what the AI
-// did even when it never reached the guide). The run folder is deleted after each request, but Claude Code keeps every
+// did even when it never reached the guide). The run folder stays (since 1.15.0), and besides, Claude Code keeps every
 // tool call with its full content: each «Write» to «salida/<file>» (and each «Edit» after it) is replayed in order,
 // skipping calls that failed. Deterministic: the same record always gives the same files. Read only.
 const claudeHomes = () => [...new Set([process.env.CLAUDE_CONFIG_DIR, path.join(homedir(), '.claude'), ...(() => { try { return readdirSync(homedir()).filter((n) => /^\.claude[\w-]*$/.test(n)).map((n) => path.join(homedir(), n)); } catch { return []; } })()].filter(Boolean))];
@@ -370,21 +371,20 @@ async function createRepo(body) {
 }
 
 /* ---------- folders of one run ---------- */
-// Folders left by a crash of an earlier run are removed on start.
 // Every result the bridge returned (and what the AI left in «salida» when the request failed), kept on this computer
-// for 7 days, the last 20 (his words, 2026-11-23: a button that collects what the AI did, deterministically). If the
-// page lost the answer (reloaded, closed, cut by time, or failed while applying it), Studium asks for it again by the
-// request's id instead of asking the AI again. Only this computer's Studium, with the pairing code, can read them.
+// (his words, 2026-11-23: a button that collects what the AI did, deterministically). If the page lost the answer
+// (reloaded, closed, asleep, or failed while applying it), Studium asks for it again by the request's id instead of
+// asking the AI again. Only this computer's Studium, with the pairing code, can read them. Never deleted by the bridge
+// (his rule, 2026-12-02: nothing is deleted automatically); the person deletes them, if ever, by hand.
 const RESULTS = path.join(homedir(), '.studium-bridge-results');
 function keepResult(body, out) {
   if (!body.runId) return;
   try {
     mkdirSync(RESULTS, { recursive: true });
     writeFileSync(path.join(RESULTS, `${body.runId}.json`), JSON.stringify({ id: body.runId, at: new Date().toISOString(), label: String(body.label ?? '').slice(0, 200), ...out }));
-    const all = readdirSync(RESULTS).filter((n) => n.endsWith('.json')).map((n) => ({ n, t: statSync(path.join(RESULTS, n)).mtimeMs })).sort((a, b) => b.t - a.t);
-    for (const [i, x] of all.entries()) if (i >= 20 || Date.now() - x.t > 7 * 86400_000) rmSync(path.join(RESULTS, x.n), { force: true });
   } catch (e) { console.log(`  No pude guardar una copia del resultado: ${e.message}`); }
 }
+const resultKept = (id) => existsSync(path.join(RESULTS, `${id}.json`));
 function readResult(id) {
   if (!/^[\w-]{6,40}$/.test(id)) return null;
   try { return JSON.parse(readFileSync(path.join(RESULTS, `${id}.json`), 'utf8')); } catch { return null; }
@@ -394,14 +394,79 @@ function listResults() {
     return readdirSync(RESULTS).filter((n) => n.endsWith('.json')).map((n) => { try { const r = JSON.parse(readFileSync(path.join(RESULTS, n), 'utf8')); return { id: r.id, at: r.at, label: r.label, files: Object.keys(r.outputs ?? {}), chars: String(r.text ?? '').length, error: r.error ?? '' }; } catch { return null; } }).filter(Boolean).sort((a, b) => String(b.at).localeCompare(String(a.at)));
   } catch { return []; }
 }
-function cleanOldFolders() {
-  try {
-    for (const name of readdirSync(tmpdir())) {
-      if (!name.startsWith(TEMP_PREFIX)) continue;
-      const full = path.join(tmpdir(), name);
-      try { if (statSync(full).isDirectory() && Date.now() - statSync(full).mtimeMs > 5 * 60_000) rmSync(full, { recursive: true, force: true }); } catch { /* gone */ }
+/* ---------- runs that outlive their request ---------- */
+// His rule (2026-12-02, after four guides lost): the bridge never deletes anything by itself, and never cuts an agent.
+// Each run's folder stays on this computer. The page's request may close (reloaded, tab closed, laptop asleep, network
+// cut) and the agent keeps working; even the bridge may close, and Claude Code goes on in its window or in the
+// background. Only «Detener» (POST /v1/cancel) stops it. A run nobody is waiting for any more is «adopted»: when it
+// ends, what it left in «salida» becomes a kept result, which Studium collects by the request's id.
+const RUN_FILE = '.studium-run.json';
+const STREAM = '.stream.jsonl';
+const PID_FILE = '.claude-code-pid';
+const active = new Map(); // runId → the AbortController of a run this bridge is running now
+const runIndex = () => (Array.isArray(readConfig().runs) ? readConfig().runs : []);
+const runInfo = (dir) => { try { return JSON.parse(readFileSync(path.join(dir, RUN_FILE), 'utf8')); } catch { return null; } };
+function noteRun(dir, patch) {
+  const info = { ...(runInfo(dir) ?? {}), ...patch };
+  try { writeFileSync(path.join(dir, RUN_FILE), JSON.stringify(info)); } catch { /* adopted from the record only */ }
+  // The index only lists where runs are (the last 200); trimming it deletes no folder.
+  if (patch.id) try { writeConfig({ runs: [{ id: patch.id, dir }, ...runIndex().filter((x) => x.id !== patch.id)].slice(0, 200) }); } catch { /* not adopted after a restart */ }
+}
+const alive = (pid) => { if (!pid) return false; try { process.kill(Number(pid), 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+const pidOf = (dir, info) => { try { return Number(String(readFileSync(path.join(dir, PID_FILE), 'utf8')).trim()) || 0; } catch { return Number(info?.pid) || 0; } };
+// Claude Code's own result, from the stream it wrote to its file (a run without a window).
+function claudeResultOf(file) {
+  let result = null;
+  try { for (const line of readFileSync(file, 'utf8').split(/\r?\n/)) { try { const e = JSON.parse(line); if (e.type === 'result') result = e; } catch { /* not an event */ } } } catch { return null; }
+  if (!result) return null;
+  return result.is_error || result.subtype === 'error' || typeof result.result !== 'string' ? { error: String(result.result ?? 'Claude Code terminó con un error.') } : { ok: true, text: result.result, session: result.session_id ?? '' };
+}
+// A run whose request is gone: kept as a result once it has ended. Still working: looked at again later.
+function adoptOrphans() {
+  for (const { id, dir } of runIndex()) {
+    if (!id || active.has(id) || resultKept(id)) continue;
+    const info = runInfo(dir);
+    if (!info) continue;
+    const out = path.join(dir, 'salida');
+    const base = { engine: info.engine ?? 'claude', model: info.model ?? '', effort: info.effort ?? '', ms: Date.now() - (info.started ?? Date.now()), folder: info.folder ?? '', session: info.session ?? '', resume: info.resume ?? '', adopted: true };
+    const body = { runId: id, label: info.label ?? '' };
+    if (existsSync(path.join(out, 'LISTO'))) {
+      const outputs = readOutputs(out);
+      keepResult(body, { ...base, text: outputs['RESPUESTA.md'] || 'Listo.', outputs });
+      console.log(`  ✓ Recogí lo que terminó tu IA mientras nadie esperaba: «${base.engine}», ${Object.keys(outputs).length} archivos (${info.label ?? id}).`);
+      continue;
     }
-  } catch { /* nothing to clean */ }
+    const streamed = existsSync(path.join(dir, STREAM)) ? claudeResultOf(path.join(dir, STREAM)) : null;
+    if (streamed?.ok) { keepResult(body, { ...base, text: streamed.text, session: streamed.session || base.session, outputs: readOutputs(out) }); continue; }
+    if (alive(pidOf(dir, info))) continue; // still working: adopted when it ends
+    keepResult(body, { ...base, text: '', outputs: readOutputs(out), error: streamed?.error || 'Tu IA se detuvo sin decir que había terminado (se cerró su ventana o la computadora). Esto es lo que dejó en «salida».' });
+  }
+}
+// Stops a run this bridge is not running any more (it ran before a restart): only its own process, checked by its id
+// and by when it started, never by name.
+async function stopOrphan(id) {
+  const entry = runIndex().find((x) => x.id === id);
+  const info = entry ? runInfo(entry.dir) : null;
+  const pid = info ? pidOf(entry.dir, info) : 0;
+  if (!pid || !alive(pid)) return false;
+  const [when] = WIN
+    ? await lines(POWERSHELL, ['-NoProfile', '-Command', `(Get-Process -Id ${pid} -ErrorAction Stop).StartTime.ToUniversalTime().ToString('o')`])
+    : await lines('ps', ['-o', 'lstart=', '-p', String(pid)]);
+  const t = Date.parse(when ?? '');
+  if (!Number.isFinite(t) || t < (info.started ?? 0) - 60_000) return false; // another process took that id
+  killTree({ pid, exitCode: null });
+  keepResult({ runId: id, label: info.label ?? '' }, { engine: info.engine ?? 'claude', model: info.model ?? '', text: '', outputs: readOutputs(path.join(entry.dir, 'salida')), error: 'Lo detuviste desde Studium.', session: info.session ?? '', folder: info.folder ?? '' });
+  return true;
+}
+// Continuing a session in the same temporary folder: what the earlier run left is moved to «anteriores», never deleted,
+// so its «salida» and LISTO do not pass for the new run's.
+function setAside(dir) {
+  const names = ['salida', RUN_FILE, STREAM, `${STREAM}.err`, '.claude-code-exit', PID_FILE, 'INSTRUCCIONES.md'].filter((n) => existsSync(path.join(dir, n)));
+  if (!names.length) return;
+  const to = path.join(dir, 'anteriores', new Date().toISOString().replace(/[:.]/g, '-'));
+  mkdirSync(to, { recursive: true });
+  for (const n of names) { try { renameSync(path.join(dir, n), path.join(to, n)); } catch { /* checked below */ } }
+  if (existsSync(path.join(dir, 'salida'))) throw new Failure(409, 'busy', `La carpeta de la sesión anterior está ocupada (${dir}): cierra la ventana de Claude Code que sigue abierta en ella y vuelve a intentarlo.`);
 }
 // Windows keeps a folder busy for a moment after a process in it ends: a few retries.
 // What the AI left in «salida» (text files, up to 20 MB in all), for Studium.
@@ -421,7 +486,6 @@ function readOutputs(dir) {
   } catch { /* no outputs */ }
   return out;
 }
-const removeFolder = (dir) => { try { rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch { /* best effort; removed on the next start */ } };
 // A file name that is valid on every OS and stays inside the folder.
 function safeName(name, taken) {
   let base = String(name ?? '').split(/[\\/]/).pop().replace(/[<>:"|?*\x00-\x1f]/g, '_').replace(/\.\.+/g, '_').replace(/^[.\s]+|[.\s]+$/g, '');
@@ -562,40 +626,64 @@ function killTree(child) {
     else { try { process.kill(-child.pid, 'SIGKILL'); } catch { child.kill('SIGKILL'); } }
   } catch { /* already gone */ }
 }
-// Runs a CLI without a shell. Resolves with its exit code and output; a timeout kills its whole process tree.
-// The page that asked may cancel or close: then the AI stops too, instead of working (and spending) for no one.
+// Runs a CLI without a shell. Resolves with its exit code and output. A short check of the bridge's own has a time
+// limit; an agent's run (runDir) has none, and only «Detener» (POST /v1/cancel) stops it.
+// An agent's run writes its output to a file in its folder (not a pipe to the bridge) and has a process group of its
+// own: closing the bridge, or its window, or Ctrl+C in it, does not stop it; what it writes is adopted afterwards.
 const asking = new AsyncLocalStorage();
-function runCli(b, args, { cwd, input = null, timeoutMs = DEFAULT_TIMEOUT, env = null, onLine = null } = {}) {
+function runCli(b, args, { cwd, input = null, timeoutMs = DEFAULT_TIMEOUT, env = null, onLine = null, runDir = '' } = {}) {
   const signal = asking.getStore();
   if (signal?.aborted) return Promise.reject(new Failure(499, 'cancelled', 'Studium canceló el pedido.'));
   return new Promise((resolve, reject) => {
-    const child = spawn(b.cmd, [...b.pre, ...args], { cwd, shell: false, windowsHide: true, detached: !WIN, ...(env ? { env: { ...process.env, ...env } } : {}), stdio: [input == null ? 'ignore' : 'pipe', 'pipe', 'pipe'] });
+    const logFile = runDir ? path.join(runDir, STREAM) : '';
+    const fds = logFile ? [openSync(logFile, 'a'), openSync(`${logFile}.err`, 'a')] : null;
+    let child;
+    try {
+      child = spawn(b.cmd, [...b.pre, ...args], { cwd, shell: false, windowsHide: true, detached: !!runDir || !WIN, ...(env ? { env: { ...process.env, ...env } } : {}), stdio: [input == null ? 'ignore' : 'pipe', fds ? fds[0] : 'pipe', fds ? fds[1] : 'pipe'] });
+    } finally { if (fds) for (const fd of fds) closeSync(fd); }
+    if (runDir && child.pid) noteRun(runDir, { pid: child.pid, stream: STREAM });
     let out = ''; let err = '';
     let done = false;
-    // On a timeout the whole tree ends, and the answer waits until it has ended, so its folder can be removed.
-    const timer = setTimeout(() => {
+    const timer = timeoutMs > 0 ? setTimeout(() => {
       if (done) return; done = true;
       const timedOut = () => reject(new Failure(504, 'timeout', 'Tu IA tardó demasiado en responder.'));
       const grace = setTimeout(timedOut, 5000);
       child.once('close', () => { clearTimeout(grace); timedOut(); });
       killTree(child);
-    }, timeoutMs);
+    }, timeoutMs) : null;
     let pending = '';
-    child.stdout.on('data', (d) => {
+    const take = (d) => {
       out += d;
       if (!onLine) return;
       pending += d;
       const lines = pending.split(/\r?\n/);
       pending = lines.pop();
       for (const l of lines) { try { onLine(l); } catch { /* only shown */ } }
-    });
-    child.stderr.on('data', (d) => { err += d; });
-    child.on('error', (e) => { if (done) return; done = true; clearTimeout(timer); reject(new Failure(502, 'failed', `No se pudo abrir la IA: ${e.message}`)); });
-    child.on('close', (code) => { if (done) return; done = true; clearTimeout(timer); resolve({ code, out, err }); });
+    };
+    // The file, read as it grows.
+    let offset = 0;
+    const tail = () => {
+      if (!logFile) return;
+      let fd;
+      try { fd = openSync(logFile, 'r'); } catch { return; }
+      try {
+        const size = statSync(logFile).size;
+        if (size <= offset) return;
+        const buf = Buffer.alloc(size - offset);
+        readSync(fd, buf, 0, buf.length, offset);
+        offset = size;
+        take(buf.toString('utf8'));
+      } finally { closeSync(fd); }
+    };
+    const tailing = logFile ? setInterval(tail, 700) : null;
+    const settle = () => { clearTimeout(timer); clearInterval(tailing); tail(); if (logFile) { try { err = readFileSync(`${logFile}.err`, 'utf8'); } catch { /* none */ } } };
+    if (!logFile) { child.stdout.on('data', take); child.stderr.on('data', (d) => { err += d; }); }
+    child.on('error', (e) => { if (done) return; done = true; settle(); reject(new Failure(502, 'failed', `No se pudo abrir la IA: ${e.message}`)); });
+    child.on('close', (code) => { if (done) return; done = true; settle(); resolve({ code, out, err }); });
     if (input != null) { child.stdin.on('error', () => {}); child.stdin.end(input); }
     signal?.addEventListener('abort', () => {
-      if (done) return; done = true; clearTimeout(timer);
-      console.log('  Studium canceló el pedido (se cerró o se canceló la página): tu IA se detuvo.');
+      if (done) return; done = true; settle();
+      console.log('  Lo detuviste desde Studium: tu IA se detuvo.');
       const stopped = () => reject(new Failure(499, 'cancelled', 'Studium canceló el pedido.'));
       const grace = setTimeout(stopped, 5000);
       child.once('close', () => { clearTimeout(grace); stopped(); });
@@ -676,7 +764,8 @@ function failureOf(engine, text, who = '') {
 const progress = new Map();
 function progressOf(id) {
   if (!id) return null;
-  for (const [k, v] of progress) if (Date.now() - v.started > 30 * 60_000) progress.delete(k);
+  // Only what is over is forgotten: a run of hours keeps showing what it does.
+  for (const [k, v] of progress) if (v.done && Date.now() - v.started > 30 * 60_000) progress.delete(k);
   if (!progress.has(id)) progress.set(id, { started: Date.now(), events: [], done: false, chars: 0 });
   return progress.get(id);
 }
@@ -741,6 +830,7 @@ if ($env:STUDIUM_CWD) {
 }
 Write-Host 'Studium: Claude Code trabaja aqui en tu trabajo. Esc lo detiene; al terminar puedes seguir hablandole.' -ForegroundColor Cyan
 Write-Host $env:STUDIUM_PLACE -ForegroundColor DarkCyan
+try { Set-Content -LiteralPath $env:STUDIUM_PID -Value "$PID" -Encoding ascii } catch {}
 $a = @($env:STUDIUM_ARGS | ConvertFrom-Json)
 & $env:STUDIUM_EXE @a
 $code = $LASTEXITCODE
@@ -754,7 +844,7 @@ function claudeInWindow(b, { body, account, ask, allow, deny, cwd, dir, live, ti
   const args = [ask, '--model', String(body.model), '--allowedTools', ...allow, '--disallowedTools', ...deny, ...(resumeId ? ['--resume', session] : ['--session-id', session])].map((x) => String(x).replace(/"/g, '’'));
   if (body.effort) args.push('--effort', String(body.effort));
   const exitFile = path.join(dir, '.claude-code-exit');
-  const env = { ...process.env, ...(account.env ?? {}), STUDIUM_TITLE: `Studium · Claude Code · ${String(body.label ?? 'tu trabajo').slice(0, 60)}`, STUDIUM_EXE: b.cmd, STUDIUM_ARGS: JSON.stringify([...b.pre, ...args]), STUDIUM_EXIT: exitFile,
+  const env = { ...process.env, ...(account.env ?? {}), STUDIUM_TITLE: `Studium · Claude Code · ${String(body.label ?? 'tu trabajo').slice(0, 60)}`, STUDIUM_EXE: b.cmd, STUDIUM_ARGS: JSON.stringify([...b.pre, ...args]), STUDIUM_EXIT: exitFile, STUDIUM_PID: path.join(dir, PID_FILE),
     // The folder travels by name too, and PowerShell moves there itself: cmd.exe's «start» cannot keep a long folder (as
     // OneDrive's are) as its current one and opened the window in C:\ (his report, 2026-11-23: «Accessing workspace: C:\»).
     STUDIUM_CWD: cwd,
@@ -771,6 +861,9 @@ function claudeInWindow(b, { body, account, ask, allow, deny, cwd, dir, live, ti
   const transcript = path.join(home, 'projects', cwd.replace(/[^A-Za-z0-9]/g, '-'), `${session}.jsonl`);
   const done = path.join(dir, 'salida', 'LISTO');
   const again = resumeCommand(account, session);
+  // Kept now, not only when it ends: a run cut before it ended is still listed in «Recoger lo que hizo tu IA».
+  keepSession(session, cwd);
+  noteRun(dir, { session, resume: again, ...(child.pid ? { pid: child.pid } : {}) });
   console.log('  Claude Code trabaja en su propia ventana («Studium · Claude Code»); Esc lo detiene.');
   const signal = asking.getStore();
   return new Promise((resolve, reject) => {
@@ -805,7 +898,6 @@ function claudeInWindow(b, { body, account, ask, allow, deny, cwd, dir, live, ti
       if (existsSync(done)) {
         const outputs = readOutputs(path.join(dir, 'salida'));
         console.log('  ✓ Listo. Su ventana sigue abierta por si quieres seguir hablándole.');
-        body.keepFolder = true; // Claude Code is still open in it
         end(() => resolve({ text: outputs['RESPUESTA.md'] || 'Listo.', session, resume: again }));
       } else if (LIMIT_SAID.test(lastSaid)) {
         // A plan's limit: said as a limit, with its reset time; the window stays, showing the same message.
@@ -821,7 +913,7 @@ function claudeInWindow(b, { body, account, ask, allow, deny, cwd, dir, live, ti
         end(() => reject(new Failure(499, 'closed', 'Cerraste la ventana de Claude Code antes de que terminara.')));
       }
     }, 1000);
-    timer = setTimeout(() => { killTree(child); end(() => reject(new Failure(504, 'timeout', 'Tu IA tardó demasiado en responder.'))); }, timeoutMs);
+    if (timeoutMs > 0) timer = setTimeout(() => { killTree(child); end(() => reject(new Failure(504, 'timeout', 'Tu IA tardó demasiado en responder.'))); }, timeoutMs);
     if (signal?.aborted) stop(); else signal?.addEventListener('abort', stop, { once: true });
   });
 }
@@ -891,7 +983,14 @@ const ENGINES = {
       }
       const args = ['-p', ask, '--output-format', 'stream-json', '--verbose', '--allowedTools', ...allow, '--disallowedTools', ...deny, '--model', String(body.model), ...(resumeId ? ['--resume', resumeId] : [])];
       if (body.effort) args.push('--effort', String(body.effort));
-      const r = await runCli(b, args, { cwd, timeoutMs, env: account.env, onLine: (l) => showStep(l, live) });
+      // Its session is kept as soon as Claude Code names it, so a run cut before it ended can still be collected.
+      let named = false;
+      const onLine = (l) => {
+        showStep(l, live);
+        if (named) return;
+        try { const e = JSON.parse(l); if (e.type === 'system' && e.session_id) { named = true; keepSession(e.session_id, cwd); noteRun(dir, { session: e.session_id, resume: resumeCommand(account, e.session_id) }); } } catch { /* not an event */ }
+      };
+      const r = await runCli(b, args, { cwd, timeoutMs, env: account.env, onLine, runDir: dir });
       if (live) live.done = true;
       let result = null;
       for (const line of r.out.split(/\r?\n/)) { try { const e = JSON.parse(line); if (e.type === 'result') result = e; } catch { /* not an event */ } }
@@ -930,7 +1029,7 @@ const ENGINES = {
       // --image takes every value after it, so nothing follows the pictures: with no prompt argument, Codex reads it
       // from stdin.
       for (const n of names) if (/\.(png|jpe?g|webp|gif)$/i.test(n)) args.push('-i', path.join(dir, n));
-      const r = await runCli(b, args, { cwd: dir, input: prompt(names), timeoutMs });
+      const r = await runCli(b, args, { cwd: dir, input: prompt(names), timeoutMs, runDir: dir });
       let answer = ''; let error = '';
       for (const line of r.out.split(/\r?\n/)) {
         let e; try { e = JSON.parse(line); } catch { continue; }
@@ -959,7 +1058,7 @@ const ENGINES = {
       throw new Failure(503, 'paid', 'Antigravity está en pausa en el puente hasta verificar, en la documentación de Google, qué modelos incluye tu plan sin cobrar aparte.');
       const args = ['-p', prompt(names), '--output-format', 'json', '--mode', 'plan', '--sandbox'];
       if (body.model) args.push('--model', String(body.model));
-      const r = await runCli(b, args, { cwd: dir, timeoutMs });
+      const r = await runCli(b, args, { cwd: dir, timeoutMs, runDir: dir });
       let result = null;
       try { result = JSON.parse(r.out.trim()); } catch { /* not the JSON result */ }
       if (result?.status === 'SUCCESS' && typeof result.response === 'string') return result.response;
@@ -1140,8 +1239,10 @@ async function handleRun(body) {
   const status = (await detectAll()).find((e) => e.id === body.engine);
   if (!status.found) throw new Failure(424, 'not-installed', `${engine.name} no está instalado en esta computadora.`);
   if (!status.ready) throw new Failure(424, 'not-signed-in', `${engine.name} no está listo: ${status.detail}.`);
-  const timeoutMs = Math.min(Math.max(Number(body.timeoutMs) || DEFAULT_TIMEOUT, 5000), MAX_TIMEOUT);
+  // No time limit (his rule, 2026-12-02): the bridge never cuts an agent; a «timeoutMs» from an older page is ignored.
+  const timeoutMs = 0;
   const started = Date.now();
+  if (typeof body.runId !== 'string' || !/^[\w-]{6,40}$/.test(body.runId)) body.runId = '';
   // The folder by its real, long path: Windows may give the temporary folder as a short 8.3 name («ALEXAM~1»), and
   // Claude Code refuses to read in a path written that way (measured 2026-11-13).
   // A folder of the person's (by its id in the bridge's own list), or a temporary one.
@@ -1157,14 +1258,16 @@ async function handleRun(body) {
   // Continuing a session that worked in a temporary folder: the same folder again (Claude Code finds its session by it).
   const prev = body.engine === 'claude' && typeof body.continue === 'string' ? findSession(body.continue, place?.path ?? '') : null;
   const again = !place && prev && path.basename(prev.cwd).startsWith(TEMP_PREFIX) && path.resolve(path.dirname(prev.cwd)).toLowerCase() === path.resolve(realTmp()).toLowerCase() ? prev.cwd : '';
-  if (again) { try { rmSync(again, { recursive: true, force: true }); } catch { /* reused as it is */ } mkdirSync(again, { recursive: true }); }
+  // The earlier run's files are moved aside, never deleted (once adopted, if it ended unseen).
+  if (again) { adoptOrphans(); mkdirSync(again, { recursive: true }); setAside(again); }
   const made = place ? path.join(place.path, place.rel) : again || mkdtempSync(path.join(tmpdir(), TEMP_PREFIX));
   if (place) mkdirSync(made, { recursive: true });
   let dir = made;
   try { dir = realpathSync.native(made); } catch { /* keep the path as made */ }
+  // What the run is, in its own folder and in the bridge's index: so it is adopted if nobody waits for it any more.
+  noteRun(dir, { id: body.runId, label: String(body.label ?? '').slice(0, 200), engine: body.engine, model: String(body.model ?? ''), effort: String(body.effort ?? ''), started, folder: place ? place.path : '' });
   try {
     const names = writeRun(dir, body);
-    if (typeof body.runId !== 'string' || !/^[\w-]{6,40}$/.test(body.runId)) body.runId = '';
     mkdirSync(path.join(dir, 'salida'), { recursive: true });
     // Word, PowerPoint and Excel files of the lent folder, as text the AI can read.
     const office = place ? officeCopies(place.path, path.join(dir, 'texto')) : [];
@@ -1172,19 +1275,16 @@ async function handleRun(body) {
     const run = { ...body, place, office };
     const got = await engine.run(await bin(body.engine === 'antigravity' ? 'agy' : body.engine), dir, run, names, timeoutMs);
     const text = typeof got === 'string' ? got : got.text;
-    if (run.keepFolder) body.keepFolder = true;
     const out = { text, outputs: readOutputs(path.join(dir, 'salida')), session: got?.session ?? '', resume: got?.resume ?? '', continued: !!got?.continued, note: got?.note ?? '', engine: body.engine, model: String(body.model ?? ''), effort: String(body.effort ?? ''), ms: Date.now() - started, folder: place ? place.path : '' };
     keepResult(body, out);
     return out;
   } catch (e) {
-    // It failed, but what the AI already wrote in «salida» is kept, to be collected.
+    // It failed, but what the AI already wrote in «salida» is kept, to be collected; kept even when it wrote nothing,
+    // so a page waiting for this request knows it ended. The folder stays as it is.
     let left = {};
     try { left = readOutputs(path.join(dir, 'salida')); } catch { /* nothing */ }
-    if (Object.keys(left).length) keepResult(body, { text: '', outputs: left, error: String(e?.message ?? e), engine: body.engine, model: String(body.model ?? ''), effort: String(body.effort ?? ''), ms: Date.now() - started, folder: place ? place.path : '' });
+    keepResult(body, { text: '', outputs: left, error: String(e?.message ?? e), code: e?.code ?? '', engine: body.engine, model: String(body.model ?? ''), effort: String(body.effort ?? ''), ms: Date.now() - started, folder: place ? place.path : '', session: runInfo(dir)?.session ?? '' });
     throw e;
-  } finally {
-    if (!body.keepFolder) removeFolder(dir);
-    if (place && !body.keepFolder) { try { rmSync(path.join(place.path, '.studium'), { recursive: false }); } catch { /* not empty, or gone */ } try { const left = readdirSync(path.join(place.path, '.studium')); if (!left.length) rmSync(path.join(place.path, '.studium'), { recursive: true, force: true }); } catch { /* gone */ } }
   }
 }
 
@@ -1386,9 +1486,23 @@ const server = createServer(async (req, res) => {
       let body;
       try { body = JSON.parse((await readBody(req)).toString('utf8')); } catch (e) { throw e instanceof Failure ? e : new Failure(400, 'bad-request', 'El pedido no es JSON.'); }
       if (!body || typeof body.engine !== 'string' || !ENGINES[body.engine]) throw new Failure(400, 'bad-request', 'Falta la IA que debe responder, o no existe en el puente.');
+      // The page's connection may close (reloaded, tab closed, asleep, network cut): the agent keeps working and its
+      // result is kept by the request's id. Only «Detener» (POST /v1/cancel) stops it (his rule, 2026-12-02).
       const stop = new AbortController();
-      res.on('close', () => { if (!res.writableEnded) stop.abort(); });
-      return send(res, 200, await asking.run(stop.signal, () => inLane(body.engine, () => handleRun(body))), ok);
+      const id = typeof body.runId === 'string' && /^[\w-]{6,40}$/.test(body.runId) ? body.runId : '';
+      if (id) active.set(id, stop);
+      try {
+        return send(res, 200, await asking.run(stop.signal, () => inLane(body.engine, () => handleRun(body))), ok);
+      } finally { if (id && active.get(id) === stop) active.delete(id); }
+    }
+    if (req.method === 'POST' && pathname === '/v1/cancel') {
+      let body = {};
+      try { body = JSON.parse((await readBody(req)).toString('utf8') || '{}'); } catch { /* no id */ }
+      const id = String(body.id ?? '');
+      if (!/^[\w-]{6,40}$/.test(id)) throw new Failure(400, 'bad-request', 'Falta qué pedido detener.');
+      const running = active.get(id);
+      if (running) { running.abort(); return send(res, 200, { stopped: true }, ok); }
+      return send(res, 200, { stopped: await stopOrphan(id) }, ok);
     }
     throw new Failure(404, 'not-found', 'Esa dirección no existe en el puente.');
   } catch (e) {
@@ -1396,7 +1510,9 @@ const server = createServer(async (req, res) => {
   }
 });
 
-cleanOldFolders();
+// Runs that went on while the bridge was closed are collected now, and those still working, when they end.
+adoptOrphans();
+setInterval(adoptOrphans, 15_000).unref();
 server.on('error', (e) => {
   console.error(e.code === 'EADDRINUSE' ? `El puerto ${port} ya está ocupado: quizá el puente ya está abierto. Para usar otro, escribe node studium-bridge.mjs --port ${port + 1}` : e.message);
   process.exit(1);
