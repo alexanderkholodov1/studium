@@ -75,6 +75,8 @@ export function setLang(lang) {
   translateTree(document.body);
   document.title = titleIn(document.title);
   for (const b of document.querySelectorAll('[data-lang-toggle] span')) b.textContent = current === 'en' ? 'EN' : 'ES';
+  // Content that has its own English text (the student guide's tips) draws itself again.
+  dispatchEvent(new CustomEvent('studium-lang', { detail: current }));
   observer = new MutationObserver((records) => {
     observer.disconnect();
     for (const r of records) {

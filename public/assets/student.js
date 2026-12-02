@@ -3,7 +3,20 @@
 // tap away, animated, its key words in bold. Some tips carry a picture or a tool (the grade scale, the GPA calculator,
 // how «+ Ej» pairs go together). «¿Falta algo? ¿Tienes una duda?» opens the page's feedback with the section named.
 // A tip can be linked to directly (#/guia-estudiante/<id>): it opens and is marked, which is where the hints lead.
-import { TIPS, TOPICS, SOURCE } from './tips.js';
+import { TIPS as TIPS_ES, TOPICS as TOPICS_ES, SOURCE } from './tips.js';
+import { TIPS_EN, TOPICS_EN } from './tips-en.js';
+import { lang } from './i18n.js';
+
+// The tips in the page's language: in English, each one's key, title and body come from tips-en.js.
+let TIPS = TIPS_ES;
+let TOPICS = TOPICS_ES;
+function inLanguage() {
+  const en = lang() === 'en';
+  TIPS = en ? TIPS_ES.map((x) => ({ ...x, ...TIPS_EN[x.id] })) : TIPS_ES;
+  TOPICS = en ? Object.fromEntries(Object.entries(TOPICS_ES).map(([k, t]) => [k, { ...t, name: TOPICS_EN[k] ?? t.name }])) : TOPICS_ES;
+}
+let shownId;
+addEventListener('studium-lang', () => { const root = document.querySelector('#student-guide'); if (root?.offsetParent) renderStudentGuide(shownId); });
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const P = {
@@ -82,6 +95,8 @@ function card(x, open) {
 }
 export function renderStudentGuide(id) {
   const root = document.querySelector('#student-guide');
+  inLanguage();
+  shownId = id;
   const essential = ESSENTIAL.map((k) => TIPS.find((x) => x.id === k)).filter(Boolean);
   root.innerHTML = `
     <section class="sg-essential" aria-label="Lo esencial">
