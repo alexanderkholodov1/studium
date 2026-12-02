@@ -2637,8 +2637,11 @@ async function openTrabajo(tid) {
     resetReunion();
     if (!T) { gRoot().innerHTML = `<p class="tjg-status">${location.hash.startsWith('#/estudio/') ? 'Esa guía no existe, o no es tuya. <a href="#/estudiar">Volver</a>' : 'Ese trabajo no existe, o no eres parte de él. <a href="#/trabajos">Volver</a>'}</p>`; return; }
   }
-  book = !study();
-  if (book) { await openEstudio(tid); return; }
+  // Every guide is read in the book (his decision, 2026-11-30: «todo al libro»): a study guide opened by a #/trabajos/
+  // link goes to its own address, never to the old reader.
+  if (study()) { location.replace(`#/estudio/${tid}`); return; }
+  book = true;
+  await openEstudio(tid); return;
   paint();
   scroller()?.scrollTo({ top: 0 });
   if (ai.connected().includes('bridge:claude')) ai.bridgeFolders().then(() => { if (T?.id === tid) repaint(); }).catch(() => {});

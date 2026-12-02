@@ -18,11 +18,21 @@ const DPR = () => Math.min(1.5, devicePixelRatio || 1);
 const MAX_W = 560;
 const MAX_H = 460;
 
+// The 3D waits for the page (plan §1, measured 2026-12-01 on his laptop's Intel Iris Xe: starting WebGL and compiling
+// its programs held the page for about four seconds before the landing could show). It starts once a view is on
+// screen and the browser is idle, and gives the page a turn between each heavy step.
+const idle = () => new Promise((r) => (window.requestIdleCallback ? requestIdleCallback(() => r(), { timeout: 1500 }) : setTimeout(r, 120)));
+async function calm() {
+  for (let i = 0; i < 300 && document.querySelector('#view-boot') && !document.querySelector('#view-boot').hidden; i += 1) await new Promise((r) => setTimeout(r, 100));
+  await idle();
+}
 async function boot() {
   if (gl) return gl;
   loading ??= (async () => {
+    await calm();
     T = await import(THREE_URL);
     const { RoomEnvironment } = await import(ROOM_URL);
+    await idle();
     const renderer = new T.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'low-power' });
     renderer.setPixelRatio(1);
     renderer.setSize(MAX_W * DPR(), MAX_H * DPR(), false);
@@ -32,9 +42,9 @@ async function boot() {
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = T.PCFSoftShadowMap;
     renderer.setScissorTest(true);
-    const pmrem = new T.PMREMGenerator(renderer);
-    const env = pmrem.fromScene(new RoomEnvironment(renderer), 0.04).texture;
-    gl = { renderer, env, w: MAX_W * DPR(), h: MAX_H * DPR() };
+    // The room's reflections are made the first time an object needs them (Specter, alone on most pages, does not).
+    let env = null;
+    gl = { renderer, get env() { env ??= new T.PMREMGenerator(renderer).fromScene(new RoomEnvironment(renderer), 0.04).texture; return env; }, w: MAX_W * DPR(), h: MAX_H * DPR() };
     return gl;
   })();
   return loading;
@@ -1385,6 +1395,9 @@ export async function prop(canvas, kind) {
   await boot();
   shared.add(woodTex); shared.add(softTex);
   const p = { canvas, ctx: canvas.getContext('2d'), prop: PROPS[kind](canvas), on: true, drawn: false };
+  // Its programs compiled in parallel (KHR_parallel_shader_compile) before its first frame, so drawing it never
+  // stops the page to compile.
+  try { await gl.renderer.compileAsync?.(p.prop.scene, p.prop.camera); } catch { /* compiled on its first frame */ }
   fit(p);
   sized.observe(canvas);
   const drawn = new Promise((resolve) => { p.ready = resolve; });

@@ -12,10 +12,11 @@ function dropOld() {
     try { if (Date.now() - statSync(p).mtimeMs > 3600_000) rmSync(p, { recursive: true, force: true }); } catch { /* in use */ }
   }
 }
-export async function open({ port = 9333, width = 1463, height = 746, shots = '.' } = {}) {
+// gpu: draw with this computer's GPU instead of software (the lag measure, closer to a real laptop).
+export async function open({ port = 9333, width = 1463, height = 746, shots = '.', gpu = false } = {}) {
   dropOld();
   const profile = mkdtempSync(path.join(tmpdir(), 'studium-e2e-'));
-  const chrome = spawn(CHROME, ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, `--window-size=${width},${height}`, '--lang=es-EC', '--accept-lang=es-EC,es', '--no-first-run', '--no-default-browser-check', 'about:blank'], { stdio: 'ignore' });
+  const chrome = spawn(CHROME, ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, `--window-size=${width},${height}`, '--lang=es-EC', '--accept-lang=es-EC,es', '--no-first-run', '--no-default-browser-check', ...(gpu ? ['--enable-gpu', '--use-angle=d3d11', '--ignore-gpu-blocklist'] : []), 'about:blank'], { stdio: 'ignore' });
   let list = null;
   for (let i = 0; i < 60 && !list; i += 1) { await new Promise((r) => setTimeout(r, 250)); list = await fetch(`http://127.0.0.1:${port}/json/list`).then((r) => r.json()).catch(() => null); }
   const page = list.find((t) => t.type === 'page');
