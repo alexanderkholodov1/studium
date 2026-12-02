@@ -420,7 +420,8 @@ async function http(way, url, init) {
   let res;
   try { res = await fetch(url, init); } catch (e) {
     if (init?.signal?.aborted) throw new AIError('Cancelado.', { kind: 'cancel', way });
-    throw classify({ way, status: 0, message: e.message });
+    // No answer at all (the connection closed): for the bridge, the AI may still be working (see «send»).
+    throw Object.assign(classify({ way, status: 0, message: e.message }), { lost: true });
   }
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw classify({ way, status: res.status, message: body.error?.message ?? body.error ?? res.statusText, body, headers: res.headers });
@@ -510,8 +511,9 @@ export async function findBridge(port = BRIDGE_PORT) {
 }
 // The bridge's version this page expects (bridge.mjs, VERSION): an older one is downloaded again.
 // The newest bridge; the page needs at least BRIDGE_NEEDS (an older one is downloaded again). 1.12.0 only adds /v1/tools.
-export const BRIDGE_VERSION = '1.14.0';
-const BRIDGE_NEEDS = '1.11.0';
+export const BRIDGE_VERSION = '1.15.0';
+// 1.15.0: the bridge no longer stops the AI when the page's connection closes, nor deletes its folder (needed by «send»).
+const BRIDGE_NEEDS = '1.15.0';
 // «Ver a mi IA en una terminal»: the bridge opens a window that shows the exact instructions and, live, what the AI
 // does. Chosen by the person, kept in this browser.
 const WATCH = 'studium-ai-watch';
@@ -756,12 +758,12 @@ const tell = (entry) => { for (const fn of hearers) { try { fn(entry); } catch {
 function logLine(entry, text) { entry.lines.push({ at: Date.now(), text }); tell(entry); }
 const TIMEOUT = 120_000;
 // A whole milestone of a solution guide, every line explained, takes a strong model several minutes.
-// Through the bridge, a whole guide may take Claude Code longer: the page waits as long as it asks the bridge to (an
-// hour) plus a margin, so the bridge's own limit, with its own message, comes first. Cutting at 15 minutes left a guide
-// written on the computer that never reached Studium (2026-11-22).
+// Through the bridge there is no limit at all (below). Cutting at 15 minutes, and later at an hour, left guides written
+// on the computer that never reached Studium (2026-11-22, 2026-12-02). BRIDGE_SOLUTION is only sent to older bridges.
 const TIMEOUT_OF = { solution: 15 * 60_000 };
 const BRIDGE_SOLUTION = 60 * 60_000;
-const limitOf = (task, way) => (task === 'solution' && way.startsWith('bridge:') ? BRIDGE_SOLUTION + 2 * 60_000 : TIMEOUT_OF[task] ?? TIMEOUT);
+// Through the bridge, never: the agent works as long as it needs, and only «Detener» stops it (his rule, 2026-12-02).
+const limitOf = (task, way) => (way.startsWith('bridge:') ? Infinity : TIMEOUT_OF[task] ?? TIMEOUT);
 export const longest = (c) => (c.provider === 'anthropic' || c.provider === 'bridge:claude' ? 64000 : 32000);
 export async function run({ system, text, files = [], maxTokens = 32000, onProgress, onEvent = null, signal, task = 'guide', use = null, label = '', entry = null, folder = '', cont = '', runId = '', links = [] } = {}) {
   // Keys and passwords never reach the AI: whatever text goes, from a file or typed, is filtered here first.
@@ -795,7 +797,7 @@ export async function run({ system, text, files = [], maxTokens = 32000, onProgr
     const watched = (n) => { if (typeof n === 'number' && n >= 0) { rec.received = n; rec.phase = 'receiving'; } tell(rec); onProgress?.(n); };
     const out = await Promise.race([
       send({ way, model, effort, system, text, files: usable, maxTokens, onProgress: watched, signal, folder, cont, onEvent, runId, label, links, timeoutMs: task === 'solution' ? BRIDGE_SOLUTION : undefined }),
-      new Promise((_, reject) => { const limit = limitOf(task, way); timer = setTimeout(() => reject(new AIError(`${model} no respondió en ${limit / 60000} minutos: Studium cortó el pedido.`, { kind: 'transient', way })), limit); }),
+      new Promise((_, reject) => { const limit = limitOf(task, way); if (!Number.isFinite(limit)) return; timer = setTimeout(() => reject(new AIError(`${model} no respondió en ${limit / 60000} minutos: Studium cortó el pedido.`, { kind: 'transient', way })), limit); }),
     ]).finally(() => clearTimeout(timer));
     rec.phase = 'done'; rec.ms = Date.now() - rec.started; rec.response = String(out.text ?? '').slice(0, 60000);
     logLine(rec, `Respondió en ${Math.round(rec.ms / 1000)} s: ${String(out.text ?? '').length} caracteres${out.truncated ? ' (cortado por el límite de largo)' : ''}.`);
@@ -1021,16 +1023,39 @@ async function send({ way, model, effort, system, text, files, maxTokens, onProg
       onEvent(p);
     } catch { onEvent({ lost: true }); }
   }, 1200) : null;
+  // «Detener» is said to the bridge by the request's id: closing the connection no longer stops the AI (bridge 1.15.0,
+  // his rule of 2026-12-02: the bridge never cuts an agent).
+  const cancel = () => { bridgeFetch('/v1/cancel', { method: 'POST', engine, body: JSON.stringify({ id: runId }) }).catch(() => {}); };
+  signal?.addEventListener('abort', cancel, { once: true });
   let body;
   try {
     body = await bridgeFetch('/v1/run', {
       method: 'POST', signal, engine,
       body: JSON.stringify({ runId, label: String(label ?? '').slice(0, 200), watch: watchTerminal(), timeoutMs, engine, account: engine === 'claude' ? load().bridge?.account ?? '' : '', folder: engine === 'claude' ? folder : '', ...(engine === 'claude' && cont ? { continue: cont } : {}), ...(engine === 'claude' && links.length ? { links } : {}), model, effort, system, text, files: files.map((f) => (f.data ? { name: f.name, type: f.type, data: f.data } : { name: f.name, type: 'text/plain', text: f.text })) }),
     });
-  } finally { if (watch) clearInterval(watch); }
+  } catch (e) {
+    // The connection closed (the bridge restarted, the computer slept, the network cut) but the AI goes on: the page
+    // waits for the result the bridge keeps under this request's id, instead of giving the work up.
+    if (!e?.lost || signal?.aborted) throw e;
+    onEvent?.({ lost: true });
+    body = await keptResult(runId, signal, way);
+  } finally { if (watch) clearInterval(watch); signal?.removeEventListener('abort', cancel); }
   return { text: String(body.text ?? ''), resume: String(body.resume ?? ''), session: String(body.session ?? ''), continued: !!body.continued, note: String(body.note ?? ''), outputs: body.outputs && typeof body.outputs === 'object' ? body.outputs : {} };
 }
 
+// Waits, as long as it takes, for the result the bridge keeps for a request whose connection was lost. Only «Detener»
+// ends the wait; while the bridge does not answer, it keeps asking.
+async function keptResult(runId, signal, way) {
+  for (;;) {
+    await new Promise((resolve) => { const t = setTimeout(resolve, 4000); signal?.addEventListener('abort', () => { clearTimeout(t); resolve(); }, { once: true }); });
+    if (signal?.aborted) throw new AIError('Cancelado.', { kind: 'cancel', way });
+    let r = null;
+    try { r = await bridgeFetch(`/v1/result?id=${encodeURIComponent(runId)}`); } catch { continue; }
+    if (!r || r.unknown) continue;
+    if (r.error) throw new AIError(`${r.error}${Object.keys(r.outputs ?? {}).length ? ' Lo que alcanzó a escribir se puede recoger: «Recoger lo que hizo tu IA».' : ''}`, { kind: r.code === 'cancelled' ? 'cancel' : 'transient', way });
+    return r;
+  }
+}
 // The id of a request to the bridge, chosen before sending so the page can keep it and collect the result later.
 export const newRunId = () => `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 // A result the bridge kept (bridge 1.10.0 or newer), by its request's id: the same shape as an answer, or null.
