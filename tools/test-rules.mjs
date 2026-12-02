@@ -548,6 +548,9 @@ try {
   const home = { deadlines: [{ id: 'd1', text: 'Entrega del proyecto', date: '2026-12-01', course: 'Redes' }], tiles: ['deadlines', 'notes:l', 'goals'],
     notes: 'El aula del examen es la 204.', links: [{ id: 'l1', label: 'Aula virtual', url: 'https://example.org' }], focus: { study: 50, rest: 10 }, bubbles: true };
   expect('student saves its home page (dates, tiles, notes, links, timer)', await commit(s.token, [put(`profiles/${s.uid}`, profile(home))]), 200);
+  // What is new, dismissed up to an exact version: a release, a beta or a beta's patch (changelog.js).
+  for (const v of ['0.6.0', '0.6.0-beta.4', '0.6.0-beta.4.1']) expect(`what is new, dismissed up to ${v}, is kept`, await commit(s.token, [put(`profiles/${s.uid}`, profile({ newsSeen: v }))]), 200);
+  for (const v of ['0.6', '0.6.0-alpha.1', 'x'.repeat(30)]) expect(`a «what is new» mark that is not a version (${v.slice(0, 12)}) is refused`, await commit(s.token, [put(`profiles/${s.uid}`, profile({ newsSeen: v }))]), 403);
   expect('a notepad over 4000 characters is refused', await commit(s.token, [put(`profiles/${s.uid}`, profile({ notes: 'x'.repeat(4001) }))]), 403);
   expect('more than 12 quick links are refused', await commit(s.token, [put(`profiles/${s.uid}`, profile({ links: Array.from({ length: 13 }, (_, i) => ({ id: `l${i}`, label: 'x', url: 'https://example.org' })) }))]), 403);
   expect('a focus timer outside its range is refused', await commit(s.token, [put(`profiles/${s.uid}`, profile({ focus: { study: 300, rest: 5 } }))]), 403);

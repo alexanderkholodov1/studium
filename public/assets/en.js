@@ -1451,6 +1451,11 @@ Object.assign(EN, {
 });
 PATTERNS.push(
   [/^Te faltan (\d+) secretos por encontrar\.$/, '$1 secrets left to find.'],
+  // What is new, with its version (news.js)
+  [/^Novedades de la versión ([\w.-]+)$/, 'What is new in version $1'],
+  [/^Todo lo nuevo de la versión ([\w.-]+)$/, 'Everything new in version $1'],
+  [/^Lo que ya viste de la versión ([\w.-]+)$/, 'What you already saw of version $1'],
+  [/^Versión (\d+\.\d+\.\d+)$/, 'Version $1'],
   [/^(\d+) (opción|opciones)$/, (m, n) => `${n} ${n === '1' ? 'option' : 'options'}`],
   [/^Esa fecha ya pasó \((.+)\)\. Si es correcta, pulsa otra vez; si no, corrígela\.$/, 'That date has passed ($1). If it is right, press again; if not, correct it.'],
   [/^Bloque cumplido\. (\d+) minutos? de descanso\.$/, (m, n) => `Block done. ${n} ${n === '1' ? 'minute' : 'minutes'} of rest.`],
@@ -1595,6 +1600,11 @@ Object.assign(EN, {
  "La página va más fluida.": "The page runs smoother.",
  "Mejoras de seguridad.": "Security improvements.",
  "Las guías hechas en un formato antiguo se ven y funcionan.": "Guides made in an old format display and work.",
+ "Parche: las novedades, siempre al día": "Patch: what is new, always up to date",
+ "Se corrigió un problema por el que, justo después de una actualización, Studium podía abrir la versión anterior durante un rato.": "Fixed an issue where, right after an update, Studium could open the previous version for a while.",
+ "Lo que trae cada parche ahora aparece en la ventana de novedades, aunque ya hayas descartado las de la versión.": "What each patch brings now shows in the window of what is new, even if you already dismissed the version’s.",
+ "«Novedades» reúne todo lo de la versión 0.6.0, cada beta y cada parche, del más reciente al primero.": "«What is new» gathers everything of version 0.6.0, every beta and every patch, newest first.",
+ "La ventana de novedades te muestra primero lo que todavía no has visto, y deja plegado lo que ya viste.": "The window of what is new shows first what you have not seen yet, and folds what you already saw.",
  "Parche: tu IA termina lo que empieza": "Patch: your AI finishes what it starts",
  "Se corrigió un problema por el que una guía larga, escrita con tu IA desde tu computadora, podía quedar sin terminar si la página perdía la conexión con el puente.": "Fixed an issue where a long guide, written with your AI on your computer, could be left unfinished if the page lost its connection to the bridge.",
  "Tu IA ya no tiene un tiempo máximo: trabaja lo que necesite y solo se detiene cuando pulsas «Detener».": "Your AI no longer has a time limit: it works as long as it needs and only stops when you press «Stop».",

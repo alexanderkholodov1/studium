@@ -24,6 +24,8 @@ jobs:
         run: node tools/test-bridge.mjs
       - name: Test the queue of material and what each AI's errors mean
         run: node tools/test-queue.mjs
+      - name: Test the changelog module
+        run: node tools/test-changelog.mjs
       - name: Check that the tools fingerprint files as the app does
         run: node tools/test-fingerprint.mjs
       - name: Check that what the database holds is cleaned on reading

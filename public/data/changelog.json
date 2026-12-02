@@ -2,6 +2,19 @@
   "about": "Lo que trae cada versión de Studium, en palabras simples. Las mejoras de seguridad se anuncian sin detalles.",
   "versions": [
     {
+      "version": "0.6.0-beta.4.2",
+      "date": "2026-12-02",
+      "title": "Parche: las novedades, siempre al día",
+      "fixed": [
+        "Se corrigió un problema por el que, justo después de una actualización, Studium podía abrir la versión anterior durante un rato.",
+        "Lo que trae cada parche ahora aparece en la ventana de novedades, aunque ya hayas descartado las de la versión."
+      ],
+      "improved": [
+        "«Novedades» reúne todo lo de la versión 0.6.0, cada beta y cada parche, del más reciente al primero.",
+        "La ventana de novedades te muestra primero lo que todavía no has visto, y deja plegado lo que ya viste."
+      ]
+    },
+    {
       "version": "0.6.0-beta.4.1",
       "date": "2026-12-02",
       "title": "Parche: tu IA termina lo que empieza",

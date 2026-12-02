@@ -2482,6 +2482,9 @@ canvas.prop { display: block; }
 .news-entry h3.n { color: #2ea86b; } .news-entry h3.m { color: var(--blue); } .news-entry h3.a { color: #d9822b; }
 .news-entry ul, .news-dialog ul { margin: 0; padding-left: 20px; display: grid; gap: 5px; line-height: 1.5; color: var(--ink-2); }
 .news-older summary { cursor: pointer; font: 750 16px var(--display); padding: 8px 2px; }
+/* «Novedades» grouped by main version (changelog.js): 0.6.0 with its betas and patches */
+.news-main { display: grid; gap: 14px; margin: 0 0 18px; }
+.news-main-v { margin: 6px 2px 0; font: 800 15px var(--display); text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
 .news-older .news-entry { padding: 16px 4px; border-bottom: 1px solid var(--line); }
 .news-dialog { max-width: 460px; padding: 24px 26px; }
 .news-dialog h2 { margin: 0 0 8px; font: 800 24px/1.15 var(--display); }
@@ -4352,6 +4355,17 @@ canvas.prop { display: block; }
 .nw-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 14px 16px; border-radius: 18px; background: rgba(255, 255, 255, .09); border: 1px solid rgba(255, 255, 255, .14); }
 .nw-list li > div:first-child { display: grid; gap: 2px; flex: 1 1 260px; }
 .nw-list b { font: 800 17px var(--display); }
+/* each beta or patch inside the window, with its highlights or, for a patch, its notes */
+.nw-ver { padding: 4px 0 2px; }
+.nw-ver > h3 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; margin: 10px 28px 0; font: 800 17px var(--display); }
+.nw-vnum { padding: 2px 10px; border-radius: 999px; background: rgba(255, 255, 255, .16); font-size: 13px; }
+.nw-notes { margin: 8px 20px 4px; padding: 12px 16px 12px 34px; border-radius: 18px; background: rgba(255, 255, 255, .09); display: grid; gap: 6px; line-height: 1.5; color: rgba(255, 255, 255, .9); }
+.nw-notes li::marker { color: #ffd84d; }
+.nw-seen { margin: 6px 20px 0; }
+.nw-seen > summary { cursor: pointer; padding: 10px 8px; color: rgba(255, 255, 255, .8); font-weight: 700; }
+.nw-seen .nw-ver > h3 { margin-inline: 8px; }
+.nw-seen .nw-list, .nw-seen .nw-notes { margin-inline: 0; padding-inline-start: 0; }
+.nw-seen .nw-notes { padding-inline-start: 30px; }
 .nw-list span { color: rgba(255, 255, 255, .78); font-size: 14.5px; }
 .nw-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
 .nw-go { padding: 11px 18px; border: 0; border-radius: 14px; background: #ffd84d; color: #241a00; font: 800 15px var(--display); cursor: pointer; box-shadow: inset 0 -4px 0 rgba(0, 0, 0, .18); }

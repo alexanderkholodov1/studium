@@ -51,7 +51,7 @@ const clean = (p) => {
   if (!(out.ambience in AMBIENCES)) out.ambience = DEFAULTS.ambience;
   if (!(out.theme in THEMES)) out.theme = DEFAULTS.theme;
   if (!(out.vision in VISIONS)) out.vision = '';
-  out.newsSeen = /^\d+\.\d+\.\d+$/.test(String(out.newsSeen ?? '')) ? out.newsSeen : '';
+  out.newsSeen = /^\d+\.\d+\.\d+(-beta\.\d+(\.\d+)?)?$/.test(String(out.newsSeen ?? '')) ? out.newsSeen : ''; // the exact version dismissed (changelog.js)
   out.sound = !!out.sound;
   out.bubbles = !!out.bubbles;
   out.semester = Math.max(0, Math.min(20, Number(out.semester) || 0));

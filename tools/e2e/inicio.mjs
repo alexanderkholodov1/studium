@@ -125,7 +125,12 @@ try {
   // for this version on every device, «Más tarde» lets it come back on the next visit.
   await B.js(`localStorage.removeItem('studium-news-seen'); sessionStorage.removeItem('studium-news-later'); const { prefs } = await import('/studium/assets/prefs.js'); prefs.set({ newsSeen: '' }); location.hash = '#/ajustes'; await new Promise((r) => setTimeout(r, 400)); location.hash = '#/'; return 1;`); await W(2500);
   const win = await B.js(`const d = document.querySelector('dialog.news-window'); if (!d) return null; return { open: d.open, kicker: d.querySelector('#news-window-title').textContent, items: d.querySelectorAll('.nw-list li').length, big: [...d.querySelectorAll('.nw-list li')].every((li) => li.querySelector('.nw-go')), docs: [...d.querySelectorAll('.nw-doc')].map((a) => a.getAttribute('href')), dismiss: d.querySelector('[data-nw-dismiss]')?.textContent, later: d.querySelector('.nw-later')?.textContent, bg: getComputedStyle(d).backgroundImage.slice(0, 30), inHome: !!d.closest('#view-home') }`);
-  ok('What is new opens in a window of its own and of another color, not inside Inicio', win?.open && /^Novedades de la versión 0\.6\.0-beta\.4$/.test(win.kicker) && /gradient/.test(win.bg) && !win.inHome, JSON.stringify(win));
+  const LIVE = await B.js(`return (await import('/studium/assets/config.js')).VERSION`);
+  ok('What is new opens in a window of its own and of another color, not inside Inicio', win?.open && win.kicker === `Novedades de la versión ${LIVE}` && /gradient/.test(win.bg) && !win.inHome, JSON.stringify(win));
+  // Every beta and patch of the live main version, by itself from the changelog (his words, 2026-12-02: «NO DEBE SER
+  // MANUAL»): a patch says what it fixed, in the same window.
+  const vers = await B.js(`return [...document.querySelectorAll('dialog.news-window .nw-ver .nw-vnum')].map((e) => e.textContent)`);
+  ok('…with every beta and patch of the version, newest first, the patches with their notes', vers[0] === `v${LIVE}` && vers.includes('v0.6.0-beta.4.1') && vers.includes('v0.6.0-beta.4') && !!(await B.js(`return document.querySelector('dialog.news-window .nw-notes li') ? 1 : 0`)), JSON.stringify(vers));
   ok('…each new part with a big «Revisarlo con Specter» button, and «Leer cómo funciona» where there is a page', win?.items >= 6 && win.big && win.docs.includes('#/como-funciona/clases'), JSON.stringify(win?.docs));
   ok('…and at the end «Más tarde» and «Descartar»', win?.dismiss === 'Descartar' && win?.later === 'Más tarde', JSON.stringify({ d: win?.dismiss, l: win?.later }));
   await B.shot('08-novedades');
@@ -146,7 +151,12 @@ try {
   await B.js(`sessionStorage.removeItem('studium-news-later'); location.reload(); return 1;`).catch(() => {}); await W(3500);
   await B.wait(`document.querySelector('#nav')?.dataset.mode === 'member'`, 20000).catch(() => {}); await W(2000);
   const after = await B.js(`return !!document.querySelector('dialog.news-window[open]')`);
-  ok('«Descartar»: gone, kept in the account, and not back for this version after reloading', !gone.win && gone.pref === '0.6.0' && !after, JSON.stringify({ ...gone, after }));
+  ok('«Descartar»: gone, kept in the account (the exact version), and not back for this version after reloading', !gone.win && gone.pref === LIVE && !after, JSON.stringify({ ...gone, after }));
+  // Someone who dismissed the beta 4 before patches existed (the old mark «0.6.0»): the patches show, the beta folded.
+  await B.js(`localStorage.setItem('studium-news-seen', '0.6.0'); sessionStorage.removeItem('studium-news-later'); const { prefs } = await import('/studium/assets/prefs.js'); prefs.set({ newsSeen: '0.6.0' }); location.hash = '#/ajustes'; await new Promise((r) => setTimeout(r, 400)); location.hash = '#/'; return 1;`); await W(2500);
+  const patch = await B.js(`const d = document.querySelector('dialog.news-window[open]'); if (!d) return null; return { fresh: [...d.querySelectorAll(':scope > .nw-ver .nw-vnum')].map((e) => e.textContent), seen: [...d.querySelectorAll('.nw-seen .nw-vnum')].map((e) => e.textContent) }`);
+  ok('…dismissed at the beta 4: only its patches are new, the beta 4 is folded under «Lo que ya viste»', patch && !patch.fresh.includes('v0.6.0-beta.4') && patch.fresh.includes('v0.6.0-beta.4.1') && patch.seen.includes('v0.6.0-beta.4'), JSON.stringify(patch));
+  await B.js(`document.querySelector('dialog.news-window [data-nw-dismiss]')?.click(); return 1;`); await W(800);
   // Inicio: the next exam prepares it
   await B.js(`location.hash = '#/';`); await W(1500);
   const cd = await B.js(`return document.querySelector('#dash [data-tile="countdown"]')?.innerText ?? ''`);
