@@ -3,7 +3,7 @@
 import { careers, careerPicker } from './malla.js';
 import { myClasses } from './schedule.js';
 import * as vault from './vault.js';
-import { prefs, MODES, AMBIENCES, THEMES, AVATARS, EVENT_KINDS, VISIONS } from './prefs.js';
+import { prefs, MODES, AMBIENCES, THEMES, AVATARS, EVENT_KINDS, VISIONS, CAMPUSES } from './prefs.js';
 import * as voz from './voz.js';
 import { tape, experimental } from './wip.js';
 import * as ai from './ai.js';
@@ -788,6 +788,7 @@ export function renderSettings() {
         <label class="field"><span>Cómo te llamamos</span><input data-pref="nickname" maxlength="40" value="${esc(p.nickname)}" placeholder="Opcional"></label>
         <div data-career-pick><label class="field"><span>Carrera</span><select disabled><option>${esc(p.career || 'Cargando las carreras…')}</option></select></label></div>
         <label class="field"><span>Semestre</span><select data-pref="semester"><option value="0">—</option>${Array.from({ length: 12 }, (_, i) => `<option value="${i + 1}" ${p.semester === i + 1 ? 'selected' : ''}>${i + 1}.º</option>`).join('')}</select></label>
+        <label class="field"><span>Campus</span><select data-pref="campus">${Object.entries(CAMPUSES).map(([k, v]) => `<option value="${k}" ${p.campus === k ? 'selected' : ''}>${v}</option>`).join('')}</select><small class="fine">«Ármalo por mí» deja fuera los paralelos que la universidad da en otro campus.</small></label>
       </div>
       <div class="grid3">
         <label class="field"><span>Nombre público (para firmar)</span><input data-pref="name" maxlength="60" value="${esc(p.name)}" placeholder="Opcional: como quieres que te reconozcan"></label>

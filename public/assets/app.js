@@ -611,6 +611,8 @@ async function route() {
       comunidad: ['comunidad', 'Comunidad', renderComunidad],
       // A friend's link (amigos.js): Comunidad, with the friend's proposal on top.
       amigos: ['comunidad', 'Comunidad', () => renderComunidad(arg)],
+      // A study group's link (grupos.js): Comunidad, with the invitation on top.
+      grupos: ['comunidad', 'Comunidad', () => renderComunidad([], { group: arg[0] ?? '' })],
       // A trabajo's guide opens apart from Studium's page, as a guide does; the list and a new one stay inside.
       trabajos: [arg[0] && arg[0] !== 'unirse' ? 'trabajo' : 'trabajos', 'Trabajos', () => renderTrabajos(arg)],
       // The logo: the public page, also for members, who reach their own space from «Inicio».

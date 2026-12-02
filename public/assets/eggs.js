@@ -398,7 +398,8 @@ const needle = (s) => `${((s.freq - 88) / 20) * 100}%`;
 // and a link to the original. The radio's own knobs play, pause and set its volume; what the player says (playing,
 // paused, an error, a click the browser asks for) is shown on the radio in words.
 let ytLoad = null;
-function youtube() {
+// Shared with the music of Comunidad (musica.js): one loader of YouTube's player API for the whole page.
+export function youtube() {
   ytLoad ??= new Promise((resolve, reject) => {
     if (window.YT?.Player) { resolve(window.YT); return; }
     const before = window.onYouTubeIframeAPIReady;
@@ -411,7 +412,7 @@ function youtube() {
   });
   return ytLoad;
 }
-const YT_ERRORS = {
+export const YT_ERRORS = {
   2: 'YouTube no reconoce este video.',
   5: 'Este navegador no puede reproducir este video.',
   100: 'El video ya no está en YouTube.',

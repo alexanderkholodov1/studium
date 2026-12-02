@@ -159,12 +159,13 @@ service cloud.firestore {
 
     // The person's own space.
     function profile(d) {
-      return d.keys().hasOnly(['nickname', 'name', 'career', 'semester', 'mode', 'ambience', 'sound', 'theme', 'lang', 'avatar',
+      return d.keys().hasOnly(['nickname', 'name', 'career', 'campus', 'semester', 'mode', 'ambience', 'sound', 'theme', 'lang', 'avatar',
           'goals', 'progress', 'deadlines', 'todos', 'plan', 'tiles', 'notes', 'links', 'focus', 'bubbles', 'courses', 'interests', 'known', 'malla', 'passed', 'planner', 'vision', 'newsSeen', 'ruleta', 'updated'])
         && optional(d, 'nickname', 40) && optional(d, 'name', 60) && optional(d, 'career', 80)
         && (!('lang' in d) || d.lang in ['es', 'en'])
         && (!('avatar' in d) || d.avatar in ['blue', 'red', 'teal', 'butter', 'sky', 'peach'])
         && (!('semester' in d) || (d.semester is int && d.semester >= 0 && d.semester <= 20))
+        && (!('campus' in d) || d.campus in ['cumbaya', 'galapagos', 'valencia'])
         && (!('mode' in d) || d.mode in ['examenes', 'gusto', 'intensivo', 'metas'])
         && (!('ambience' in d) || d.ambience in ['jugueton', 'vivo', 'sereno', 'enfoque'])
         && (!('sound' in d) || d.sound is bool)
@@ -832,6 +833,77 @@ service cloud.firestore {
         && request.resource.data.updated == request.time
         && exists(/databases/$(database)/documents/amigos/$(request.auth.uid)/lista/$(request.resource.data.friend));
       allow delete: if member() && request.auth.uid in [resource.data.owner, resource.data.friend];
+    }
+    // «Grupos de estudio» (grupos.js, plan §5): a room with a code, by invitation, without free text. grupoCodes/{code}:
+    // which group a code opens and its name; any member who knows the code reads it. grupos/{gid}: read by its members
+    // only; whoever is in it moves the shared timer and music; a person joins adding only themselves, proving the
+    // group's current code («joined»); the creator renews the code, removes members and closes it.
+    // grupos/{gid}/miembros/{uid}: each one writes only their own presence and reaction, while in the group.
+    function groupTimer(t) {
+      return t is map && t.keys().hasOnly(['mode', 'run', 'ends', 'left', 'total', 'by']) && t.mode in ['study', 'rest'] && t.run is bool
+        && t.ends is number && t.left is int && t.left >= 0 && t.left <= 10800 && t.total is int && t.total >= 60 && t.total <= 10800
+        && t.by == request.auth.uid;
+    }
+    function groupMusic(m) {
+      return m is map && m.keys().hasOnly(['kind', 'ref', 'title', 'playing', 'at', 'index', 't', 'by']) && m.kind in ['', 'youtube', 'spotify']
+        && m.ref is string && m.ref.matches('[A-Za-z0-9_:/|.-]{0,140}') && m.title is string && m.title.size() <= 120 && m.playing is bool
+        && m.at is number && m.at >= 0 && m.index is int && m.index >= 0 && m.index <= 5000 && m.t is number && m.by == request.auth.uid;
+    }
+    function groupCode(code) { return code is string && code.matches('[A-Za-z0-9_-]{24,64}'); }
+    match /grupoCodes/{code} {
+      allow get: if member();
+      allow create: if member() && groupCode(code) && request.resource.data.keys().hasOnly(['gid', 'name', 'updated'])
+        && text(request.resource.data.name, 60) && request.resource.data.updated == request.time
+        && getAfter(at('grupos', request.resource.data.gid)).data.owner == request.auth.uid
+        && getAfter(at('grupos', request.resource.data.gid)).data.code == code;
+      allow delete: if member() && (!exists(at('grupos', resource.data.gid)) || get(at('grupos', resource.data.gid)).data.owner == request.auth.uid);
+    }
+    match /grupos/{gid} {
+      allow get, list: if member() && request.auth.uid in resource.data.members;
+      allow create: if member() && gid.matches('[A-Za-z0-9_-]{12,40}')
+        && request.resource.data.keys().hasOnly(['name', 'owner', 'code', 'members', 'created', 'updated'])
+        && text(request.resource.data.name, 60) && request.resource.data.owner == request.auth.uid && groupCode(request.resource.data.code)
+        && request.resource.data.members == [request.auth.uid] && request.resource.data.created == request.time
+        && request.resource.data.updated == request.time
+        && getAfter(at('grupoCodes', request.resource.data.code)).data.gid == gid;
+      // The shared timer and music, by anyone in the group.
+      allow update: if member() && request.auth.uid in resource.data.members && request.resource.data.updated == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['timer', 'music', 'updated'])
+        && (!('timer' in request.resource.data) || groupTimer(request.resource.data.timer) || request.resource.data.timer == resource.data.timer)
+        && (!('music' in request.resource.data) || groupMusic(request.resource.data.music) || request.resource.data.music == resource.data.music);
+      // Joining: only oneself, with the group's current code, while there is room.
+      allow update: if member() && !(request.auth.uid in resource.data.members) && request.resource.data.updated == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members', 'joined', 'updated'])
+        && request.resource.data.joined == resource.data.code
+        && request.resource.data.members.toSet().difference(resource.data.members.toSet()).hasOnly([request.auth.uid])
+        && resource.data.members.toSet().difference(request.resource.data.members.toSet()).size() == 0
+        && request.resource.data.members.size() <= 12;
+      // Leaving: only oneself (the creator closes the group instead).
+      allow update: if member() && request.auth.uid in resource.data.members && request.auth.uid != resource.data.owner
+        && request.resource.data.updated == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members', 'updated'])
+        && request.resource.data.members.toSet() == resource.data.members.toSet().difference([request.auth.uid].toSet());
+      // The creator: a new code (with its grupoCodes) and removing members; never the owner.
+      allow update: if member() && resource.data.owner == request.auth.uid && request.resource.data.updated == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'code', 'members', 'updated'])
+        && text(request.resource.data.name, 60) && groupCode(request.resource.data.code)
+        && request.auth.uid in request.resource.data.members
+        && request.resource.data.members.toSet().difference(resource.data.members.toSet()).size() == 0
+        && (request.resource.data.code == resource.data.code || getAfter(at('grupoCodes', request.resource.data.code)).data.gid == gid);
+      allow delete: if member() && resource.data.owner == request.auth.uid;
+
+      match /miembros/{who} {
+        allow get, list: if member() && request.auth.uid in get(at('grupos', gid)).data.members;
+        allow create, update: if member() && who == request.auth.uid && request.auth.uid in getAfter(at('grupos', gid)).data.members
+          && request.resource.data.keys().hasOnly(['name', 'here', 'studying', 'seen', 'react'])
+          && text(request.resource.data.name, 40) && request.resource.data.here is bool && request.resource.data.studying is bool
+          && request.resource.data.seen == request.time
+          && (!('react' in request.resource.data) || (request.resource.data.react is map && request.resource.data.react.keys().hasOnly(['k', 't'])
+            && request.resource.data.react.k in ['aplauso', 'fuerza', 'fuego', 'cafe', 'estrella'] && request.resource.data.react.t is number));
+        // Oneself, or the creator removing someone, or anyone once the group is gone.
+        allow delete: if member() && (who == request.auth.uid || !exists(at('grupos', gid))
+          || get(at('grupos', gid)).data.owner == request.auth.uid);
+      }
     }
     function friendOrMe(by, para, i) { return para.size() <= i || para[i] == by || exists(/databases/$(database)/documents/amigos/$(by)/lista/$(para[i])); }
     function onlyMe(after, before) {

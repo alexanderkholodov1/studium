@@ -8,7 +8,7 @@
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <!-- What may run and connect on this page: only Studium's own code, the libraries it names, and the services each person
      connects. No inline script: tools/check.mjs refuses one. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.youtube.com https://www.gstatic.com https://cdn.jsdelivr.net https://accounts.google.com https://js.puter.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net https://accounts.google.com; font-src 'self' data: https://fonts.gstatic.com https://cdn.jsdelivr.net; img-src 'self' data: blob: https:; media-src 'self' data: blob:; connect-src 'self' https://*.googleapis.com https://api.anthropic.com https://api.openai.com https://openrouter.ai https://api.github.com https://cdn.jsdelivr.net https://accounts.google.com https://*.puter.com https://puter.com wss://*.puter.com http://127.0.0.1:*; worker-src 'self' blob: https://cdn.jsdelivr.net; frame-src 'self' https://www.youtube.com https://accounts.google.com https://*.firebaseapp.com https://*.puter.com https://puter.com; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.youtube.com https://www.gstatic.com https://cdn.jsdelivr.net https://accounts.google.com https://js.puter.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net https://accounts.google.com; font-src 'self' data: https://fonts.gstatic.com https://cdn.jsdelivr.net; img-src 'self' data: blob: https:; media-src 'self' data: blob:; connect-src 'self' https://*.googleapis.com https://api.anthropic.com https://api.openai.com https://openrouter.ai https://api.github.com https://cdn.jsdelivr.net https://accounts.google.com https://*.puter.com https://puter.com wss://*.puter.com http://127.0.0.1:*; worker-src 'self' blob: https://cdn.jsdelivr.net; frame-src 'self' https://www.youtube.com https://open.spotify.com https://accounts.google.com https://*.firebaseapp.com https://*.puter.com https://puter.com; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="theme-color" content="#0a0e1a">
 <link rel="icon" href="/studium/assets/logo.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -516,6 +516,8 @@
 </main>
 <main class="view page wide" id="view-comunidad" hidden>
   <div class="page-head"><h1>Comunidad</h1></div>
+  <div id="cm-top"></div>
+  <div id="mu-dock"></div>
   <div id="cm-body"></div>
 </main>
 <main class="view page" id="view-contribute" hidden>
@@ -591,7 +593,7 @@
       <details class="glass"><summary><b>Tus claves de IA</b><span>Cifradas. Ni Studium ni sus admins pueden abrirlas.</span></summary>
         <p>En tu dispositivo se guardan cifradas con una llave que el navegador no deja sacar. En tu cuenta, para que aparezcan en tu celular, se guardan cifradas con una llave que sale de <b>tu contraseña de Studium</b>, calculada en tu dispositivo: esa llave nunca se envía. Al cerrar sesión se borran de ese dispositivo y vuelven cuando entras.</p></details>
       <details class="glass"><summary><b>Lo que solo ves tú</b><span>Tu horario, tu perfil, tus borradores, tus metas.</span></summary>
-        <p>Solo tu cuenta puede leerlos. Las reglas de la base de datos lo impiden para cualquier otra, también para los admins de Studium, y se prueban en cada cambio. Tu horario lo ve un amigo solo si tú se lo compartes en Comunidad, y solo lo que elegiste (tus horas ocupadas, o también tus clases); deja de verlo si se lo quitas o si dejan de ser amigos.</p></details>
+        <p>Solo tu cuenta puede leerlos. Las reglas de la base de datos lo impiden para cualquier otra, también para los admins de Studium, y se prueban en cada cambio. Tu horario lo ve un amigo solo si tú se lo compartes en Comunidad, y solo lo que elegiste (tus horas ocupadas, o también tus clases); deja de verlo si se lo quitas o si dejan de ser amigos. En un grupo de estudio, sus miembros ven tu nombre para amigos, si estás en la sala, si estás estudiando y tus reacciones; nadie fuera del grupo los ve, y se van cuando sales.</p></details>
       <details class="glass"><summary><b>Lo que compartes</b><span>Tú decides, y puedes volver atrás.</span></summary>
         <p>Cada aporte o guía es «Para todos» (los miembros de tu comunidad) o «Solo yo», y lo cambias cuando quieras. Se publica sin tus datos personales. Antes de cada cambio o borrado se guarda cómo estaba: en «Lo que subiste → Tu historial» vuelves a cualquier versión, o la borras para siempre.</p></details>
       <details class="glass"><summary><b>Tu IA</b><span>Es tuya. Eliges cuál y cómo, y ves lo que recibe.</span></summary>

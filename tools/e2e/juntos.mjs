@@ -22,7 +22,7 @@ async function signIn(B, { email, password }) {
   await B.wait(`document.querySelector('input[type=password]')?.offsetParent`);
   await B.js(`const f = [...document.querySelectorAll('input')].filter((i) => i.offsetParent); const em = f.find((i) => i.type === 'email' || /mail/i.test(i.name)); const pw = f.find((i) => i.type === 'password'); em.value = ${JSON.stringify(email)}; pw.value = ${JSON.stringify(password)}; em.dispatchEvent(new Event('input', { bubbles: true })); pw.dispatchEvent(new Event('input', { bubbles: true })); pw.form.requestSubmit();`);
   await B.wait(`document.querySelector('#nav')?.dataset.mode === 'member'`, 20000);
-  await B.js(`localStorage.setItem('studium-lang', 'es'); sessionStorage.setItem('studium-onboarded', '1'); const { prefs } = await import('/studium/assets/prefs.js'); prefs.set({ lang: 'es', newsSeen: '9.9.9', deadlines: [] }); return 1;`);
+  await B.js(`localStorage.setItem('studium-lang', 'es'); sessionStorage.setItem('studium-onboarded', '1'); const { prefs } = await import('/studium/assets/prefs.js'); const { shownVersion } = await import('/studium/assets/news.js'); prefs.set({ lang: 'es', newsSeen: shownVersion(), deadlines: [] }); return 1;`);
   await W(1200);
 }
 // A schedule of one class: d (0 = Monday), from s to e (minutes).

@@ -95,6 +95,7 @@ const value = (v) => {
   if (Buffer.isBuffer(v)) return { bytesValue: v.toString('base64') };
   if (Array.isArray(v)) return { arrayValue: { values: v.map(value) } };
   if (Number.isInteger(v)) return { integerValue: String(v) };
+  if (typeof v === 'number') return { doubleValue: v };
   if (v instanceof Date) return { timestampValue: v.toISOString() };
   if (typeof v === 'boolean') return { booleanValue: v };
   if (v && typeof v === 'object') return { mapValue: { fields: fields(v) } };
@@ -377,6 +378,8 @@ try {
   expect('student saves what the hint wheel told it', await commit(s.token, [put(`profiles/${s.uid}`, profile({ ruleta: { egg: 'cake', n: 1 } }))]), 200);
   expect('a hint wheel with other fields is refused', await commit(s.token, [put(`profiles/${s.uid}`, profile({ ruleta: { egg: 'cake', n: 1, all: true } }))]), 403);
   expect('a hint wheel with too many spins is refused', await commit(s.token, [put(`profiles/${s.uid}`, profile({ ruleta: { egg: 'cake', n: 99 } }))]), 403);
+  expect('student saves its campus', await commit(s.token, [put(`profiles/${s.uid}`, profile({ campus: 'galapagos' }))]), 200);
+  expect('a campus the university does not have is refused', await commit(s.token, [put(`profiles/${s.uid}`, profile({ campus: 'quito' }))]), 403);
   expect('the news of a beta can be dismissed (each beta has its own)', await commit(s.token, [put(`profiles/${s.uid}`, profile({ newsSeen: '0.6.0-beta.5' }))]), 200);
   expect('a news version that is not a version is refused', await commit(s.token, [put(`profiles/${s.uid}`, profile({ newsSeen: '0.6.0-<b>' }))]), 403);
   expect('a profile whose known concepts are not a list is refused', await commit(s.token, [put(`profiles/${s.uid}`, profile({ known: 'subred' }))]), 403);
@@ -904,6 +907,54 @@ try {
     expect('…and either of the two removes it', await commit(c.token, [remove(hs)]), 200);
     expect('a renewed code voids the old one', await commit(s.token, [stamped(`amigos/${s.uid}`, { code: `${sCode}x` }, ['updated']), remove(`amigoCodes/${sCode}`), stamped(`amigoCodes/${sCode}x`, { uid: s.uid, name: 'Ana' }, ['updated'], true)]), 200);
     expect('the old link no longer makes friends', await commit(c.token, pair(c, s, sCode)), 403);
+  }
+
+  // «Grupos de estudio» (grupos.js): a room with a code; joining with it, leaving, the shared timer and music, presence.
+  {
+    const st = (path, data, stamps, create = false) => {
+      touched.add(path);
+      return { update: { name: `${base}/${path}`, fields: fields(data) }, updateTransforms: stamps.map((f) => ({ fieldPath: f, setToServerValue: 'REQUEST_TIME' })), ...(create ? { currentDocument: { exists: false } } : {}) };
+    };
+    const masked = (w, keys) => ({ ...w, updateMask: { fieldPaths: [...keys, ...w.updateTransforms.map((x) => x.fieldPath)] } });
+    const gid = randomBytes(12).toString('base64url');
+    const code = randomBytes(24).toString('base64url');
+    const g = `grupos/${gid}`;
+    const create = (owner = s.uid, members = [s.uid]) => [st(g, { name: 'Cálculo II', owner, code, members }, ['created', 'updated'], true), st(`grupoCodes/${code}`, { gid, name: 'Cálculo II' }, ['updated'], true), st(`${g}/miembros/${s.uid}`, { name: 'Ana', here: false, studying: false }, ['seen'], true)];
+    expect("a group in someone else's name is refused", await commit(s.token, create(c.uid, [c.uid])), 403);
+    expect('a group created with others already in it is refused', await commit(s.token, create(s.uid, [s.uid, c.uid])), 403);
+    expect('student creates a study group with its code', await commit(s.token, create()), 200);
+    expect('a member reads which group a code opens', await status(c.token, 'GET', `/grupoCodes/${code}`), 200);
+    expect('a non-member cannot read the group', await status(c.token, 'GET', `/${g}`), 403);
+    const joinW = (who, joined, members) => [masked(st(g, { members, joined }, ['updated']), ['members', 'joined']), st(`${g}/miembros/${who.uid}`, { name: 'Bea', here: false, studying: false }, ['seen'], true)];
+    expect("joining without the group's code is refused", await commit(c.token, joinW(c, 'x'.repeat(32), [s.uid, c.uid])), 403);
+    expect('joining while adding someone else is refused', await commit(c.token, joinW(c, code, [s.uid, c.uid, 'y'.repeat(28)])), 403);
+    expect('otherDomain cannot join even with the code', await commit(accounts.otherDomain.token, [masked(st(g, { members: [s.uid, accounts.otherDomain.uid], joined: code }, ['updated']), ['members', 'joined'])]), 403);
+    expect('classmate joins with the code', await commit(c.token, joinW(c, code, [s.uid, c.uid])), 200);
+    expect('a member reads the group', await status(c.token, 'GET', `/${g}`), 200);
+    expect('a member finds it among theirs', await list(c.token, 'grupos', { fieldFilter: { field: { fieldPath: 'members' }, op: 'ARRAY_CONTAINS', value: { stringValue: c.uid } } }), 200);
+    expect('a member reads who is there', await status(c.token, 'GET', `/${g}/miembros/${s.uid}`), 200);
+    const timer = (by, extra = {}) => [masked(st(g, { timer: { mode: 'study', run: true, ends: Date.now() + 1500e3, left: 1500, total: 1500, by, ...extra } }, ['updated']), ['timer'])];
+    expect('a member starts the timer for everyone', await commit(c.token, timer(c.uid)), 200);
+    expect('a timer signed by someone else is refused', await commit(c.token, timer(s.uid)), 403);
+    expect('a timer of ten hours is refused', await commit(c.token, timer(c.uid, { total: 36000, left: 36000 })), 403);
+    const music = (by, extra = {}) => [masked(st(g, { music: { kind: 'youtube', ref: 'v:dQw4w9WgXcQ|l:PL1234567890', title: '', playing: true, at: 12.5, index: 0, t: Date.now(), by, ...extra } }, ['updated']), ['music'])];
+    expect("a member sets the group's music", await commit(s.token, music(s.uid)), 200);
+    expect('music from another site is refused', await commit(s.token, music(s.uid, { kind: 'soundcloud' })), 403);
+    expect('a music reference with markup is refused', await commit(s.token, music(s.uid, { ref: '<script>' })), 403);
+    expect('a member cannot rename the group', await commit(c.token, [masked(st(g, { name: 'Otro' }, ['updated']), ['name'])]), 403);
+    const me = (who, data) => [st(`${g}/miembros/${who.uid}`, { name: 'Bea', here: true, studying: true, ...data }, ['seen'])];
+    expect('a member says they are here and studying', await commit(c.token, me(c, {})), 200);
+    expect('a member reacts with one of the fixed reactions', await commit(c.token, me(c, { react: { k: 'aplauso', t: Date.now() } })), 200);
+    expect('free text as a reaction is refused (no chat)', await commit(c.token, me(c, { react: { k: 'hola, ¿qué tal?', t: Date.now() } })), 403);
+    expect("nobody writes someone else's presence", await commit(c.token, [st(`${g}/miembros/${s.uid}`, { name: 'Ana', here: false, studying: false }, ['seen'])]), 403);
+    const leaveW = (who) => [masked(st(g, { members: [s.uid] }, ['updated']), ['members']), remove(`${g}/miembros/${who.uid}`)];
+    expect('classmate leaves the group', await commit(c.token, leaveW(c)), 200);
+    expect('after leaving, they no longer read it', await status(c.token, 'GET', `/${g}`), 403);
+    expect('the creator cannot leave (they close it)', await commit(s.token, [masked(st(g, { members: [] }, ['updated']), ['members'])]), 403);
+    const code2 = randomBytes(24).toString('base64url');
+    expect('the creator renews the code', await commit(s.token, [masked(st(g, { code: code2 }, ['updated']), ['code']), remove(`grupoCodes/${code}`), st(`grupoCodes/${code2}`, { gid, name: 'Cálculo II' }, ['updated'], true)]), 200);
+    expect('the old code no longer joins', await commit(c.token, joinW(c, code, [s.uid, c.uid])), 403);
+    expect('the creator closes the group', await commit(s.token, [remove(`${g}/miembros/${s.uid}`), remove(`grupoCodes/${code2}`), remove(g)]), 200);
   }
 
   expect('nobody writes elsewhere', await status(s.token, 'PATCH', `/other/${tag}`, write), 403);

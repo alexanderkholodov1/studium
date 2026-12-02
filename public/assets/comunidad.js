@@ -5,6 +5,12 @@ import { db, auth } from './data.js';
 import { burst } from './play.js';
 import { renderFriends, mountFriends } from './amigos.js';
 import { renderJuntos, mountJuntos } from './juntos.js';
+import { renderDecidir, mountDecidir } from './decidir.js';
+import { renderGrupos, mountGrupos } from './grupos.js';
+import { renderMusica, mountMusica } from './musica.js';
+import { listFriends } from './amigos.js';
+import { myClasses } from './schedule.js';
+import { prefs } from './prefs.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const $ = (s, r = document) => r.querySelector(s);
@@ -40,17 +46,27 @@ const card = (i) => `<article class="cm-idea ${mine.has(i.id) ? 'wanted' : ''}" 
   </article>`;
 
 // Friends are real now (amigos.js): their panel goes on top, and their idea card leaves the list of what is coming.
-export async function renderComunidad(arg = []) {
+// Friends and study groups on top; then the music (its own dock, never redrawn, so it keeps playing); then the rest.
+export async function renderComunidad(arg = [], { group = '' } = {}) {
   const box = $('#cm-body');
+  const top = $('#cm-top');
+  // The reminder goes first, on entering (plan §13): one line, never a wall, and it can be closed.
+  if (!top.querySelector('#gr-panel')) top.innerHTML = `<p class="cm-note" data-cm-note ${localStorage.getItem?.('studium-cm-note') === 'off' ? 'hidden' : ''}>Aquí están los amigos, los grupos, la música y los juegos: cosas divertidas que también distraen. Studium es para estudiar; entra con eso en mente. <button type="button" class="link" data-cm-close>Entendido</button></p><div id="am-panel"></div><div id="gr-panel"></div>`;
+  renderMusica();
   box.innerHTML = '<p class="status">Cargando…</p>';
   try { await load(); } catch { /* the counts stay empty */ }
-  box.innerHTML = `<div id="am-panel"></div><div id="hj-panel"></div>
-    <p class="cm-note" data-cm-note ${localStorage.getItem?.('studium-cm-note') === 'off' ? 'hidden' : ''}>Aquí vendrán los amigos, los grupos, la música y los juegos: cosas divertidas que también distraen. Studium es para estudiar; entra con eso en mente. <button type="button" class="link" data-cm-close>Entendido</button></p>
-    <div class="cm-build"><span class="cm-tape" aria-hidden="true">En construcción</span><p>La Comunidad se está construyendo: <b>tus amigos y el horario compartido ya funcionan, arriba</b>. Esto es lo que viene, <b>y mucho más</b>. Pulsa «Yo quiero» en lo que más esperas: así sé qué hacer primero.</p></div>
-    <div class="cm-grid">${IDEAS.filter((i) => !['amigos', 'horario'].includes(i.id)).map(card).join('')}</div>
+  box.innerHTML = `<div id="hj-panel"></div><div id="dc-panel"></div>
+    <div class="cm-build"><span class="cm-tape" aria-hidden="true">En construcción</span><p>La Comunidad sigue creciendo: <b>tus amigos, los grupos de estudio, la música, el horario compartido y Decídelo ya funcionan, arriba</b>. Esto es lo que viene, <b>y mucho más</b>. Pulsa «Yo quiero» en lo que más esperas: así sé qué hacer primero.</p></div>
+    <div class="cm-grid">${IDEAS.filter((i) => !['amigos', 'horario', 'grupos', 'musica'].includes(i.id)).map(card).join('')}</div>
     <div class="cm-more glass"><h3>¿Qué más te gustaría?</h3><p>Propón cualquier funcionalidad: la leo y te respondo.</p><button type="button" class="button primary" data-feedback="funcion">Proponer una idea</button></div>`;
-  await renderFriends($('#am-panel'), arg[0] ?? '');
+  await Promise.all([renderFriends($('#am-panel'), arg[0] ?? ''), renderGrupos($('#gr-panel'), group)]);
   await renderJuntos($('#hj-panel'));
+  // «Decídelo» (plan §11) takes its options from what the person already has: classes, pendientes, friends.
+  await renderDecidir($('#dc-panel'), async () => ({
+    classes: [...new Set((await myClasses().catch(() => [])).map((c) => c.name).filter(Boolean))],
+    todos: (prefs.get().todos ?? []).filter((t) => !t.done).map((t) => t.text).filter(Boolean),
+    friends: (await listFriends().catch(() => [])).map((f) => f.name).filter(Boolean),
+  }));
 }
 
 async function toggle(el) {
@@ -79,6 +95,9 @@ async function toggle(el) {
 export function mountComunidad(context = {}) {
   mountFriends((t) => context.toast?.(t));
   mountJuntos((t) => context.toast?.(t));
+  mountDecidir();
+  mountGrupos((t) => context.toast?.(t));
+  mountMusica();
   document.addEventListener('click', (e) => {
     const want = e.target.closest('#view-comunidad .cm-want');
     if (want) toggle(want.closest('[data-idea]'));

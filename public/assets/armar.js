@@ -9,7 +9,8 @@ import { sfx } from './sfx.js';
 import * as ai from './ai.js';
 import { auth, loadTips } from './data.js';
 import { bookmarklet, readPayload, CATALOG } from './lector.js';
-import { generate, baseCode, seatsLeft, profKey, sameProf } from './planner.js';
+import { generate, baseCode, seatsLeft, profKey, sameProf, campusOf } from './planner.js';
+import { CAMPUSES } from './prefs.js';
 import { courseFacts, plannedCodes, sameTermPrereqs } from './malla.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -45,6 +46,7 @@ function clean(s) {
     slots: (Array.isArray(s.slots) ? s.slots : []).filter((x) => Number.isInteger(x.d) && x.d >= 0 && x.d < 6 && Number.isFinite(x.s) && Number.isFinite(x.e) && x.e > x.s).slice(0, 12).map((x) => ({ d: x.d, s: x.s, e: x.e })),
     building: str(s.building, 40), room: str(s.room, 20), prof: str(s.prof, 80), profs: list(s.profs, 4, 80), credits: Math.max(0, Math.min(10, Number(s.credits) || 0)),
     excluded: list(s.excluded, 20, 80), careersOut: list(s.careersOut, 40, 120), careersOnly: list(s.careersOnly, 40, 120),
+    campus: str(s.campus, 40),
     seats: s.seats && Number.isFinite(s.seats.max) ? { max: Math.max(0, s.seats.max | 0), taken: Math.max(0, s.seats.taken | 0) } : null,
   };
 }
@@ -201,9 +203,14 @@ export function armarPanel(context) {
 function run() {
   const cf = prefs.get().planner?.comfort ?? {};
   const list = courses().map((c) => ({ ...c, weight: weightOf(c) * (prioOf(c) === 0 ? 0 : 1) }));
-  const closed = (s) => ctx.closedToMe?.(s) ?? false;
+  // A section given in another campus never enters a plan (plan §14); one whose campus the catalog does not name does.
+  const mine = prefs.get().campus || 'cumbaya';
+  const away = (s) => { const c = campusOf(s.campus); return !!c && c !== mine; };
+  const closed = (s) => away(s) || (ctx.closedToMe?.(s) ?? false);
+  const elsewhere = list.reduce((n, c) => n + c.sections.filter(away).length, 0);
   plans = generate(list, { max: cf.max ?? 16, start: cf.start ?? 420, prefer: cf.prefer ?? '', profScore, closed, together: (a, b) => pairs.has(`${a}>${b}`) });
-  msg = plans.length ? '' : 'No encontré una combinación sin choques con esas materias. Prueba marcar alguna como «Si cabe» o subir el máximo de créditos.';
+  const note = elsewhere ? `${elsewhere} paralelo${elsewhere === 1 ? '' : 's'} de otro campus no entra${elsewhere === 1 ? '' : 'n'} (tu campus: ${CAMPUSES[mine]}; lo cambias en Ajustes).` : '';
+  msg = plans.length ? note : 'No encontré una combinación sin choques con esas materias. Prueba marcar alguna como «Si cabe» o subir el máximo de créditos.' + (note ? ` ${note}` : '');
   ctx.paint();
   if (plans.length) sfx.chime?.();
 }

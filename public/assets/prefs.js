@@ -31,8 +31,10 @@ function visionFilters() {
   document.body.insertAdjacentHTML('beforeend', `<svg id="st-vision" width="0" height="0" style="position:absolute" aria-hidden="true"><defs>${Object.entries(VISION_MATRIX).map(([k, m]) => `<filter id="st-vision-${k}" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="${m}"/></filter>`).join('')}</defs></svg>`);
 }
 export const AVATARS = ['blue', 'red', 'teal', 'butter', 'sky', 'peach'];
+// The university's campuses (plan §14, his words 2026-11-19): some classes are given only in one. Cumbayá by default.
+export const CAMPUSES = { cumbaya: 'Cumbayá', galapagos: 'Galápagos', valencia: 'Valencia' };
 const LANG = /^en\b/i.test(globalThis.navigator?.language ?? '') ? 'en' : 'es';
-const DEFAULTS = { mode: 'examenes', ambience: 'vivo', sound: false, theme: 'auto', lang: LANG, avatar: 'blue', semester: 0, career: '', nickname: '', name: '', goals: [], progress: {},
+const DEFAULTS = { mode: 'examenes', ambience: 'vivo', sound: false, theme: 'auto', lang: LANG, avatar: 'blue', semester: 0, career: '', campus: 'cumbaya', nickname: '', name: '', goals: [], progress: {},
   deadlines: [], todos: [], tiles: [], notes: '', links: [], focus: { study: 25, rest: 5 }, bubbles: false, courses: [], interests: [], known: [], malla: '', passed: [], plan: [], planner: {}, vision: '', newsSeen: '', ruleta: null };
 // The tiles the home page can show (space.js draws them).
 const TILE_IDS = ['shelf', 'decor', 'schedule', 'todos', 'countdown', 'deadlines', 'week', 'goals', 'timer', 'notes', 'links', 'recent', 'news', 'explore', 'grade'];
@@ -60,6 +62,7 @@ const clean = (p) => {
   out.name = String(out.name ?? '').trim().slice(0, 60);
   if (!['es', 'en'].includes(out.lang)) out.lang = LANG;
   if (!AVATARS.includes(out.avatar)) out.avatar = 'blue';
+  if (!(out.campus in CAMPUSES)) out.campus = 'cumbaya';
   out.goals = (Array.isArray(out.goals) ? out.goals : []).slice(0, 60)
     .map((g) => ({ id: String(g.id ?? Math.random().toString(36).slice(2, 10)).slice(0, 16), text: String(g.text ?? '').slice(0, 140), done: !!g.done, ...(g.guide ? { guide: String(g.guide).slice(0, 100) } : {}), ...(/^\d{4}-\d{2}-\d{2}$/.test(g.due ?? '') ? { due: g.due } : {}) }))
     .filter((g) => g.text);

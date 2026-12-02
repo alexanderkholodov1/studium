@@ -13,6 +13,9 @@ const codesOf = (c) => String(c?.group ?? '').split(/[\s|]+/).filter(Boolean);
 const linked = (a, b) => { const s = new Set(codesOf(a)); return codesOf(b).some((x) => s.has(x)); };
 export const baseCode = (code) => String(code ?? '').toUpperCase().replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/^([A-Z]+ \d{3,4})E$/, '$1');
 const isTheory = (s) => !s.kind || /^teor/i.test(s.kind);
+// The campus a section is given in, as the catalog writes it («CUMBAYÁ», «Campus Galápagos»…), or '' when it does not
+// name one of the university's campuses (prefs.js CAMPUSES): what the catalog does not say is not invented.
+export const campusOf = (text) => { const t = String(text ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase(); return /cumbaya/.test(t) ? 'cumbaya' : /galapagos/.test(t) ? 'galapagos' : /valencia/.test(t) ? 'valencia' : ''; };
 export const seatsLeft = (s) => (s.seats && s.seats.max ? Math.max(0, s.seats.max - s.seats.taken) : null);
 // A professor's name as a key: «Egas Proaño, David Alexis» → «egas proano david alexis».
 export const profKey = (name) => String(name ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z ]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
