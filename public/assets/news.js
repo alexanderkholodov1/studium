@@ -39,7 +39,7 @@ export async function renderNews(el) {
 export const baseVersion = (v = VERSION) => String(v).replace(/-.*$/, '');
 // The version as people should read it: a beta says it is a beta (his words, 2026-11-30: «estás gritando NOVEDADES DE
 // LA 0.6.0, PERO ES LA 0.6.0-BETA.4, NUNCA DES PROMESAS DE LO QUE NO ESTÁ»).
-export const shownVersion = (v = VERSION) => (String(v).replace(/^v/, '').match(/^\d+\.\d+\.\d+(?:-beta\.\d+)?/) ?? [String(v)])[0];
+export const shownVersion = (v = VERSION) => (String(v).replace(/^v/, '').match(/^\d+\.\d+\.\d+(?:-beta\.\d+(?:\.\d+)?)?/) ?? [String(v)])[0];
 const LATER = 'studium-news-later';
 let prefsNow = null;
 let setPref = null;
