@@ -30,6 +30,7 @@ import { prefs } from './prefs.js';
 import { infoButton } from './docs.js';
 import { exportHTML, exportPDF } from './exporta.js';
 import { kudosBox, kudosTally, ensureKudos } from './community.js';
+import { buscarDe, mountBiblioteca, loadLecturas, saveLectura, useToast } from './biblioteca.js';
 
 // «Estudiar» keeps its guides where trabajos are kept (a trabajo whose prefs say kind «estudio», for one person), and
 // asks its questions here; since 2026-11-28 (his words: «Haz un motor nuevo para estudios, trabajos es muy distinto»)
@@ -177,12 +178,21 @@ async function loadPublic(tid) {
     members: [], taken: {}, hitos, avance: {}, ia: {}, parts: 1,
   };
 }
+// A guide's topics and sections, whatever its format (book, HTML page, or the older steps), and its search words.
+export function sizeAndWords(t, ownerName = '') {
+  const o = t.outline ?? {};
+  const temas = (o.temas ?? o.hitos ?? []).filter((x) => !x?.extra);
+  const secciones = temas.reduce((n, x) => n + (x.secciones ?? x.pasos ?? []).length, 0);
+  return { buscar: buscarDe({ title: t.title, course: t.course, ownerName, temas: temas.map((x) => x.titulo ?? '') }), temas: Math.min(temas.length, 500), secciones: Math.min(secciones, 5000) };
+}
 async function publishCopy(vis) {
   if (!T?.outline) throw new Error('Primero tu IA tiene que escribir la guía.');
   const batch = writeBatch(db);
   batch.set(pRef(T.id), {
     title: String(T.title).slice(0, 160), course: String(T.course ?? '').slice(0, 120), kind: study() ? 'estudio' : 'trabajo', visibility: vis, owner: uid(),
     ownerName: (await myName()).slice(0, 40), outline: await pack({ ...T.outline, razonamiento: undefined }), template: templateOf(), deadline: String(T.deadline ?? '').slice(0, 40), reacciones: T.prefs?.reacciones !== false,
+    // What the library finds it by, and its size (biblioteca.js).
+    ...sizeAndWords(T, await myName()),
     ...(study() ? {} : { statement: await fitStatement(T.statement ?? '') }), encoding: 'gzip', updated: serverTimestamp(),
   });
   for (const [hid, h] of Object.entries(T.hitos)) { const { by: _b, ai: _a, ...data } = h; batch.set(pRef(T.id, 'hitos', hid), { data: await pack(data), encoding: 'gzip', updated: serverTimestamp() }); }
@@ -3298,71 +3308,38 @@ export async function renderStudyHome() {
 }
 async function renderStudyList() {
   root.innerHTML = '<p class="status">Cargando…</p>';
-  const [drafts, ids] = await Promise.all([listDrafts('estudio'), myIds()]);
-  const rows = (await Promise.all(ids.map((id) => getDoc(tRef(id)).then((x) => (x.exists() ? { id, ...x.data() } : null)).catch(() => null))))
-    .filter((r) => r && isStudy(r) && r.owner === uid()).sort((a, b) => (b.updated?.seconds ?? 0) - (a.updated?.seconds ?? 0));
-  // Guides other students made public (their own appear once, in «Tus guías»; his words, 2026-11-28: the split into
-  // shared and not shared, the layout and the missing information were confusing).
-  const others = await getDocs(query(collection(db, 'publicas'), where('visibility', '==', 'public'), limit(60)))
-    .then((q) => q.docs.map((d) => ({ id: d.id, ...d.data() })).filter((r) => r.kind === 'estudio' && r.owner !== uid() && !ids.includes(r.id))).catch(() => []);
-  const topics = await Promise.all(rows.map((r) => (r.outline ? unpack(r.outline).then((s) => JSON.parse(s)?.hitos?.length ?? 0).catch(() => 0) : 0)));
-  // One list: drafts and guides, by the day of their evaluation (the next first; then those without a day; then the
-  // ones already past, at the end and quieter).
-  const today = new Date(); today.setHours(0, 0, 0, 0);
-  const dayOf = (d) => (d ? new Date(`${String(d).slice(0, 10)}T00:00`) : null);
-  const items = [
-    ...drafts.map((d) => ({ draft: d, title: d.title || (d.course ? `Guía de ${d.course}` : 'Guía sin nombre'), course: d.course ?? '', day: dayOf(d.date) })),
-    ...rows.map((r, i) => ({ row: r, title: r.title, course: r.course ?? '', day: dayOf(r.deadline), topics: topics[i] })),
-  ];
-  const rank = (x) => (!x.day ? 1 : x.day < today ? 2 : 0);
-  items.sort((a, b) => rank(a) - rank(b) || (a.day && b.day ? (rank(a) === 2 ? b.day - a.day : a.day - b.day) : 0));
-  const dateBox = (day) => {
-    if (!day) return '<div class="es-day none" aria-hidden="true"><b>—</b><small>sin fecha</small></div>';
-    return `<div class="es-day"><b>${day.getDate()}</b><small>${esc(day.toLocaleDateString('es', { month: 'short' }).replace('.', ''))}</small></div>`;
-  };
-  const whenText = (day) => {
-    if (!day) return 'Sin fecha de evaluación.';
-    const n = Math.round((day - today) / 86400000);
-    const long = day.toLocaleDateString('es', { weekday: 'long', day: 'numeric', month: 'long', ...(day.getFullYear() !== today.getFullYear() ? { year: 'numeric' } : {}) });
-    return n < 0 ? `La evaluación fue el ${long}.` : n === 0 ? '<b>La evaluación es hoy.</b>' : n === 1 ? '<b>La evaluación es mañana.</b>' : `Evaluación el ${long}, <b>en ${n} días</b>.`;
-  };
-  const VIS_TEXT = { private: 'Privada: solo tú la ves.', link: 'La lee quien tenga el enlace.', public: 'Pública: otros estudiantes la ven en Studium.' };
-  const savedAt = (t) => new Date(t).toLocaleString('es', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-  const card = (x) => {
-    const past = x.day && x.day < today;
-    if (x.draft) {
-      const d = x.draft;
-      return `<div class="tj-card tj-draft es-row glass ${past ? 'past' : ''}" data-id="${esc(d.id)}">${dateBox(x.day)}
-        <div class="es-main"><b class="no-i18n">${esc(x.title)}</b><span class="es-course no-i18n">${esc(x.course)}</span>
-          <p class="es-state"><span class="es-tag draft">Sin terminar</span> Te quedaste en «${esc(questionsOf(d)[d.at]?.ask ?? '')}»${d.files?.length ? `, con ${d.files.length} ${d.files.length === 1 ? 'archivo' : 'archivos'}` : ''}. Guardada el ${esc(savedAt(d.saved))}.</p>
-          <p class="es-when">${whenText(x.day)}</p></div>
-        <div class="es-act"><button type="button" class="button primary small" data-tj="draft-resume" data-id="${esc(d.id)}">Seguir</button><button type="button" class="link danger" data-tj="draft-drop" data-id="${esc(d.id)}">Eliminar</button></div></div>`;
-    }
-    const r = x.row;
-    const state = r.outline ? `<span class="es-tag ok">Lista</span> ${x.topics ? `${x.topics} ${x.topics === 1 ? 'tema' : 'temas'} para estudiar.` : 'Escrita por tu IA.'}` : `<span class="es-tag todo">Sin escribir</span> ${r.prefs?.sinMaterial ? 'Sin material: tu IA la escribe con lo que sabe del tema.' : 'Tiene tu material; falta que tu IA la escriba.'}`;
-    return `<div class="tj-card es-row glass ${past ? 'past' : ''}" data-id="${esc(r.id)}">${dateBox(x.day)}
-        <a class="es-main" href="#/estudio/${esc(r.id)}"><b class="no-i18n">${esc(x.title)}</b><span class="es-course no-i18n">${esc(x.course)}</span>
-          <p class="es-state">${state} <span class="es-vis">${VIS_TEXT[visOf(r)] ?? ''}</span></p>
-          <p class="es-when">${whenText(x.day)}</p></a>
-        <div class="es-act"><a class="button ${r.outline ? 'ghost' : 'primary'} small" href="#/estudio/${esc(r.id)}">${r.outline ? 'Estudiar' : 'Escribirla'}</a>
+  // One library for Estudiar and Guías (biblioteca.js, his words of 2026-12-04): search, filters, folders and your
+  // progress; Estudiar opens on yours, with what you can do to each of them.
+  root.innerHTML = `<div class="page-head"><h1>Estudiar</h1><button type="button" class="button primary" data-tj="study-new">Empezar una guía nueva</button></div>
+    <p class="lede-small tj-lede">Prepara una evaluación con una guía de estudio: tu IA lee tu material y la escribe tema por tema, con ejemplos y preguntas como las del examen.</p>
+    <div class="bb-host"></div>
+    <p class="fine tj-more-links">También en Estudiar: <a href="#/estudiar/escritorio">Tu escritorio</a>, todo el material de tus materias ordenado en carpetas.</p>`;
+  await mountBiblioteca(root.querySelector('.bb-host'), { quien: 'tuyas', mine: mineForLibrary, ownActions: (g) => {
+    if (g.draft) return `<button type="button" class="button primary small" data-tj="draft-resume" data-id="${esc(g.id)}">Seguir</button><button type="button" class="link danger" data-tj="draft-drop" data-id="${esc(g.id)}">Eliminar</button>`;
+    if (g.kind !== 'estudio') return `<a class="button ghost small" href="#/trabajos/${esc(g.id)}">Abrir</a>`;
+    const r = g.row;
+    return `<a class="button ${r.outline ? 'ghost' : 'primary'} small" href="#/estudio/${esc(r.id)}">${r.outline ? 'Estudiar' : 'Escribirla'}</a>
           <details class="tj-menu"><summary aria-label="Más opciones de ${esc(r.title)}">⋯</summary><div class="tj-menu-list glass">
             <a href="#/estudio/${esc(r.id)}">Abrir la guía</a>
             ${r.outline ? `<span class="tj-menu-note">Quién la ve:</span>${[['private', '🔒 Solo tú'], ['link', '🔗 Con el enlace'], ['public', '🌐 Todo Studium']].map(([v, n]) => `<button type="button" data-tj="vis-set" data-id="${esc(r.id)}" data-v="${v}" aria-pressed="${visOf(r) === v}" class="${visOf(r) === v ? 'on' : ''}">${n}${visOf(r) === v ? ' ✓' : ''}</button>`).join('')}${visOf(r) !== 'private' ? `<button type="button" data-tj="copy-link" data-text="${esc(guideLink(r.id))}">Copiar el enlace</button>` : ''}` : '<span class="tj-menu-note">Se puede compartir cuando esté escrita.</span>'}
             <button type="button" class="danger" data-tj="delete-ask" data-id="${esc(r.id)}">Eliminar…</button>
-          </div></details></div>
-        <div class="tj-card-extra" data-extra></div></div>`;
-  };
-  const pastFrom = items.findIndex((x) => rank(x) === 2);
-  root.innerHTML = `<div class="page-head"><h1>Estudiar</h1><button type="button" class="button primary" data-tj="study-new">Empezar una guía nueva</button></div>
-    <p class="lede-small tj-lede">Prepara una evaluación con una guía de estudio: tu IA lee tu material y la escribe tema por tema, con ejemplos y preguntas como las del examen.</p>
-    <h2 class="tj-sub">Tus guías</h2>
-    ${items.length ? `<div class="es-list">${items.map((x, i) => `${i === pastFrom && i > 0 ? '<h3 class="es-past-head">Evaluaciones que ya pasaron</h3>' : ''}${card(x)}`).join('')}</div>`
-      : '<div class="es-empty glass"><p><b>Todavía no tienes guías de estudio.</b> Empieza una con «Empezar una guía nueva»: dices qué evaluación preparas, traes tu material y tu IA la escribe.</p></div>'}
-    ${others.length ? `<h2 class="tj-sub">De otros estudiantes</h2>
-      <p class="fine es-others-lede">Guías de estudio que otros hicieron públicas. Puedes leerlas y hacer tu propia copia.</p>
-      <div class="es-others">${others.map((r) => `<a class="es-other glass" href="#/estudio/${esc(r.id)}"><b class="no-i18n">${esc(r.title)}</b><span class="no-i18n">${esc(r.course ?? '')}</span><small>${r.ownerName ? `de <span class="no-i18n">${esc(r.ownerName)}</span>` : ''}${r.deadline ? `${r.ownerName ? ' · ' : ''}para el ${esc(dayOf(r.deadline).toLocaleDateString('es', { day: 'numeric', month: 'short' }))}` : ''}</small></a>`).join('')}</div>` : ''}
-    <p class="fine tj-more-links">También en Estudiar: <a href="#/estudiar/escritorio">Tu escritorio</a>, todo el material de tus materias ordenado en carpetas; y las <a href="#/guias">guías de la comunidad</a>.</p>`;
+          </div></details>`;
+  } });
+}
+// Your guides and drafts, as the library lists them (biblioteca.js): study guides and trabajos alike.
+export async function mineForLibrary() {
+  const [drafts, ids] = await Promise.all([listDrafts('estudio'), myIds()]);
+  const rows = (await Promise.all(ids.map((id) => getDoc(tRef(id)).then((x) => (x.exists() ? { id, ...x.data() } : null)).catch(() => null))))
+    .filter((r) => r && r.owner === uid());
   listRows = rows;
+  const sizes = await Promise.all(rows.map((r) => (r.outline ? unpack(r.outline).then((x) => { const o = JSON.parse(x) ?? {}; const t = (o.temas ?? o.hitos ?? []).filter((y) => !y?.extra); return { temas: t.length, secciones: t.reduce((n, y) => n + (y.secciones ?? y.pasos ?? []).length, 0) }; }).catch(() => ({}))
+      : {})));
+  return [
+    ...drafts.map((d) => ({ id: d.id, draft: true, kind: 'estudio', title: d.title || (d.course ? `Guía de ${d.course}` : 'Guía sin nombre'), course: d.course ?? '', deadline: d.date ?? '', updated: d.saved ?? 0,
+      note: `Te quedaste en «${questionsOf(d)[d.at]?.ask ?? ''}».` })),
+    ...rows.map((r, i) => ({ id: r.id, row: r, kind: isStudy(r) ? 'estudio' : 'trabajo', title: r.title, course: r.course ?? '', deadline: String(r.deadline ?? '').slice(0, 10), updated: r.updated?.toMillis?.() ?? (r.updated?.seconds ?? 0) * 1000,
+      visibility: visOf(r), owner: r.owner, unwritten: !r.outline, ...sizes[i] })),
+  ];
 }
 export async function renderStudy(arg = []) {
   T = null;

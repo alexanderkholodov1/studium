@@ -22,6 +22,7 @@ import { tape, experimental } from './wip.js';
 import { exportHTML, exportPDF, download, slug } from './exporta.js';
 import { kudosBox, kudosTally, ensureKudos } from './community.js';
 import * as TPL from './plantillas.js';
+import { buscarDe, saveLectura, readSteps } from './biblioteca.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -37,8 +38,10 @@ let G = null; // the guide open now
 // step, what to do, the group and the defense; only its form and its instructions to the AI differ (estudio-libro.js TIPOS).
 const isTrabajo = () => !!G && G.prefs?.kind !== 'estudio';
 const tipo = () => (isTrabajo() ? 'trabajo' : 'estudio');
-// Marking what you understood: the owner, and in a trabajo every member (the guide itself only its owner changes).
-const canMark = () => !!G && !G.viewing && (!G.readonly || !!G.member);
+// Marking what you understood: anyone who reads it (his words, 2026-12-04: «no se considera el avance por cuenta de
+// usuario»). The owner and a trabajo's members keep it in the guide (avance/{uid}); any other reader in their own
+// lecturas (biblioteca.js), which the lists read too.
+const canMark = () => !!G && !G.viewing && !!uid();
 
 /* ---------- loading ---------- */
 async function loadGuide(id) {
@@ -98,7 +101,7 @@ async function loadShared(id) {
   const docs = (await getDocs(collection(db, 'publicas', id, 'hitos')).catch(() => null))?.docs ?? [];
   const chapters = {};
   for (const h of docs) { try { chapters[h.id] = JSON.parse(await unpack(h.data().data)); } catch { /* unreadable */ } }
-  return shape({ id, owner: d.owner, ownerName: d.ownerName ?? '', title: d.title, course: d.course ?? '', deadline: d.deadline ?? '', prefs: { kind: d.kind === 'estudio' ? 'estudio' : 'trabajo', visibility: d.visibility, reacciones: d.reacciones !== false, plantilla: d.plantilla ?? '' }, estilo: d.estilo ?? '', statement: '', read: {}, readonly: true, shared: true, raw, chapters });
+  return shape({ id, owner: d.owner, ownerName: d.ownerName ?? '', title: d.title, course: d.course ?? '', deadline: d.deadline ?? '', prefs: { kind: d.kind === 'estudio' ? 'estudio' : 'trabajo', visibility: d.visibility, reacciones: d.reacciones !== false, plantilla: d.plantilla ?? '' }, estilo: d.estilo ?? '', statement: '', read: (await readSteps(id)) ?? {}, readonly: true, shared: true, raw, chapters });
 }
 // The book as the reader draws it: a guide in the «libro» format as it is; an older one converted.
 function shape(g) {
@@ -215,9 +218,18 @@ function where() {
 let saveTimer = null;
 // Marks: a whole topic (its steps with it), or one step. Saved together, a moment after the last click.
 function saveRead() {
-  if (isTrabajo()) setMyRead(G.read);
+  if (isTrabajo() && !G.shared) setMyRead(G.read);
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => setDoc(tRef(G.id, 'avance', uid()), { steps: G.read, updated: serverTimestamp() }).catch((e) => console.warn('avance', e)), 600);
+  saveTimer = setTimeout(() => {
+    if (!G.shared) setDoc(tRef(G.id, 'avance', uid()), { steps: G.read, updated: serverTimestamp() }).catch((e) => console.warn('avance', e));
+    noteReading();
+  }, 600);
+}
+// How far you are in this guide, for the lists (and, in someone else's guide, your marks themselves).
+function noteReading() {
+  if (!G?.outline || !uid()) return;
+  const u = understood();
+  saveLectura(G.id, { hechos: u.n, total: u.of, titulo: G.title, course: G.course, kind: isTrabajo() ? 'trabajo' : 'estudio', owner: G.owner, ownerName: G.ownerName ?? '', ...(G.shared ? { steps: G.read } : {}) }).catch((e) => console.warn('lectura', e));
 }
 const markOne = (key, on) => { G.read = { ...G.read, [key]: { ...(G.read[key] ?? {}), u: on } }; };
 async function setGot(tema, on) {
@@ -1362,6 +1374,12 @@ function viewingHTML() {
 
 /* ---------- sharing ---------- */
 // Who sees a guide, from the list of guides too (his words, 2026-11-29: the ⋯ of the list should set it as well).
+// What the library finds a shared guide by, and its size (biblioteca.js).
+function searchFields(outline, ownerName) {
+  const temas = (outline?.temas ?? outline?.hitos ?? []).filter((t) => !t?.extra);
+  const secciones = temas.reduce((n, t) => n + (t.secciones ?? t.pasos ?? []).length, 0);
+  return { buscar: buscarDe({ title: G.title, course: G.course, ownerName, temas: temas.map((t) => t.titulo ?? '') }), temas: Math.min(temas.length, 500), secciones: Math.min(secciones, 5000) };
+}
 export async function shareGuide(id, vis) {
   const keep = G;
   // Always read again: the guide may have changed since it was last open here (another tab, another device).
@@ -1415,7 +1433,7 @@ async function setVisibility(vis) {
     // in a trabajo; such guides were refused). The copy says what it is, so a trabajo reads as a trabajo.
     const outline = G.legacy ? G.raw : G.outline;
     const parts = isHTML() ? HG.split(G.html) : G.legacy ? G.chapters : G.topics;
-    batch.set(pRef(), { title: String(G.title).slice(0, 160), course: String(G.course).slice(0, 120), kind: isTrabajo() ? 'trabajo' : 'estudio', visibility: vis, owner: uid(), ownerName: name, outline: await pack({ ...outline, razonamiento: undefined }), template: isHTML() ? 'html' : 'libro', deadline: String(G.deadline).slice(0, 40), reacciones: G.prefs?.reacciones !== false, ...(isHTML() ? {} : { plantilla: plantillaNow() }), ...(!isHTML() && plantillaNow().startsWith('u-') && estiloOf(plantillaNow()) ? { estilo: estiloOf(plantillaNow()).slice(0, TPL.MAX_CSS) } : {}), encoding: 'gzip', updated: serverTimestamp() });
+    batch.set(pRef(), { title: String(G.title).slice(0, 160), course: String(G.course).slice(0, 120), kind: isTrabajo() ? 'trabajo' : 'estudio', visibility: vis, owner: uid(), ownerName: name, outline: await pack({ ...outline, razonamiento: undefined }), template: isHTML() ? 'html' : 'libro', deadline: String(G.deadline).slice(0, 40), reacciones: G.prefs?.reacciones !== false, ...searchFields(outline, name), ...(isHTML() ? {} : { plantilla: plantillaNow() }), ...(!isHTML() && plantillaNow().startsWith('u-') && estiloOf(plantillaNow()) ? { estilo: estiloOf(plantillaNow()).slice(0, TPL.MAX_CSS) } : {}), encoding: 'gzip', updated: serverTimestamp() });
     for (const [id, t] of Object.entries(parts ?? {})) batch.set(pRef('hitos', id), { data: await pack(t), encoding: 'gzip', updated: serverTimestamp() });
   }
   await batch.commit();
@@ -1885,6 +1903,7 @@ export async function openEstudio(id) {
   tplMine = await TPL.myTemplates().catch(() => []);
   if (isTrabajo() && !G.shared && !groupOf(id)) await reloadGroup(id);
   paint();
+  noteReading(); // «Las que leíste», and the size of the guide for your lists
   if (sharedNow()) ensureKudos().then(() => { if (G?.id === id) paintReactions(); });
   (scroller() ?? window).scrollTo?.({ top: 0 });
   let now = '';

@@ -799,6 +799,39 @@ try {
     expect('the owner makes it public', await commit(s.token, [stamped(`publicas/${tid}`, pub({ visibility: 'public' }), ['updated'])]), 200);
     expect('members list the public guides', await list(c.token, 'publicas', { fieldFilter: { field: { fieldPath: 'visibility' }, op: 'EQUAL', value: { stringValue: 'public' } } }), 200);
     expect('listing every copy (private ones too) is refused', await list(c.token, 'publicas'), 403);
+    // The guides' library (biblioteca.js, 2026-12-04): search words and size on the copy; folders; each one's progress.
+    expect('the copy carries its search words and size', await commit(s.token, [stamped(`publicas/${tid}`, pub({ visibility: 'public', buscar: ['c:redes', 'redes', 'guia'], temas: 3, secciones: 12 }), ['updated'])]), 200);
+    expect('more than 80 search words are refused', await commit(s.token, [stamped(`publicas/${tid}`, pub({ visibility: 'public', buscar: Array.from({ length: 81 }, (_, i) => `w${i}`) }), ['updated'])]), 403);
+    expect('a size that is not a number is refused', await commit(s.token, [stamped(`publicas/${tid}`, pub({ visibility: 'public', temas: 'tres' }), ['updated'])]), 403);
+    {
+      const fid = appId();
+      const folder = (owner, over = {}) => ({ owner, ownerName: 'Ana', titulo: 'CodeVita · Mock 2', descripcion: 'Seis guías', guias: [{ id: tid, kind: 'trabajo' }], visibility: 'private', buscar: ['codevita', 'mock'], ...over });
+      expect('a student makes a folder', await commit(s.token, [stamped(`carpetas/${fid}`, folder(s.uid), ['updated'], true)]), 200);
+      expect('…reads it', await status(s.token, 'GET', `/carpetas/${fid}`), 200);
+      expect('…a classmate cannot read it while private', await status(c.token, 'GET', `/carpetas/${fid}`), 403);
+      expect('…a classmate cannot change it', await commit(c.token, [stamped(`carpetas/${fid}`, folder(c.uid), ['updated'])]), 403);
+      expect('a folder in the name of another account is refused', await commit(c.token, [stamped(`carpetas/${appId()}`, folder(s.uid), ['updated'], true)]), 403);
+      expect('a folder with more fields is refused', await commit(s.token, [stamped(`carpetas/${appId()}`, folder(s.uid, { code: 'x' }), ['updated'], true)]), 403);
+      expect('a folder of more than 100 guides is refused', await commit(s.token, [stamped(`carpetas/${appId()}`, folder(s.uid, { guias: Array.from({ length: 101 }, () => ({ id: tid, kind: 'estudio' })) }), ['updated'], true)]), 403);
+      expect('a visibility that does not exist is refused on a folder', await commit(s.token, [stamped(`carpetas/${fid}`, folder(s.uid, { visibility: 'everyone' }), ['updated'])]), 403);
+      expect('the owner shares the folder by link', await commit(s.token, [stamped(`carpetas/${fid}`, folder(s.uid, { visibility: 'link' }), ['updated'])]), 200);
+      expect('…whoever has the link reads it', await status(c.token, 'GET', `/carpetas/${fid}`), 200);
+      expect('otherDomain cannot read a shared folder', await status(accounts.otherDomain.token, 'GET', `/carpetas/${fid}`), 403);
+      expect('members list the public folders', await list(c.token, 'carpetas', { fieldFilter: { field: { fieldPath: 'visibility' }, op: 'EQUAL', value: { stringValue: 'public' } } }), 200);
+      expect('listing every folder is refused', await list(c.token, 'carpetas'), 403);
+      expect('a classmate keeps the folder in their library', await commit(c.token, [stamped(`bibliotecas/${c.uid}`, { carpetas: [fid] }, ['updated'])]), 200);
+      expect('…nobody else reads that library', await status(s.token, 'GET', `/bibliotecas/${c.uid}`), 403);
+      expect('…nor writes it', await commit(s.token, [stamped(`bibliotecas/${c.uid}`, { carpetas: [] }, ['updated'])]), 403);
+      expect('a classmate cannot delete the folder', await commit(c.token, [remove(`carpetas/${fid}`)]), 403);
+      expect('the owner deletes the folder', await commit(s.token, [remove(`carpetas/${fid}`)]), 200);
+      const prog = (over = {}) => ({ hechos: 3, total: 12, titulo: 'Guía compartida', course: 'Redes', kind: 'trabajo', owner: s.uid, ownerName: 'Ana', steps: { 'T1.1': { u: true } }, ...over });
+      expect('a reader keeps their progress in a guide of someone else', await commit(c.token, [stamped(`lecturas/${c.uid}/guias/${tid}`, prog(), ['updated'])]), 200);
+      expect('…reads it', await status(c.token, 'GET', `/lecturas/${c.uid}/guias/${tid}`), 200);
+      expect('…the owner of the guide cannot read it', await status(s.token, 'GET', `/lecturas/${c.uid}/guias/${tid}`), 403);
+      expect('…nobody writes it for them', await commit(s.token, [stamped(`lecturas/${c.uid}/guias/${tid}`, prog(), ['updated'])]), 403);
+      expect('progress with more fields is refused', await commit(c.token, [stamped(`lecturas/${c.uid}/guias/${tid}`, prog({ nota: 'x' }), ['updated'])]), 403);
+      expect('progress counted as text is refused', await commit(c.token, [stamped(`lecturas/${c.uid}/guias/${tid}`, prog({ hechos: '3' }), ['updated'])]), 403);
+    }
     // Reactions on a shared guide (his words, 2026-11-30): a reader thanks it; the owner cannot thank their own; the
     // owner chooses whether the numbers show.
     const reac = (who, kinds) => put(`kudos/${tid}__${who.uid}`, { guide: tid, kinds });

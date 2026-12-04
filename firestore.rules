@@ -707,8 +707,12 @@ service cloud.firestore {
       // «reacciones»: whether the owner lets the number of reactions show (Guías' list and the guide; his words, 2026-11-30).
       // «plantilla» and «estilo»: the guide's look (plantillas.js); a student's CSS travels with the copy so its readers
       // see it, and every reader's browser cleans it again before using it.
-      return d.keys().hasOnly(['title', 'course', 'kind', 'visibility', 'owner', 'ownerName', 'outline', 'statement', 'template', 'deadline', 'reacciones', 'plantilla', 'estilo', 'encoding', 'updated'])
+      // «buscar», «temas», «secciones»: the words a guide is found by and its size, for the library (biblioteca.js).
+      return d.keys().hasOnly(['title', 'course', 'kind', 'visibility', 'owner', 'ownerName', 'outline', 'statement', 'template', 'deadline', 'reacciones', 'plantilla', 'estilo', 'buscar', 'temas', 'secciones', 'encoding', 'updated'])
         && (!('reacciones' in d) || d.reacciones is bool)
+        && (!('buscar' in d) || (d.buscar is list && d.buscar.size() <= 80))
+        && (!('temas' in d) || (d.temas is int && d.temas >= 0 && d.temas <= 500))
+        && (!('secciones' in d) || (d.secciones is int && d.secciones >= 0 && d.secciones <= 5000))
         && (!('plantilla' in d) || (d.plantilla is string && d.plantilla.matches('[a-z]{2,20}|u-[A-Za-z0-9_-]{1,40}')))
         && (!('estilo' in d) || (d.estilo is string && d.estilo.size() <= 100000))
         && d.keys().hasAll(['title', 'kind', 'visibility', 'owner', 'outline', 'encoding', 'updated'])
@@ -731,6 +735,40 @@ service cloud.firestore {
           && request.resource.data.updated == request.time;
         allow delete: if member() && get(publicaAt(tid)).data.owner == request.auth.uid;
       }
+    }
+    // The guides' library (biblioteca.js, his words of 2026-12-04). A folder groups guides in an order; its owner alone
+    // changes it; it is read by its owner, by whoever has its link («link») and by everyone («public»). What a folder
+    // lists is only ids: each guide keeps its own rules (a private guide in a shared folder stays closed).
+    function carpeta(d) {
+      return d.keys().hasOnly(['owner', 'ownerName', 'titulo', 'descripcion', 'guias', 'visibility', 'buscar', 'updated'])
+        && d.owner == request.auth.uid && text(d.titulo, 100) && optional(d, 'descripcion', 600) && optional(d, 'ownerName', 40)
+        && d.guias is list && d.guias.size() <= 100 && d.visibility in ['private', 'link', 'public']
+        && (!('buscar' in d) || (d.buscar is list && d.buscar.size() <= 80)) && d.updated == request.time;
+    }
+    match /carpetas/{id} {
+      allow get: if member() && (resource.data.owner == request.auth.uid || resource.data.visibility in ['link', 'public']);
+      allow list: if member() && (resource.data.owner == request.auth.uid || resource.data.visibility == 'public');
+      allow create: if member() && appId(id) && carpeta(request.resource.data);
+      allow update: if member() && resource.data.owner == request.auth.uid && carpeta(request.resource.data);
+      allow delete: if member() && resource.data.owner == request.auth.uid;
+    }
+    // How far a person is in each guide, theirs or anyone's (their «Lo entendí»), and the folders of others they keep:
+    // theirs alone.
+    match /lecturas/{uid}/guias/{gid} {
+      allow get, list, delete: if member() && uid == request.auth.uid;
+      allow create, update: if member() && uid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['hechos', 'total', 'titulo', 'course', 'kind', 'owner', 'ownerName', 'steps', 'updated'])
+        && request.resource.data.hechos is int && request.resource.data.total is int && request.resource.data.total <= 5000
+        && optional(request.resource.data, 'titulo', 160) && optional(request.resource.data, 'course', 120) && optional(request.resource.data, 'ownerName', 40)
+        && optional(request.resource.data, 'owner', 128) && request.resource.data.kind in ['estudio', 'trabajo']
+        && (!('steps' in request.resource.data) || (request.resource.data.steps is map && request.resource.data.steps.size() <= 600))
+        && request.resource.data.updated == request.time;
+    }
+    match /bibliotecas/{uid} {
+      allow get, delete: if member() && uid == request.auth.uid;
+      allow create, update: if member() && uid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['carpetas', 'updated']) && request.resource.data.carpetas is list
+        && request.resource.data.carpetas.size() <= 200 && request.resource.data.updated == request.time;
     }
     // A student's guide templates (plantillas.js, his words 2026-11-30): a CSS file each, theirs alone for now (sharing
     // them in Comunidad comes later). The page cleans the CSS before using it; here only its owner, size and name.

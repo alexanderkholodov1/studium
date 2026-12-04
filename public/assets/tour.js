@@ -27,8 +27,9 @@ const SECTIONS = {
     { sel: '[data-tile="schedule"]', text: 'Tu horario de hoy, si lo subiste.' },
   ],
   'view-catalog': [
-    { sel: '#q', text: 'Busca una guía por materia, profe o tema.' },
-    { sel: '#g-filter', text: 'Filtra las guías por lo que te sirve ahora.' },
+    { sel: '#gallery .bb-search', text: 'Busca entre todas las guías: por título, materia, tema o quién la hizo.' },
+    { sel: '#gallery .bb-seg', text: 'Elige de quién: las tuyas, las que leíste o las de otros. Y filtra por tipo, materia o tu avance.' },
+    { sel: '#gallery .bb-folders', text: 'Las carpetas agrupan guías en un orden, y se comparten con un solo enlace.' },
     { sel: '#gallery', text: 'Las guías de tu comunidad. Ábrelas, márcalas como terminadas y agradece las que te sirvieron.' },
   ],
   'view-map': [

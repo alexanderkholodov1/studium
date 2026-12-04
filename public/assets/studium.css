@@ -4505,3 +4505,73 @@ a.lb-btn { text-decoration: none; display: inline-block; }
 .lb-app .lb-group.tjg-app h2 { margin: 0 0 6px; font: 800 32px var(--display); }
 .lb-app .lb-group.tjg-app h3 { margin: 26px 0 8px; font: 750 20px var(--display); }
 .lb-app .lb-text, .lb-app .lb-tarea, .lb-app .lb-ex, .lb-app .lb-q, .lb-app .lb-open { overflow-wrap: anywhere; }
+
+/* ---------- the guides' library (biblioteca.js, 2026-12-04) ---------- */
+.bb-tools { display: grid; gap: 10px; padding: 14px 16px; margin: 6px 0 18px; border-radius: 20px; position: sticky; top: 8px; z-index: 5; }
+.bb-search { display: flex; align-items: center; gap: 10px; padding: 0 14px; border-radius: 14px; background: var(--panel, rgba(255,255,255,.7)); border: 1px solid var(--line); }
+.bb-search svg { width: 18px; height: 18px; color: var(--muted); flex: none; }
+.bb-search input { flex: 1; min-width: 0; border: 0; background: transparent; padding: 11px 0; font: 500 16px var(--body, inherit); color: var(--ink); outline: none; }
+.bb-row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.bb-seg { flex-wrap: wrap; }
+.bb-sel select { font: 600 14px var(--body, inherit); color: var(--ink); background: var(--panel, transparent); border: 1px solid var(--line); border-radius: 12px; padding: 7px 10px; max-width: 240px; }
+.bb-sec { margin: 0 0 26px; }
+.bb-sec > .fine { margin: -4px 0 10px; }
+.bb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; }
+.bb-card { position: relative; display: flex; flex-direction: column; padding: 0; border-radius: 18px; overflow: visible; border: 1px solid var(--line); }
+.bb-card.mine { border-color: color-mix(in oklab, var(--blue) 45%, transparent); box-shadow: inset 4px 0 0 var(--blue); }
+.bb-main { display: grid; gap: 5px; padding: 16px 18px 10px; color: var(--ink); text-decoration: none; text-align: left; background: none; border: 0; font: inherit; cursor: pointer; flex: 1; border-radius: 18px 18px 0 0; }
+.bb-main:hover h3, .bb-main:focus-visible h3 { color: var(--blue); }
+.bb-main h3 { margin: 0; font: 800 18px/1.25 var(--display); letter-spacing: -.01em; overflow-wrap: anywhere; }
+.bb-top { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0; }
+.bb-kind { font: 700 12px var(--display); text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.bb-chip { display: inline-block; padding: 1px 8px; border-radius: 999px; font: 700 12px var(--display); background: color-mix(in oklab, var(--ink) 7%, transparent); }
+.bb-chip.mine { background: var(--blue); color: #fff; }
+.bb-chip.warn { background: var(--butter, #ffe08a); color: #3b2a00; }
+.bb-course { margin: 0; font-weight: 600; color: var(--ink2, var(--ink)); }
+.bb-meta, .bb-when { margin: 0; font-size: 13.5px; color: var(--muted); }
+.bb-when b { color: var(--ink); }
+.bb-prog { display: grid; gap: 4px; margin: 6px 0 0; font-size: 13px; color: var(--muted); }
+.bb-prog.none { font-style: italic; }
+.bb-prog.done small { color: var(--green, #0b8a5a); font-weight: 700; }
+.bb-bar { position: relative; display: block; height: 7px; border-radius: 99px; background: color-mix(in oklab, var(--ink) 9%, transparent); overflow: hidden; }
+.bb-bar::after { content: ''; position: absolute; inset: 0 auto 0 0; width: var(--p, 0%); border-radius: inherit; background: linear-gradient(90deg, var(--green, #0b8a5a), color-mix(in oklab, var(--green, #0b8a5a) 70%, var(--blue))); }
+.bb-act { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 18px 14px; }
+.bb-act .tj-menu { margin-left: auto; }
+.bb-card .tj-card-extra:not(:empty) { padding: 0 18px 14px; }
+.bb-empty { padding: 18px; border: 1.5px dashed var(--line); border-radius: 16px; color: var(--muted); }
+.bb-more { text-align: center; margin: 16px 0 0; }
+.bb-folders { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+.bb-folder { display: grid; gap: 2px; padding: 14px 16px; border-radius: 16px; color: var(--ink); text-decoration: none; text-align: left; border: 1px solid var(--line); font: inherit; cursor: pointer; }
+.bb-folder.mine { border-color: color-mix(in oklab, var(--blue) 40%, transparent); }
+.bb-folder b { font: 800 16px var(--display); overflow-wrap: anywhere; }
+.bb-folder small { color: var(--muted); }
+.bb-folder.new { border-style: dashed; background: transparent; }
+.bb-folder-icon { font-size: 22px; line-height: 1; }
+.bb-pop { position: relative; z-index: 6; display: grid; gap: 10px; margin: 8px 0; padding: 14px 16px; border-radius: 16px; border: 1px solid var(--line); }
+.bb-card > .bb-pop { position: absolute; left: 12px; right: 12px; top: calc(100% - 12px); }
+.bb-pop-h { margin: 0; font: 800 15px var(--display); }
+.bb-pop-act { display: flex; justify-content: flex-end; gap: 10px; align-items: center; }
+.bb-check { display: flex; gap: 8px; align-items: center; }
+.bb-check small { margin-left: auto; color: var(--muted); }
+.bb-fhead { align-items: flex-start; flex-wrap: wrap; }
+.bb-fact { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.bb-ftotal { display: grid; gap: 8px; padding: 12px 16px; border-radius: 16px; margin: 0 0 16px; }
+.bb-flist { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
+.bb-flist > li { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 10px; align-items: start; }
+.bb-flist > li .bb-gone { grid-column: 2; margin: 0; }
+.bb-flist > li.gone .bb-card { opacity: .6; }
+.bb-n { display: grid; place-items: center; width: 32px; height: 32px; margin-top: 14px; border-radius: 50%; font: 800 15px var(--display); background: color-mix(in oklab, var(--blue) 14%, transparent); color: var(--blue); }
+.bb-sharebox { display: grid; gap: 10px; padding: 14px 16px; border-radius: 16px; margin: 0 0 16px; }
+.bb-sharebox .tj-seg button { font: inherit; border: 0; background: transparent; padding: 7px 12px; border-radius: 10px; cursor: pointer; color: var(--ink); }
+.bb-sharebox .tj-seg button.on { background: var(--blue); color: #fff; }
+.bb-fdel { margin-top: 22px; }
+@media (max-width: 640px) {
+  .bb-tools { position: static; padding: 12px; }
+  .bb-grid { grid-template-columns: 1fr; }
+  .bb-sel select { max-width: 100%; }
+  .bb-row { display: grid; grid-template-columns: 1fr 1fr; }
+  .bb-row .bb-seg { grid-column: 1 / -1; }
+  .bb-folders { grid-template-columns: 1fr 1fr; }
+  .bb-flist > li { grid-template-columns: 1fr; }
+  .bb-n { display: none; }
+}

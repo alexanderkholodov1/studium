@@ -41,8 +41,9 @@ import { mountAdmin, renderAdmin } from './admin.js';
 import { mountFeedback } from './feedback.js';
 import * as vault from './vault.js';
 import { mountComunidad, renderComunidad } from './comunidad.js';
-import { mountTrabajos, renderTrabajos, renderStudy, renderStudyHome, useGraph } from './trabajos.js';
-import { mountEstudio, openEstudio } from './estudio.js';
+import { mountTrabajos, renderTrabajos, renderStudy, renderStudyHome, useGraph, mineForLibrary } from './trabajos.js';
+import { mountEstudio, openEstudio, shareGuide } from './estudio.js';
+import { mountBiblioteca, renderCarpeta, buscarDe, useToast } from './biblioteca.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -124,8 +125,8 @@ document.addEventListener('click', (e) => {
 });
 
 /* ---------- views ---------- */
-const VIEWS = ['boot', 'landing', 'auth', 'verify', 'denied', 'home', 'horario', 'malla', 'student', 'catalog', 'map', 'library', 'profes', 'contribute', 'comunidad', 'trabajos', 'trabajo', 'estudio', 'settings', 'about', 'news', 'docs', 'sources', 'guide', 'admin'];
-const TABS = { home: 'home', horario: 'home', malla: 'home', catalog: 'contribute', comunidad: 'comunidad', trabajos: 'trabajos', trabajo: 'trabajos', estudio: 'contribute', map: 'map', library: 'map', profes: 'profes', contribute: 'contribute', landing: 'landing', about: 'about', news: 'about', docs: 'about', admin: 'admin' };
+const VIEWS = ['boot', 'landing', 'auth', 'verify', 'denied', 'home', 'horario', 'malla', 'student', 'catalog', 'carpeta', 'map', 'library', 'profes', 'contribute', 'comunidad', 'trabajos', 'trabajo', 'estudio', 'settings', 'about', 'news', 'docs', 'sources', 'guide', 'admin'];
+const TABS = { home: 'home', horario: 'home', malla: 'home', catalog: 'contribute', carpeta: 'contribute', comunidad: 'comunidad', trabajos: 'trabajos', trabajo: 'trabajos', estudio: 'contribute', map: 'map', library: 'map', profes: 'profes', contribute: 'contribute', landing: 'landing', about: 'about', news: 'about', docs: 'about', admin: 'admin' };
 const PUBLIC = ['landing', 'auth', 'about', 'news', 'docs', 'denied', 'verify'];
 let current = 'boot';
 function show(view) {
@@ -347,6 +348,7 @@ mountFeedback();
 mountComunidad(context);
 mountTrabajos(context);
 mountEstudio(context);
+useToast(toast);
 // «Que Specter me lo muestre» on the news card: the section, then its tour.
 document.addEventListener('click', (e) => {
   const b = e.target.closest?.('[data-news-tour]');
@@ -402,24 +404,13 @@ function sharedCard(g) {
     </div>
   </a>`;
 }
+// Guías: the library (biblioteca.js), on everything: yours, the ones you read, the community's a page at a time, and
+// the folders. The community's catalog guides (state.catalog) are listed with the others.
 function renderCatalog() {
-  const q = keyOf($('#q').value);
-  const filter = document.querySelector('#g-filter input:checked')?.value ?? 'all';
-  const progress = prefs.get().progress;
-  let list = [...state.catalog, ...(state.shared ?? [])].filter((g) => !q || keyOf(JSON.stringify([g.course, g.title, g.professor, g.term, g.topics, g.concepts, g.code, g.by])).includes(q));
-  if (filter === 'soon') list = list.filter((g) => (daysTo(g.date) ?? -1) >= 0);
-  if (filter === 'mine') list = list.filter((g) => g.mine);
-  if (filter === 'done') list = list.filter((g) => progress[g.id] === 'done');
-  // What is coming goes first, the closest at the top; then the rest, newest first.
-  const rank = (g) => { const n = daysTo(g.date); return n !== null && n >= 0 ? n : 1e6 - (day(g.date)?.getTime() ?? 0) / 1e9; };
-  list.sort((a, b) => rank(a) - rank(b));
-  $('#gallery').innerHTML = list.length ? list.map((g) => (g.shared ? sharedCard(g) : guideCard(g))).join('') : `<div class="empty glass">${state.catalog.length || state.shared?.length
-    ? `<h2>Nada por aquí</h2><p>${filter === 'all' ? 'Prueba con otra materia, tema o profe.' : 'Cambia el filtro para ver más guías.'}</p>`
-    : '<h2>Studium está empezando</h2><p>Aporta tus exámenes, deberes o apuntes: con ellos se arma el grafo y se crean las guías.</p><a class="button primary" href="#/estudiar/escritorio">Soltar material en Estudiar</a>'}</div>`;
-  rise($('#gallery'));
+  const extra = state.catalog.map((g) => ({ id: g.id, kind: 'comunidad', title: g.title, course: [g.code, g.course].filter(Boolean).join(' · '), ownerName: g.by ?? '', deadline: g.date ?? '',
+    updated: 0, buscar: buscarDe({ title: g.title, course: g.course, ownerName: g.by, temas: [...(g.topics ?? []), ...(g.concepts ?? []), g.professor ?? ''] }) }));
+  mountBiblioteca($('#gallery'), { quien: 'todas', extra, mine: async () => (await mineForLibrary()).filter((g) => !g.draft) });
 }
-$('#q').addEventListener('input', renderCatalog);
-$('#g-filter').addEventListener('change', () => { sfx.tick(); renderCatalog(); });
 
 /* ---------- sources and credits ---------- */
 function renderSources() {
@@ -601,6 +592,8 @@ async function route() {
       // Guías: the person's own study guides on top («Tus guías»), then everyone's.
       // Guías de la comunidad (the person's own study guides live in Estudiar, as Trabajos keeps its own).
       guias: ['catalog', 'Guías', renderCatalog],
+      // A folder of guides (biblioteca.js): its guides in order, your progress, shared by its own link.
+      carpeta: ['carpeta', 'Carpeta', () => renderCarpeta($('#carpeta-body'), arg[0], { share: shareGuide })],
       // A study guide opens apart from Studium's page, in its own engine (estudio.js), like a book.
       estudio: ['trabajo', 'Guía de estudio', () => openEstudio(arg[0])],
       comunidad: ['comunidad', 'Comunidad', renderComunidad],

@@ -320,17 +320,14 @@
   <div class="page-head">
     <h1>Guías</h1>
     <a class="button primary" href="#/estudiar/guia"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>Empezar una guía nueva</a>
-    <label class="search glass"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="m16 16 4.5 4.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg><input id="q" type="search" placeholder="Busca una materia, un tema o un profe" aria-label="Buscar guías"></label>
   </div>
   <section class="my-guides" id="my-guides" hidden></section>
   <section class="my-guides" id="public-guides" hidden></section>
-  <fieldset class="seg filters" id="g-filter"><legend class="sr">Mostrar</legend>
-    <label><input type="radio" name="gf" value="all" checked><span>Todas</span></label>
-    <label><input type="radio" name="gf" value="soon"><span>Próximos exámenes</span></label>
-    <label><input type="radio" name="gf" value="mine"><span>Mías</span></label>
-    <label><input type="radio" name="gf" value="done"><span>Las que terminé</span></label>
-  </fieldset>
-  <div class="gallery" id="gallery"></div>
+  <div class="bb-host" id="gallery"></div>
+</main>
+
+<main class="view page wide" id="view-carpeta" hidden>
+  <div id="carpeta-body"></div>
 </main>
 
 <main class="view map" id="view-map" hidden>
