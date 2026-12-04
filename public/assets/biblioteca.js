@@ -22,14 +22,8 @@ const PAGE = 24;
 /* ---------- words to search by ---------- */
 // Lower case, no accents, words of two letters or more; the course also as one word of its own («c:redes-de-…»), so
 // a course can be filtered on the server.
-export const norm = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-export const courseKey = (c) => `c:${norm(c).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 36)}`;
-const STOP = new Set(['de', 'del', 'la', 'las', 'el', 'los', 'en', 'y', 'a', 'un', 'una', 'para', 'por', 'con', 'al', 'lo', 'que', 'se', 'su', 'the', 'of', 'and']);
-export const words = (s) => [...new Set(norm(s).split(/[^a-z0-9]+/).filter((w) => w.length >= 2 && !STOP.has(w)))];
-export function buscarDe({ title = '', course = '', ownerName = '', temas = [] }) {
-  const all = [...words(title), ...words(course), ...words(ownerName), ...temas.flatMap((t) => words(t))];
-  return [...new Set([...(course ? [courseKey(course)] : []), ...all])].map((w) => w.slice(0, 40)).slice(0, 80);
-}
+export { norm, courseKey, words, buscarDe } from './buscar.js';
+import { norm, courseKey, words, buscarDe } from './buscar.js';
 
 /* ---------- how far the person is, in any guide ---------- */
 const lRef = (gid) => doc(db, 'lecturas', uid(), 'guias', gid);
@@ -146,9 +140,9 @@ function whenText(d) {
 const ago = (ms) => (ms ? new Date(ms).toLocaleDateString('es', { day: 'numeric', month: 'short' }) : '');
 function progressHTML(id) {
   const l = lecturas?.get(id);
-  if (!l?.total) return '<p class="bb-prog none">Sin empezar</p>';
+  if (!l?.total || !l.hechos) return `<p class="bb-prog none">${l?.total ? `Abierta · ninguno de sus ${l.total} temas marcado todavía` : 'Sin empezar'}</p>`;
   const p = pct(l);
-  return `<div class="bb-prog ${p >= 100 ? 'done' : ''}"><span class="bb-bar" style="--p:${p}%" aria-hidden="true"></span><small>${p >= 100 ? '✓ Terminada' : `Llevas ${p}% · ${l.hechos} de ${l.total}`}</small></div>`;
+  return `<div class="bb-prog ${p >= 100 ? 'done' : ''}"><span class="bb-bar" style="--bb-p:${p}%" aria-hidden="true"></span><small>${p >= 100 ? '✓ Terminada' : `Llevas ${p}% · ${l.hechos} de ${l.total}`}</small></div>`;
 }
 const href = (g) => (g.kind === 'comunidad' ? `#/guia/${encodeURIComponent(g.id)}` : `#/${g.kind === 'trabajo' ? 'trabajos' : 'estudio'}/${encodeURIComponent(g.id)}`);
 // A card: whose it is first (yours stand apart), what it is, how big, when, and how far you are.
@@ -183,7 +177,10 @@ function folderHTML(f) {
 // mount: the element; opts: { quien: 'todas'|'tuyas'|…, mine: async () => [own guides, drafts], extra: [community
 // catalog guides], ownActions: (g) => html of the ⋯ of your own guide (Estudiar), onChange }
 let L = null;
+// The folder page goes back to the list it was opened from (Estudiar or Guías).
+let backTo = { href: '#/guias', label: 'Guías' };
 export async function mountBiblioteca(el, opts = {}) {
+  backTo = location.hash.startsWith('#/guias') ? { href: '#/guias', label: 'Guías' } : { href: '#/estudiar', label: 'Estudiar' };
   L = { el, opts, f: { q: '', quien: opts.quien ?? 'todas', tipo: opts.tipo ?? '', materia: '', estado: '', orden: 'recientes' }, mine: [], folders: [], kept: [], pub: { items: [], cursor: null, more: true, error: '' } };
   el.innerHTML = '<p class="status">Cargando tus guías…</p>';
   const [mine, folders, kept] = await Promise.all([opts.mine?.().catch((e) => { console.warn(e); return []; }) ?? [], myFolders(), keptFolders(), loadLecturas(true)]);
@@ -328,7 +325,7 @@ function addMenu(b) {
   const box = document.createElement('div');
   box.className = 'bb-pop glass'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Guardar en una carpeta');
   const draw = () => {
-    box.innerHTML = `<p class="bb-pop-h">Guardar en una carpeta</p>${L.folders.length ? L.folders.map((f) => `<label class="bb-check"><input type="checkbox" data-f="${esc(f.id)}" ${f.guias.some((g) => g.id === guide.id) ? 'checked' : ''}> <span class="no-i18n">${esc(f.titulo)}</span> <small>${f.guias.length}</small></label>`).join('') : '<p class="fine">Todavía no tienes carpetas.</p>'}
+    box.innerHTML = `<p class="bb-pop-h">Guardar en una carpeta</p>${L.folders.length ? L.folders.map((f) => `<label class="bb-check"><input type="checkbox" data-f="${esc(f.id)}" ${f.guias.some((g) => g.id === guide.id) ? 'checked' : ''}> <span class="no-i18n">${esc(f.titulo)}</span> <small>${f.guias.length} ${f.guias.length === 1 ? 'guía' : 'guías'}</small></label>`).join('') : '<p class="fine">Todavía no tienes carpetas.</p>'}
       <div class="bb-pop-act"><button type="button" class="link" data-new>＋ Nueva carpeta</button><button type="button" class="button small" data-x>Listo</button></div>`;
   };
   draw();
@@ -337,8 +334,11 @@ function addMenu(b) {
     const id = ev.target.dataset.f; if (!id) return;
     const f = L.folders.find((x) => x.id === id);
     const on = ev.target.checked;
+    const before = f.guias;
     f.guias = on ? [...f.guias.filter((g) => g.id !== guide.id), guide] : f.guias.filter((g) => g.id !== guide.id);
-    try { await saveFolder(f); toast(on ? `Agregada a «${f.titulo}».` : `Quitada de «${f.titulo}».`); } catch (e) { console.warn(e); ev.target.checked = !on; toast('No se pudo guardar. Vuelve a intentar.'); }
+    const count = () => { const n = ev.target.closest('label')?.querySelector('small'); if (n) n.textContent = `${f.guias.length} ${f.guias.length === 1 ? 'guía' : 'guías'}`; };
+    count();
+    try { await saveFolder(f); toast(on ? `Agregada a «${f.titulo}».` : `Quitada de «${f.titulo}».`); } catch (e) { console.warn(e); f.guias = before; count(); ev.target.checked = !on; toast('No se pudo guardar. Vuelve a intentar.'); }
   });
   box.addEventListener('click', (ev) => {
     if (ev.target.closest('[data-x]')) { box.remove(); refresh(); }
@@ -373,13 +373,14 @@ export async function renderCarpeta(el, id, { share } = {}) {
   const items = await Promise.all(f.guias.map(guideInfo));
   const done = items.filter((g) => stateOf(lecturas.get(g.id)) === 'hecha').length;
   const kept = mine ? false : await isKept(id);
-  const total = items.reduce((s, g) => s + (lecturas.get(g.id)?.total ?? 0), 0);
+  // A guide not opened yet still counts, by its size: the folder's total is of all its guides.
+  const total = items.reduce((s, g) => s + (lecturas.get(g.id)?.total || g.temas || 0), 0);
   const hechos = items.reduce((s, g) => s + Math.min(lecturas.get(g.id)?.hechos ?? 0, lecturas.get(g.id)?.total ?? 0), 0);
-  el.innerHTML = `<p class="kicker"><a class="link" href="#/guias">← Guías</a></p>
+  el.innerHTML = `<p class="kicker"><a class="link" href="${backTo.href}">← ${backTo.label}</a></p>
     <div class="page-head bb-fhead"><div><p class="bb-kind">📁 Carpeta ${mine ? `· ${esc(VIS[f.visibility])}` : `de <span class="no-i18n">${esc(f.ownerName || 'otro estudiante')}</span>`}</p>
       <h1 class="no-i18n" ${mine ? 'data-bb-edit="titulo"' : ''}>${esc(f.titulo)}</h1>${f.descripcion ? `<p class="lede-small no-i18n">${esc(f.descripcion)}</p>` : ''}</div>
       <div class="bb-fact">${mine ? `<button type="button" class="button primary" data-bc="share">Compartir…</button><button type="button" class="link" data-bc="rename">Cambiar el nombre</button>` : `<button type="button" class="button ${kept ? 'ghost' : 'primary'}" data-bc="keep">${kept ? '✓ En tu biblioteca' : 'Guardar en tu biblioteca'}</button>`}</div></div>
-    <div class="bb-ftotal glass"><b>${items.length} ${items.length === 1 ? 'guía' : 'guías'}</b> · ${done} terminadas${total ? ` · llevas ${Math.round((100 * hechos) / total)}% de todo` : ''}${total ? `<span class="bb-bar" style="--p:${Math.round((100 * hechos) / total)}%" aria-hidden="true"></span>` : ''}</div>
+    ${items.length ? `<div class="bb-ftotal glass"><p><b>${items.length} ${items.length === 1 ? 'guía' : 'guías'}</b> · ${done} ${done === 1 ? 'terminada' : 'terminadas'}${total && hechos ? ` · llevas ${Math.round((100 * hechos) / total)}% de todo` : ''}</p>${total && hechos ? `<span class="bb-bar" style="--bb-p:${Math.round((100 * hechos) / total)}%" aria-hidden="true"></span>` : ''}</div>` : ''}
     <div class="bb-share" hidden></div>
     ${items.length ? `<ol class="bb-flist">${items.map((g, i) => `<li class="${g.ok ? '' : 'gone'}"><span class="bb-n">${i + 1}</span>${cardHTML(g, { actions: mine ? `<button type="button" class="link" data-bc="up" data-i="${i}" ${i ? '' : 'disabled'} aria-label="Subir">↑</button><button type="button" class="link" data-bc="down" data-i="${i}" ${i < items.length - 1 ? '' : 'disabled'} aria-label="Bajar">↓</button><button type="button" class="link danger" data-bc="out" data-i="${i}">Quitar</button>` : '' })}${g.ok ? '' : '<p class="fine bb-gone">Esta guía ya no está disponible: su dueño la hizo privada o la borró.</p>'}</li>`).join('')}</ol>`
       : `<div class="es-empty glass"><p><b>La carpeta está vacía.</b> ${mine ? 'En Estudiar o en Guías, toca «+ Carpeta» en una guía para agregarla aquí.' : ''}</p></div>`}

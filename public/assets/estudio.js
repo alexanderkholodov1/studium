@@ -527,7 +527,7 @@ document.addEventListener('keydown', (e) => {
   const next = e.key === 'Home' ? 0 : e.key === 'End' ? list.length - 1 : (i + (e.key === 'ArrowDown' ? 1 : -1) + list.length) % list.length;
   e.preventDefault(); list[next]?.focus();
 });
-const PAGES = { '#/estudiar': 'Estudiar', '#/guias': 'Guías', '#/comunidad': 'Comunidad', '#/amigos': 'Comunidad', '#/trabajos': 'Trabajos', '#/horario': 'Mi horario', '#/admin': 'Admin' };
+const PAGES = { '#/estudiar': 'Estudiar', '#/guias': 'Guías', '#/carpeta': 'La carpeta', '#/comunidad': 'Comunidad', '#/amigos': 'Comunidad', '#/trabajos': 'Trabajos', '#/horario': 'Mi horario', '#/admin': 'Admin' };
 function backTo() {
   const known = Object.keys(PAGES).find((k) => cameFrom === k || cameFrom.startsWith(`${k}/`));
   if (known) return { href: cameFrom, name: PAGES[known] };
