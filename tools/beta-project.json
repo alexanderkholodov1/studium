@@ -1,0 +1,7 @@
+{
+  "about": "The test project (his decision, 2026-12-04: «necesitas otro entorno de reglas», at no cost): its own accounts, database and rules (the version being tested), free plan. Only tools/dev.mjs --beta serves it; it is never packed. Public by design, like config.js's.",
+  "apiKey": "AIzaSyD4UZVlZn-V9HgYJneNBeJtEwgI1bflyVg",
+  "authDomain": "studium-beta.firebaseapp.com",
+  "projectId": "studium-beta",
+  "appId": "1:272074230443:web:1b98a5a41147ed1345c5ee"
+}

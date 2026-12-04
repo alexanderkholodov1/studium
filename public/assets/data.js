@@ -13,7 +13,9 @@ import { packJSON, readPack, slices, join, buildId, merge } from './packs.js';
 import { cleanStored } from './prompts.js';
 import { cache } from './cache.js';
 
-export const app = initializeApp(firebaseConfig);
+// The test project studium-beta, when the development server gives it (tools/dev.mjs --beta); production never does.
+export const onBeta = !!globalThis.STUDIUM_PROJECT?.projectId;
+export const app = initializeApp(onBeta ? globalThis.STUDIUM_PROJECT : firebaseConfig);
 export const auth = getAuth(app);
 auth.languageCode = 'es';
 export const db = getFirestore(app);

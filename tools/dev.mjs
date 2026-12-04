@@ -1,6 +1,7 @@
 // Serves public/ at http://localhost:<port>/studium/ as the portfolio mounts it.
-// Usage: node tools/dev.mjs [--port 5173] [--emulators]
+// Usage: node tools/dev.mjs [--port 5173] [--emulators | --beta]
 // With --emulators the app talks to the local Firebase emulators of firebase.json (firebase emulators:start).
+// With --beta it talks to the test project studium-beta (its own accounts, database and rules), never to production.
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -10,6 +11,8 @@ const args = process.argv.slice(2);
 const port = Number(args[args.indexOf('--port') + 1]) || 5173;
 const emulators = args.includes('--emulators')
   ? JSON.parse(await readFile(new URL('../firebase.json', import.meta.url), 'utf8')).emulators : null;
+const beta = args.includes('--beta') && !emulators
+  ? (({ about, ...c }) => c)(JSON.parse(await readFile(new URL('./beta-project.json', import.meta.url), 'utf8'))) : null;
 const root = path.resolve(fileURLToPath(new URL('../public/', import.meta.url)));
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json', '.png': 'image/png' };
 
@@ -46,10 +49,18 @@ ${test ? `(() => {
 })();` : ''}`);
     return;
   }
+  if (rel === 'proyecto.js' && beta) {
+    res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' });
+    res.end(`globalThis.STUDIUM_PROJECT = ${JSON.stringify(beta)};`);
+    return;
+  }
   const file = path.resolve(root, rel);
   if (!file.startsWith(root + path.sep) && file !== root) { res.writeHead(403); res.end(); return; }
   try {
     let body = await readFile(file);
+    if (rel === 'index.html' && beta) {
+      body = Buffer.from(body.toString('utf8').replace('<script src="/studium/assets/boot.js"></script>', '<script src="/studium/proyecto.js"></script>\n<script src="/studium/assets/boot.js"></script>'));
+    }
     if (rel === 'index.html' && emulators) {
       body = Buffer.from(body.toString('utf8').replace('<script src="/studium/assets/boot.js"></script>', '<script src="/studium/emulators.js"></script>\n<script src="/studium/assets/boot.js"></script>'));
     }
@@ -58,4 +69,4 @@ ${test ? `(() => {
   } catch {
     res.writeHead(404); res.end('Not found');
   }
-}).listen(port, () => console.log(`Studium at http://localhost:${port}/studium/${emulators ? ' (emulators)' : ''}`));
+}).listen(port, () => console.log(`Studium at http://localhost:${port}/studium/${emulators ? ' (emulators)' : beta ? ' (studium-beta, the test project)' : ''}`));
