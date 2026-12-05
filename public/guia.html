@@ -10,7 +10,7 @@
        (Studium's is used), «Lo entendí» at the end of each topic, links inside it moving Studium's reader.
      Messages: the reader sends { studiumGuia: html, set }, later { studiumGuiaSet: set }; this frame answers
      { studiumGuiaH }, { studiumGuiaMap: [{ y, titulo, secciones: [{ y, titulo }] }] }, { studiumGuiaGot: [i, on] },
-     { studiumGuiaGo: y }, { studiumGuiaErr }.
+     { studiumGuiaGo: y }, { studiumGuiaErr }, { studiumGuiaCasos: { casos, limite_ms } } (a programming problem's examples).
      A page can be shared with others, so it runs under the policy decided for guides that others open (frame.html,
      decisions/2026-11-20-content-policy-and-guide-frame): its own scripts and the usual libraries, nothing sent away,
      no form posted. -->
@@ -239,6 +239,37 @@ addEventListener("message", (event) => {
   Element.prototype.scrollIntoView = function () { tell({ studiumGuiaGo: top(this) }); };
   addEventListener("DOMContentLoaded", apply);
   addEventListener("load", () => { apply(); setTimeout(size, 400); });
+  // A programming problem's examples, as CodeVita's statements show them: a label «Input» (or «Entrada») followed by its
+  // text in a <pre>, then «Output» (or «Salida») and its <pre>; «Time Limit (secs)» and its number. Read once the page's
+  // own scripts have run (some draw their examples), and sent to the reader, which opens «Tu código» with them (codigo.js).
+  const casos = () => {
+    const isLabel = (el, re) => el.childElementCount === 0 && el.textContent.length < 30 && re.test(el.textContent.trim());
+    const preAfter = (el) => { for (let n = el.nextElementSibling, k = 0; n && k < 3; n = n.nextElementSibling, k++) { if (n.tagName === "PRE") return n; const p = n.querySelector && n.querySelector("pre"); if (p) return p; } return null; };
+    const marks = [];
+    for (const el of document.body.querySelectorAll("*")) {
+      if (/^(PRE|SCRIPT|STYLE|CODE)$/.test(el.tagName)) continue;
+      const kind = isLabel(el, /^(sample\\s+)?(input|entrada)\\s*:?$/i) ? "in" : isLabel(el, /^(sample\\s+)?(output|salida)\\s*:?$/i) ? "out" : "";
+      const pre = kind && preAfter(el);
+      if (pre) marks.push({ kind, el, text: pre.textContent.replace(/\\r\\n?/g, "\\n").replace(/\\n$/, "") });
+    }
+    const heads = [...document.body.querySelectorAll("h2, h3, h4, h5")];
+    const nameOf = (el, i) => { let h = null; for (const x of heads) { if (x.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) h = x; else break; } const t = h ? h.textContent.replace(/\\s+/g, " ").trim() : ""; return /ejemplo|example|sample|caso/i.test(t) && t.length < 60 ? t : "Ejemplo " + (i + 1); };
+    const out = []; const seen = new Set();
+    for (let i = 0; i < marks.length - 1; i++) {
+      if (marks[i].kind !== "in" || marks[i + 1].kind !== "out") continue;
+      const key = marks[i].text + "\\u0000" + marks[i + 1].text;
+      if (seen.has(key)) continue; seen.add(key);
+      out.push({ nombre: nameOf(marks[i].el, out.length), entrada: marks[i].text, salida: marks[i + 1].text });
+    }
+    let limite_ms = 0;
+    for (const el of document.body.querySelectorAll("h3, h4, h5, b, strong, dt, th, div, span, p")) {
+      if (el.childElementCount || !/^time limit/i.test(el.textContent.trim())) continue;
+      const n = parseFloat((el.nextElementSibling && el.nextElementSibling.textContent) || "");
+      if (n > 0) { limite_ms = Math.round(n * (/ms|milli/i.test(el.textContent) ? 1 : 1000)); break; }
+    }
+    return { casos: out.slice(0, 50), limite_ms };
+  };
+  addEventListener("load", () => setTimeout(() => { try { const c = casos(); if (c.casos.length) tell({ studiumGuiaCasos: c }); } catch (e) { tell({ studiumGuiaErr: "Studium no pudo leer los ejemplos del problema: " + e.message }); } }, 700));
   new ResizeObserver(() => size()).observe(document.documentElement);
 })();<\/script>`;
   // Studium's look, only with data-studium="1": the page's own colors become Studium's, its own index goes (Studium's

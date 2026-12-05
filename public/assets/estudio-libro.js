@@ -130,8 +130,48 @@ const OUTLINE_TRABAJO = `Además, en una guía de solución el esquema lleva:
 const TOPIC_TRABAJO = `Además, en una guía de solución:
 - {"tipo": "tarea", "parte": "A", "pasos": ["lo que la persona hace, en puntos cortos, con lo exacto que necesita"], "esperado": "qué debería obtener o ver"}: lo que hace quien tiene esa parte, después de entender por qué.
 - {"tipo": "commit", "mensaje": "[T1.2] …"}: si el grupo usa git y la sección cambia el repositorio.`;
+/* ---------- a programming guide (his words, 2026-12-04) ---------- */
+// A competitive-programming problem (TCS CodeVita and the like) taken from the statement to full understanding, and the
+// student writes the code himself beside the book (codigo.js): «recorrerías desde el problema inicial hasta el
+// entendimiento completo y TÚ MISMO escribiendo el código». His model: the Ladder class page (very visual and didactic
+// from zero, the structure of his Sistemas Operativos presentation): the problem as it is, its input drawn, the moves
+// played by hand, the key idea, the states, the algorithm step by step, the code part by part, the recipe that returns.
+const PROGRAMA = `Lo propio de una guía de programación (un problema de programación competitiva, como los de TCS CodeVita, resuelto por el estudiante):
+- El estudiante escribe el código él mismo, en el panel «Tu código» que Studium pone al lado de la guía, y lo prueba ahí contra los casos. La guía lo lleva desde el enunciado hasta que puede escribir la solución entera sin copiarla: nunca le da la solución hecha antes del final.
+- Muy visual y didáctica desde cero. El orden, de una idea a la siguiente (cada paso deja una pregunta que el siguiente responde): 1) el problema tal cual, con sus ejemplos; 2) la entrada dibujada (la cuadrícula, el grafo, la expresión…), con sus trampas de formato; 3) jugar el problema a mano, con "figura" interactivas donde el estudiante mueve, prueba y se equivoca; 4) la idea clave que lo vuelve un problema conocido; 5) el modelo (estados, vecinos, lo que se guarda); 6) el algoritmo paso a paso, animado con los datos de los ejemplos; 7) el código por partes; 8) la receta que se repite en otros problemas.
+- Las "figura" son el corazón: simuladores del problema con los ejemplos reales (mover, girar, avanzar de a un paso, deshacer), el algoritmo corriendo con su cola o su tabla visible. Comprueba su lógica contra los casos: una figura que da otra respuesta que los casos no va.
+- Cada parte del código se pide con un bloque "reto" en el lugar donde ya se entiende: qué escribir (una función, la lectura de la entrada, el bucle), qué debe hacer y cómo comprobarlo. Un bloque "codigo" muestra solo piezas ya explicadas o lo que no es el centro del problema (leer la entrada, por ejemplo), nunca la solución completa.
+- La entrada y la salida exactas importan: explica el formato, los casos borde, los límites (tamaños, tiempo) y por qué la solución cabe en ellos.
+- Preguntas solo para comprobar que entendió (qué pasa en este caso, cuántos estados, qué imprime): con su explicación.
+- Escribe en español; el enunciado queda en su idioma original. El código, en el lenguaje que pide el estudiante (por defecto, Python 3), legible y comentado en español.`;
+const COMMON_PROGRAMA = () => `Eres el autor de una guía de programación dentro de Studium, una plataforma de estudio para estudiantes universitarios. Un estudiante quiere entender un problema de programación competitiva y escribir él mismo su solución.
+
+${criteria('estudio')}
+
+${PROGRAMA}${learnedText('estudio')}
+
+${FORMAT_RULES}`;
+const LANG_NAMES = { python: 'Python 3', cpp: 'C++17', java: 'Java' };
+export function prefsTextPrograma(p = {}) {
+  return `${prefsText({ ...p, style: '' })}
+- El código, en ${LANG_NAMES[p.lenguaje] ?? p.lenguaje ?? 'Python 3'}: el que Studium ejecuta en el panel.`;
+}
+const OUTLINE_PROGRAMA = `Además, en una guía de programación el esquema lleva:
+  "programa": {
+    "enunciado": "el enunciado completo, tal cual (con su formato de entrada y salida y sus límites)",
+    "lenguaje": "python",
+    "limite_ms": el tiempo por caso en milisegundos (el del problema; si no lo dice, 2000),
+    "casos": [{ "nombre": "Ejemplo 1", "entrada": "la entrada EXACTA, con sus saltos de línea", "salida": "la salida EXACTA esperada", "explica": "por qué esa es la respuesta, en una frase" }],
+    "plantilla": "el código de inicio que el estudiante encuentra en su panel: la lectura de la entrada y las funciones vacías con su comentario, sin la lógica",
+    "solucion": "la solución completa y correcta, comentada: Studium la muestra plegada al final, para comparar cuando ya lo intentó"
+  }
+"casos": los ejemplos del enunciado, y además casos borde que tú compruebas (el mínimo, el imposible, el más grande que cabe): la solución da EXACTAMENTE esa salida con esa entrada.`;
+const TOPIC_PROGRAMA = `Además, en una guía de programación:
+- {"tipo": "reto", "titulo": "…", "pide": "qué escribir en su código ahora, con lo que debe hacer (markdown)", "pista": "una pista, por si se traba", "comprueba": "cómo saber que está bien (un caso, lo que debe imprimir)"}: el estudiante lo escribe en su panel «Tu código».`;
+
 export const TIPOS = {
   estudio: { common: () => COMMON(), prefs: (p) => prefsText(p), outline: '', topic: '', noun: 'guía de estudio', who: 'el estudiante', lee: 'todo el material del estudiante', fecha: 'La evaluación es el', relee: 'como el estudiante la noche antes de la evaluación' },
+  programacion: { common: () => COMMON_PROGRAMA(), prefs: (p) => prefsTextPrograma(p), outline: OUTLINE_PROGRAMA, topic: TOPIC_PROGRAMA, noun: 'guía de programación', who: 'el estudiante', lee: 'el enunciado del problema, sus casos y todo lo que trae el estudiante', fecha: 'La evaluación es el', relee: 'como el estudiante que va a escribir el código' },
   trabajo: { common: () => COMMON_TRABAJO(), prefs: (p) => prefsTextTrabajo(p), outline: OUTLINE_TRABAJO, topic: TOPIC_TRABAJO, noun: 'guía de solución', who: 'el grupo', lee: 'el enunciado, la rúbrica y todo lo que los acompaña', fecha: 'La entrega es el', relee: 'como el grupo antes de empezar y antes de la defensa' },
 };
 const tipoOf = (t) => TIPOS[t] ?? TIPOS.estudio;
@@ -322,6 +362,8 @@ function cleanBlock(b) {
       return pasos.length ? { tipo: 'tarea', parte: S(b.parte).toUpperCase().slice(0, 1), pasos, esperado: S(b.esperado) } : shown(b, 'una tarea sin pasos');
     }
     case 'commit': { const m = S(b.mensaje ?? b.commit); return m ? { tipo: 'commit', mensaje: m } : shown(b, 'un commit sin mensaje'); }
+    // A programming guide's: what the student writes now in their own code (codigo.js).
+    case 'reto': { const pide = S(b.pide ?? b.texto); return pide ? { tipo: 'reto', titulo: S(b.titulo), pide, pista: S(b.pista), comprueba: S(b.comprueba) } : shown(b, 'un reto sin lo que pide'); }
     case 'aviso': return b;
     default: return shown(b, `un bloque de tipo «${S(b?.tipo) || 'sin tipo'}», que Studium no conoce`);
   }
@@ -349,6 +391,8 @@ export function cleanOutline(raw) {
     razonamiento: S(o?.razonamiento, 8000),
     preguntas: A(o?.preguntas, 8).map((q) => ({ pregunta: S(q?.pregunta, 600), por_que: S(q?.por_que, 400) })).filter((q) => q.pregunta),
     ...(o?.tipo === 'trabajo' || A(o?.partes).length || o?.reglas ? trabajoExtras(o) : {}),
+    // A programming guide's problem: cleaned by codigo.js's rules where it is read (estudio.js), kept here as it came.
+    ...(o?.programa && typeof o.programa === 'object' ? { programa: o.programa } : {}),
   };
 }
 // A trabajo's outline also keeps its rules, parts, requirements and warnings (shown at the opening).

@@ -755,6 +755,18 @@ service cloud.firestore {
       allow update: if member() && resource.data.owner == request.auth.uid && plantilla(request.resource.data);
       allow delete: if member() && resource.data.owner == request.auth.uid;
     }
+    // The code a person writes beside a programming guide (codigo.js, his words 2026-12-04: «debe guardarse con cada
+    // usuario»): theirs alone, also on someone else's guide, never inside the guide; one text per language.
+    function codeText(c, k) { return !(k in c) || (c[k] is string && c[k].size() <= 200000); }
+    function codigo(d) {
+      return d.keys().hasOnly(['codes', 'lenguaje', 'updated']) && d.codes is map && d.codes.keys().hasOnly(['python', 'cpp', 'java'])
+        && codeText(d.codes, 'python') && codeText(d.codes, 'cpp') && codeText(d.codes, 'java')
+        && d.lenguaje in ['python', 'cpp', 'java'] && d.updated == request.time;
+    }
+    match /codigos/{uid}/guias/{gid} {
+      allow get, list, delete: if member() && uid == request.auth.uid;
+      allow create, update: if member() && uid == request.auth.uid && appId(gid) && codigo(request.resource.data);
+    }
     match /misTrabajos/{uid} {
       allow get, delete: if member() && uid == request.auth.uid;
       allow create, update: if member() && uid == request.auth.uid

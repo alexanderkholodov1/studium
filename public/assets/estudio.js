@@ -22,6 +22,7 @@ import { tape, experimental } from './wip.js';
 import { exportHTML, exportPDF, download, slug } from './exporta.js';
 import { kudosBox, kudosTally, ensureKudos } from './community.js';
 import * as TPL from './plantillas.js';
+import * as CD from './codigo.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -36,7 +37,10 @@ let G = null; // the guide open now
 // A trabajo's guide is read here too (his decision, 2026-11-30: «todo al libro»): the same book, with who does each
 // step, what to do, the group and the defense; only its form and its instructions to the AI differ (estudio-libro.js TIPOS).
 const isTrabajo = () => !!G && G.prefs?.kind !== 'estudio';
-const tipo = () => (isTrabajo() ? 'trabajo' : 'estudio');
+const tipo = () => (isTrabajo() ? 'trabajo' : G?.prefs?.programa ? 'programacion' : 'estudio');
+// A programming guide's problem (its cases, the starting code, the solution): the panel «Tu código» beside the book.
+// A guide brought as an HTML page gets it from the page itself: the examples its problem shows (guia.html reads them).
+const progOf = () => (CD.hasPrograma(G?.outline) ? CD.cleanPrograma(G.outline.programa) : G?.htmlProg ?? null);
 // Marking what you understood: the owner, and in a trabajo every member (the guide itself only its owner changes).
 const canMark = () => !!G && !G.viewing && (!G.readonly || !!G.member);
 
@@ -354,6 +358,10 @@ function blockInner(b, key) {
     case 'tarea': return `<div class="lb-tarea" ${b.parte ? `data-parte="${esc(b.parte)}"` : ''}><p class="lb-tarea-h"><b>${b.parte ? `Lo que hace la persona ${esc(b.parte)}` : 'Lo que haces'}</b>${b.parte && partHolder(b.parte) ? ` <span class="lb-mut">(${esc(partHolder(b.parte))})</span>` : ''}</p><ol>${b.pasos.map((x) => `<li>${md(x)}</li>`).join('')}</ol>${b.esperado ? `<p class="lb-tarea-ok"><b>Lo que deberías obtener:</b> ${inline(b.esperado)}</p>` : ''}</div>`;
     case 'commit': return `<p class="lb-commit"><span>commit</span><code>${esc(b.mensaje)}</code><button type="button" class="lb-link" data-es="copy" data-text="${esc(`git commit -m ${JSON.stringify(b.mensaje)}`)}">copiar</button></p>`;
     case 'ojo': return `<aside class="lb-ojo"><b>Ojo</b> ${inline(b.texto)}</aside>`;
+    // A programming guide's: what to write now in «Tu código» (codigo.js), with a hint and how to check it, folded.
+    case 'reto': return `<aside class="lb-reto"><p class="lb-reto-k">Escríbelo tú${b.titulo ? `: <b>${inline(b.titulo)}</b>` : ''}</p>${md(b.pide)}
+      ${b.comprueba ? `<p class="lb-mut"><b>Cómo saber que está bien:</b> ${inline(b.comprueba)}</p>` : ''}${b.pista ? `<details class="lb-fold"><summary>Una pista</summary>${md(b.pista)}</details>` : ''}
+      ${progOf() ? '<button type="button" class="lb-link" data-es="code-focus">Ir a tu código</button>' : ''}</aside>`;
     case 'codigo': {
       const lines = b.codigo.replace(/\n$/, '').split('\n');
       const ex = new Map(b.lineas.map((l) => [l.n, l.explicacion]));
@@ -440,7 +448,7 @@ function finalHTML() {
   const sim = G.outline.simulacro;
   const fromTopics = sim.preguntas.length ? [] : Object.values(G.topics).flatMap((t) => t.secciones.flatMap((s) => s.bloques.filter((b) => b.tipo === 'pregunta')));
   const qs = sim.preguntas.length ? sim.preguntas : fromTopics.slice(0, 12);
-  return `<section class="lb-final" id="lb-final">
+  return `${CD.solutionHTML(progOf())}<section class="lb-final" id="lb-final">
       <p class="lb-kicker">Para cerrar</p><h2>${isTrabajo() ? 'La defensa' : 'Simulacro'}</h2>
       ${qs.length ? `<p class="lb-mut">${sim.formato ? `${inline(sim.formato)} ` : ''}${isTrabajo() ? 'Practícala como si te la hicieran: responde sin mirar la guía y luego compara.' : 'Respóndelo sin mirar la guía; al final, corrígelo.'}</p>${simHTML(qs)}` : `<p class="lb-mut">${isTrabajo() ? 'Esta guía no trae preguntas de defensa.' : 'Esta guía no trae simulacro.'}</p>`}
       ${(sim.avisos ?? []).map((b) => blockHTML(b, '')).join('')}
@@ -496,6 +504,8 @@ addEventListener('hashchange', (e) => {
   if (to.startsWith('#/estudio/') && !from.startsWith('#/estudio/')) cameFrom = from;
   // Leaving the guide (or opening another) stops its voice.
   if (L$ && to !== from) listenClose();
+  // Leaving the guide saves the code and lets the runner go.
+  if (to !== from && !to.startsWith(`#/estudio/${G?.id ?? ''}`) && !to.startsWith(`#/trabajos/${G?.id ?? ''}`)) CD.closeCode();
 });
 // The ⋯ menu closes on a click outside it or on Esc (it stayed open over «Compartir», seen 2026-11-30).
 const closeMenus = (except) => { for (const d of document.querySelectorAll('.lb-more[open]')) if (d !== except) d.open = false; };
@@ -660,7 +670,8 @@ function paint() {
   if (!G.outline) { r.innerHTML = `<div class="lb-app" ${themeNow() ? `data-theme="${themeNow()}"` : ''} data-width="${widthNow()}" style="--lb-size:${16 + sizeNow()}px"><header class="lb-top">${backLink()}<span class="lb-title no-i18n">${esc(G.title)}</span><span class="lb-sp"></span></header><main class="lb-book">${unwritten()}</main>${isTrabajo() ? groupHTML({ temas: [] }, { reunion: false }) : ''}</div>`; return; }
   prepareTerms();
   r.innerHTML = `<div class="lb-app" ${themeNow() ? `data-theme="${themeNow()}"` : ''} data-width="${widthNow()}" data-plantilla="${esc(isHTML() ? 'libro' : plantillaNow())}" ${soloNow() ? 'data-solo="1"' : ''} style="--lb-size:${16 + sizeNow()}px">${topbar()}${isHTML() ? `<main class="lb-book lb-htmlbook no-i18n" data-modo="${esc(modoOf())}">${htmlBookHTML()}</main>` : `<main class="lb-book no-i18n">${viewingHTML()}${opening()}${G.outline.temas.map(topicHTML).join('')}${finalHTML()}</main>`}${isTrabajo() && !G.viewing && !isHTML() ? groupHTML(G.outline) : ''}${reactionsHTML()}
-    ${G.readonly ? '' : '<button type="button" class="lb-ask" data-es="ask-open">Pedir un cambio a tu IA</button>'}${G.readonly ? '' : askPanel()}${G.shared ? '' : historyHTML()}</div>`;
+    ${G.readonly ? '' : '<button type="button" class="lb-ask" data-es="ask-open">Pedir un cambio a tu IA</button>'}${G.readonly ? '' : askPanel()}${G.shared ? '' : historyHTML()}${progOf() && !G.viewing ? CD.codePanelHTML(progOf()) : ''}</div>`;
+  if (progOf() && !G.viewing) CD.mountCode(r.querySelector('.lb-app'), { gid: G.id, prog: progOf() }); else CD.closeCode();
   position = where(); // never the place of the guide open before
   if (!isHTML()) applyPlantilla(); else TPL.apply('libro');
   paintProgress();
@@ -737,6 +748,20 @@ addEventListener('message', (e) => {
   if (Array.isArray(d.studiumGuiaMap)) { G.htmlMap = d.studiumGuiaMap; position = where(); paintProgress(); return; }
   if (Array.isArray(d.studiumGuiaGot)) { const t = G.outline.temas[d.studiumGuiaGot[0]]; if (t && canMark()) setGot(t.id, !!d.studiumGuiaGot[1]); return; }
   if (typeof d.studiumGuiaGo === 'number') { htmlGo(d.studiumGuiaGo); return; }
+  // A programming problem brought as a page: its examples open «Tu código» beside it (codigo.js), with no repaint.
+  if (d.studiumGuiaCasos && typeof d.studiumGuiaCasos === 'object') {
+    if (CD.hasPrograma(G.outline) || G.viewing) return;
+    const prog = CD.cleanPrograma({ casos: d.studiumGuiaCasos.casos, limite_ms: d.studiumGuiaCasos.limite_ms, lenguaje: 'python', desde: 'pagina' });
+    if (!prog?.casos.length) return;
+    G.htmlProg = prog;
+    const app = $('.lb-app', root());
+    if (!app) return;
+    const old = app.querySelector('.cd-panel');
+    if (old) { old.nextElementSibling?.classList.contains('cd-fab') && old.nextElementSibling.remove(); old.remove(); }
+    app.insertAdjacentHTML('beforeend', CD.codePanelHTML(prog));
+    CD.mountCode(app, { gid: G.id, prog });
+    return;
+  }
   if (d.studiumGuiaErr) {
     // What the page itself reports as broken is shown, never hidden (his rule).
     htmlErrors.push(String(d.studiumGuiaErr).slice(0, 300));

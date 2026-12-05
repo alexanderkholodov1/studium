@@ -1,0 +1,126 @@
+<!doctype html>
+<meta charset="utf-8">
+<!-- Where the code of a programming guide runs (codigo.js). Its own document, sandboxed without Studium's origin: the
+     person's code never reaches the page, the account or the keys. The code runs inside a Worker, never on this page's
+     thread: a loop that never ends is stopped by terminating the Worker (the page asks for it when the time limit
+     passes), and Studium keeps answering meanwhile. Python is Pyodide, loaded from jsDelivr only when the person first
+     runs code, then kept for the next runs. C++ and Java cannot run in a browser: they go to Wandbox (wandbox.org, free,
+     public, no key), from this page that has no origin, so nothing of the account travels with them (codigo.js says so
+     to the person with an ⓘ). -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob: https://cdn.jsdelivr.net; worker-src blob:; connect-src https://cdn.jsdelivr.net https://wandbox.org">
+<title>Ejecutar</title>
+<script>
+const PYODIDE = 'https://cdn.jsdelivr.net/pyodide/v0.29.0/full/';
+// The Worker: loads Pyodide once, then runs one program per message with its input, and answers with what it printed.
+// Python runs the person's file as __main__, with stdin = the case's input and stdout/stderr captured; exit() ends it
+// normally. Nothing of the person's code is evaluated outside Python.
+const WORKER = `
+let py = null;
+async function ready() {
+  if (py) return py;
+  importScripts('${PYODIDE}pyodide.js');
+  py = await loadPyodide({ indexURL: '${PYODIDE}' });
+  return py;
+}
+const RUN = \`
+import sys, io, traceback
+_in, _out, _err = io.StringIO(__studium_input), io.StringIO(), io.StringIO()
+sys.stdin, sys.stdout, sys.stderr = _in, _out, _err
+_ok = True
+try:
+    exec(compile(__studium_code, "main.py", "exec"), {"__name__": "__main__"})
+except SystemExit as e:
+    _ok = e.code in (None, 0)
+    if not _ok and e.code is not None and not isinstance(e.code, int): print(e.code, file=_err)
+except BaseException:
+    _ok = False
+    tb = traceback.format_exc().splitlines()
+    # The lines of Studium's own runner are not the person's: from their file on.
+    k = next((i for i, l in enumerate(tb) if 'File "main.py"' in l), None)
+    print("\\\\n".join(tb[:1] + tb[k:]) if k is not None else "\\\\n".join(tb), file=_err)
+finally:
+    sys.stdin, sys.stdout, sys.stderr = sys.__stdin__, sys.__stdout__, sys.__stderr__
+(_ok, _out.getvalue(), _err.getvalue())
+\`;
+onmessage = async (ev) => {
+  const { id, code, input } = ev.data;
+  try {
+    const p = await ready();
+    postMessage({ id, loaded: true });
+    p.globals.set('__studium_code', code);
+    p.globals.set('__studium_input', input ?? '');
+    const t0 = performance.now();
+    const r = p.runPython(RUN).toJs();
+    postMessage({ id, ok: r[0], out: r[1], err: r[2], ms: Math.round(performance.now() - t0) });
+  } catch (e) {
+    postMessage({ id, ok: false, out: '', err: String(e && e.message || e), ms: 0, fatal: !py });
+  }
+};`;
+let worker = null;
+const parentWin = window.parent;
+function fresh() {
+  if (worker) worker.terminate();
+  worker = new Worker(URL.createObjectURL(new Blob([WORKER], { type: 'text/javascript' })));
+  worker.onmessage = (ev) => parentWin.postMessage({ studiumRun: ev.data }, '*');
+  worker.onerror = (ev) => parentWin.postMessage({ studiumRun: { id: -1, ok: false, out: '', err: String(ev.message || 'error'), fatal: true } }, '*');
+}
+// C++ and Java in Wandbox. Its compilers change names with time: the next one is tried when one is gone.
+const WANDBOX = 'https://wandbox.org/api/compile.json';
+const COMPILERS = {
+  cpp: [{ compiler: 'gcc-13.2.0', options: 'c++17', 'compiler-option-raw': '-O2' }, { compiler: 'gcc-head', options: 'c++17', 'compiler-option-raw': '-O2' }],
+  java: [{ compiler: 'openjdk-jdk-22+36' }, { compiler: 'openjdk-jdk-21+35' }],
+};
+let remote = null; // the request in course, to cancel it
+async function wandbox({ id, code, input, lenguaje }) {
+  const ctrl = new AbortController(); remote = ctrl;
+  const t0 = performance.now();
+  let last = '';
+  const BUSY = 'Wandbox está ocupado ahora mismo: su servidor no tuvo lugar para correr tu programa (no es tu código)';
+  for (const c of COMPILERS[lenguaje]) for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt) { await new Promise((ok) => setTimeout(ok, 1500 * attempt)); if (remote !== ctrl) return; }
+    let r;
+    try {
+      r = await fetch(WANDBOX, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...c, code, stdin: input }), signal: ctrl.signal });
+    } catch (e) {
+      if (ctrl.signal.aborted) return;
+      parentWin.postMessage({ studiumRun: { id, ok: false, out: '', err: 'No se pudo llegar a Wandbox (¿sin internet?). Prueba otra vez, o usa Python, que corre en tu navegador.' } }, '*');
+      return;
+    }
+    if (!r.ok) { last = `Wandbox respondió ${r.status}`; break; } // the compiler may be gone: the next one
+    const d = await r.json().catch(() => null);
+    if (!d) { last = 'Wandbox respondió algo que no se entiende'; break; }
+    if (remote !== ctrl) return;
+    const status = String(d.status ?? '');
+    const ms = Math.round(performance.now() - t0);
+    const out = d.program_output || '';
+    const perr = d.program_error || '';
+    const cerr = d.compiler_error || '';
+    // Wandbox itself out of room (seen 2026-12-05 with Java: «OCI runtime error: crun: clone: Resource temporarily
+    // unavailable»): never the person's code. Tried again a moment later, then said as the service's trouble.
+    if (/OCI runtime|crun:|Resource temporarily unavailable|Cannot allocate memory/i.test(`${cerr}\n${perr}`)) { last = BUSY; continue; }
+    // It did not compile: the compiler said why, and the program never ran.
+    if (status !== '0' && cerr && !out && !perr) { parentWin.postMessage({ studiumRun: { id, ok: false, out: '', err: cerr, compile: true, ms } }, '*'); return; }
+    const killed = status === '137' || /kill/i.test(String(d.signal || ''));
+    const err = killed ? 'Wandbox lo detuvo: pasó su límite (unos 30 s). ¿Un bucle que nunca termina?' : status !== '0' ? (perr || `Terminó con el código ${status}${d.signal ? ` (${d.signal})` : ''}`) : perr;
+    parentWin.postMessage({ studiumRun: { id, ok: status === '0', out, err, timeout: killed, ms } }, '*');
+    return;
+  }
+  parentWin.postMessage({ studiumRun: { id, ok: false, out: '', err: `${last}. Prueba otra vez en un rato, o usa Python, que corre en tu navegador.` } }, '*');
+}
+addEventListener('message', (ev) => {
+  if (ev.source !== parentWin) return;
+  const d = ev.data ?? {};
+  // The page stops a run that passed its time: the Worker is thrown away (the next run starts a new one), and a request
+  // to Wandbox is cancelled.
+  if (d.studiumStop) { if (remote) { remote.abort(); remote = null; } fresh(); return; }
+  if (d.studiumRun) {
+    const run = { id: d.studiumRun.id, code: String(d.studiumRun.code ?? ''), input: String(d.studiumRun.input ?? ''), lenguaje: String(d.studiumRun.lenguaje || 'python') };
+    if (COMPILERS[run.lenguaje]) { wandbox(run); return; }
+    if (run.lenguaje !== 'python') { parentWin.postMessage({ studiumRun: { id: run.id, ok: false, out: '', err: `Studium no ejecuta ${run.lenguaje}: Python, C++ o Java.` } }, '*'); return; }
+    if (!worker) fresh();
+    worker.postMessage({ id: run.id, code: run.code, input: run.input });
+  }
+});
+fresh();
+parentWin.postMessage({ studiumRunner: 'ready' }, '*');
+</script>

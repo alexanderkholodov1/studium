@@ -506,6 +506,25 @@ try {
     expect('the student deletes its template', await commit(s.token, [remove(`plantillas/${pid}`)]), 200);
   }
 
+  // The code a student writes beside a programming guide: theirs alone
+  {
+    const g = appId();
+    const code = (extra = {}) => ({ codes: { python: 'print(1)', cpp: 'int main(){}' }, lenguaje: 'python', ...extra });
+    expect('a student keeps its code of a guide', await commit(s.token, [put(`codigos/${s.uid}/guias/${g}`, code())]), 200);
+    expect('…reads it', await status(s.token, 'GET', `/codigos/${s.uid}/guias/${g}`), 200);
+    expect('…another student cannot read it', await status(c.token, 'GET', `/codigos/${s.uid}/guias/${g}`), 403);
+    const listCode = (token, owner) => status(token, 'POST', `/codigos/${owner}:runQuery`, { structuredQuery: { from: [{ collectionId: 'guias' }] } });
+    expect('…lists its own', await listCode(s.token, s.uid), 200);
+    expect('…another student cannot list it', await listCode(c.token, s.uid), 403);
+    expect('…nor write it', await commit(c.token, [put(`codigos/${s.uid}/guias/${g}`, code())]), 403);
+    expect('code in a language Studium does not run is refused', await commit(s.token, [put(`codigos/${s.uid}/guias/${g}`, code({ codes: { ruby: 'puts 1' } }))]), 403);
+    expect('code over 200 000 characters is refused', await commit(s.token, [put(`codigos/${s.uid}/guias/${g}`, code({ codes: { java: 'a'.repeat(200001) } }))]), 403);
+    expect('code with more fields is refused', await commit(s.token, [put(`codigos/${s.uid}/guias/${g}`, code({ public: true }))]), 403);
+    expect('code under a name that is not a guide id is refused', await commit(s.token, [put(`codigos/${s.uid}/guias/no-es-una-guia`, code())]), 403);
+    expect('otherDomain cannot keep code', await commit(accounts.otherDomain.token, [put(`codigos/${accounts.otherDomain.uid}/guias/${g}`, code())]), 403);
+    expect('the student deletes its code', await commit(s.token, [remove(`codigos/${s.uid}/guias/${g}`)]), 200);
+  }
+
   // What students tell of a professor's teaching: recommendation, marks, tags (also critical), an anonymous comment
   const prof = `docente-${tag}`;
   const tip = (extra = {}) => ({ prof, professor: 'Docente de Prueba', course: 'Curso de prueba', tags: ['puntos-extra', 'asistencia'], ...extra });
