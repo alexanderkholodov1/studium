@@ -2054,6 +2054,7 @@ function topbar() {
       <span class="sp"></span>
       ${T.outline?.escena || T.outline?.diagrama ? '<button type="button" data-tj="figure" title="Ver la gráfica general, sin perder tu lugar">Gráfica general</button>' : ''}
       ${T.readonly ? `<span class="ro-tag">Solo lectura</span>${T.owner !== uid() ? '<button type="button" data-tj="fork" title="Una copia tuya y privada, que puedes cambiar y pedirle a tu IA que adapte; la guía original no cambia">Hacer mi copia</button>' : ''}` : T.owner === uid() ? `<button type="button" data-tj="share-open" title="Quién ve esta guía">${VIS[visOf()].name}</button>` : `<span class="ro-tag" title="Quién ve esta guía">${VIS[visOf()].name}</span>`}
+      ${!T.readonly && (T.owner === uid() || T.escritor === uid()) ? '<button type="button" data-tj="collect-open" title="Lo que tu IA escribió para esta guía y no llegó a ella (se cortó, se cerró la página o el puente): se aplica tal cual, sin volver a pedírselo">Recoger lo que hizo tu IA</button>' : ''}
       ${myPart() ? `<label class="mine"><input type="checkbox" data-tj="mine" ${onlyMine ? 'checked' : ''}> Solo mi parte</label>` : ''}
       <span class="pct" title="${s ? 'Conceptos que ya entiendes' : 'Pasos hechos por el grupo'}">${s ? pct(all.filter((x) => mark(x.id).u).length, all.length) : total}%</span>
       <select data-tj-template aria-label="Plantilla de la guía">${Object.entries(TEMPLATES).map(([k, v]) => `<option value="${k}" ${templateOf() === k ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select>
