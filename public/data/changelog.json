@@ -2,6 +2,18 @@
   "about": "Lo que trae cada versión de Studium, en palabras simples. Las mejoras de seguridad se anuncian sin detalles.",
   "versions": [
     {
+      "version": "0.6.0-beta.4.4",
+      "date": "2026-12-08",
+      "title": "Parche: recoger de tu carpeta lo que hizo tu IA",
+      "fixed": [
+        "Se corrigió un problema por el que «Recoger lo que hizo tu IA» traía una copia anterior de tu guía en lugar de lo último que tu IA escribió en tu carpeta."
+      ],
+      "improved": [
+        "«Recoger lo que hizo tu IA» lee la carpeta donde trabajó tu IA y aplica lo más reciente que escribió para tu guía: también si se cortó el puente, si lo hizo otra sesión o si cambiaste sus archivos.",
+        "Eliges la carpeta una vez por guía; las siguientes veces basta con pulsar el botón. Si no hay nada nuevo, te lo dice y no cambia nada."
+      ]
+    },
+    {
       "version": "0.6.0-beta.4.3",
       "date": "2026-12-08",
       "title": "Parche: recoger lo que hizo tu IA",

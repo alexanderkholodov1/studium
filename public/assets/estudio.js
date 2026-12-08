@@ -22,6 +22,7 @@ import { tape, experimental } from './wip.js';
 import { exportHTML, exportPDF, download, slug } from './exporta.js';
 import { kudosBox, kudosTally, ensureKudos } from './community.js';
 import * as TPL from './plantillas.js';
+import * as C from './carpeta.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -783,7 +784,7 @@ function unwritten() {
   return `<section class="lb-open"><p class="lb-kicker">${esc(G.course)}</p><h1>${esc(G.title)}</h1>
       ${isTrabajo() ? '<p>Tu IA lee el enunciado y escribe la guía de solución como un libro: por etapas, cada paso con quién lo hace, qué hacer y por qué, y al final la defensa.</p>' : ''}<p ${isTrabajo() ? 'hidden' : ''}>${G.prefs?.sinMaterial ? 'Sin material: tu IA la escribe con lo que sabe del tema,' : 'Tu IA lee tu material y escribe la guía'} por temas, como un libro: cada concepto explicado, ejemplos resueltos juntos y preguntas como las de la evaluación, para responder ahí mismo.</p>
       ${isTrabajo() ? askedHTML() : ''}
-      <div class="lb-card">${runHTML()}<p>${ai.ready() ? '<button type="button" class="lb-btn primary" data-es="write">Escribir la guía</button>' : '<a class="lb-btn primary" href="#/ajustes">Conectar una IA</a>'}</p><div data-live></div></div>${isTrabajo() && groupOf(G.id) && G.owner === uid() ? `<p><button type="button" class="lb-link" data-tj="edit-questions" data-at="ai">Volver a las preguntas del trabajo</button></p>${askedOf() ? '' : '<details class="lb-fold tj-askfriend" data-askfriend-box><summary>¿Se te acabó la cuota de tu IA? Pide a un amigo que la escriba</summary><div data-askfriend>Cargando tus amigos…</div></details>'}` : ''}</section>`;
+      <div class="lb-card">${runHTML()}<p>${ai.ready() ? '<button type="button" class="lb-btn primary" data-es="write">Escribir la guía</button>' : '<a class="lb-btn primary" href="#/ajustes">Conectar una IA</a>'}</p><div data-live></div></div>${COLLECT_LINE}${isTrabajo() && groupOf(G.id) && G.owner === uid() ? `<p><button type="button" class="lb-link" data-tj="edit-questions" data-at="ai">Volver a las preguntas del trabajo</button></p>${askedOf() ? '' : '<details class="lb-fold tj-askfriend" data-askfriend-box><summary>¿Se te acabó la cuota de tu IA? Pide a un amigo que la escriba</summary><div data-askfriend>Cargando tus amigos…</div></details>'}` : ''}</section>`;
 }
 
 /* ---------- figures: the AI's own, the material's pictures, Mermaid and formulas ---------- */
@@ -1191,27 +1192,100 @@ async function collect(box) {
   keepLocal(PENDING, G.id, null);
   return { written: ['esquema'], learned: 0 };
 }
-// «Recoger lo que hizo tu IA», always at hand (his report, 2026-12-08: in a written study guide it was nowhere; only
-// the banner of a pending request, which this browser may not have). It lists what the bridge kept for this guide (its
-// results, by the guide's title in their label) and what Claude Code wrote in «salida» (its sessions, this guide's
-// first), and applies one as it is: no AI is asked again, no quota is spent.
-const COLLECT_LINE = '<p class="lb-mut lb-collect-line">¿Tu IA ya trabajó en esta guía y no llegó aquí (se cortó, se cerró la página o el puente)? <button type="button" class="lb-btn" data-es="collect-open">Recoger lo que hizo tu IA</button></p>';
-function collectOpen(r) {
-  closeMenus(null);
-  $('.lb-askpanel', r)?.setAttribute('hidden', '');
-  $('.lb-collectpanel', r)?.remove();
-  (r.querySelector('.lb-app') ?? r).insertAdjacentHTML('beforeend', `<div class="lb-collectpanel" role="dialog" aria-label="Recoger lo que hizo tu IA">
-      <h3>Recoger lo que hizo tu IA <button type="button" class="lb-icon lb-min" data-es="collect-close" aria-label="Cerrar" title="Cerrar">×</button></h3>
-      <p class="lb-mut">Lo que tu IA escribió para esta guía aunque no haya llegado a ella. Se aplica tal cual, sin volver a pedírselo ni gastar tu cuota; si no era eso, «Deshacer el último cambio» en ⋯.</p>
-      <div data-collect-list><p class="lb-mut">Buscando lo que escribió tu IA…</p></div><div data-live></div></div>`);
-  loadCollect(r);
-}
-const whenOf = (at) => { const d = new Date(at); return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('es', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); };
-// Which of these files are this guide's: the page for a guide in HTML; else its outline or topics it has.
+// «Recoger lo que hizo tu IA» (his rule, 2026-12-08): the folder where the AI worked is the truth. A request cut, another
+// session or his own edits leave the newest guide only there, so pressing the button reads that folder (picked once per
+// guide; this browser keeps it) and applies the newest files this guide's AI left, every time the same way: no AI is
+// asked again, no quota is spent, «Deshacer el último cambio» undoes it. Pressed again with nothing new, it says so and
+// saves nothing. What the bridge kept when a request ended (a copy, maybe older) is listed below, folded.
+const COLLECT_LINE = '<p class="lb-mut lb-collect-line">¿Tu IA ya trabajó en esta guía y no llegó aquí (se cortó, otra sesión, o cambiaste sus archivos)? <button type="button" class="lb-btn" data-es="collect-open">Recoger lo que hizo tu IA</button></p>';
+const APPLIED = 'studium-lb-recogido';
+let folderRuns = [];
+// Which of these files are this guide's: the page for a guide in HTML; else its outline or topics it has (a new outline
+// brings its own topics).
 function fitsGuide(names) {
   if (isHTML()) return names.filter((n) => n === 'guia.html');
+  if (names.includes('esquema.json')) return names.filter((n) => n === 'esquema.json' || /^T\d{1,3}\.json$/.test(n));
   const ids = new Set((G.outline?.temas ?? []).map((t) => `${t.id}.json`));
-  return names.filter((n) => n === 'esquema.json' || ids.has(n));
+  return names.filter((n) => ids.has(n));
+}
+// A run is this guide's when its request named it, or its outline has this guide's title; files with no request beside
+// them (a folder he picked himself) are taken as his.
+function oursRun(run) {
+  if (!fitsGuide(Object.keys(run.files)).length) return false;
+  if (run.label) return run.label.includes(`«${G.title}»`);
+  const t = C.runTitle(run);
+  return !t || t === (G.outline?.titulo ?? '') || t === G.title;
+}
+const runLine = (run) => `${esc(C.whenOf(run.newest))} · ${esc(run.label || 'archivos de tu carpeta')}`;
+const runWhat = (run) => {
+  const names = fitsGuide(Object.keys(run.files)).sort((a, b) => (a === 'esquema.json' ? -1 : b === 'esquema.json' ? 1 : a.localeCompare(b, 'es', { numeric: true })));
+  const title = C.runTitle(run);
+  return `${title ? `«${esc(title)}» · ` : ''}${esc(names.map((n) => n.replace(/\.(json|html)$/, '')).join(', '))} · en ${esc(run.where)}`;
+};
+function collectPanel(r) {
+  closeMenus(null);
+  $('.lb-askpanel', r)?.setAttribute('hidden', '');
+  let p = $('.lb-collectpanel', r);
+  if (!p) {
+    (r.querySelector('.lb-app') ?? r).insertAdjacentHTML('beforeend', `<div class="lb-collectpanel" role="dialog" aria-label="Recoger lo que hizo tu IA">
+      <h3>Recoger lo que hizo tu IA <button type="button" class="lb-icon lb-min" data-es="collect-close" aria-label="Cerrar" title="Cerrar">×</button></h3>
+      <div data-folder></div><div data-live></div>
+      <details class="lb-collect-bridge"><summary>Lo que guardó el puente al terminar cada pedido</summary><div data-collect-list><p class="lb-mut">Buscando…</p></div></details></div>`);
+    p = $('.lb-collectpanel', r);
+    $('.lb-collect-bridge', p).addEventListener('toggle', (e) => { if (e.target.open) loadCollect(r); }, { once: true });
+  }
+  return p;
+}
+// The button: the folder (asked the first time), read now, and its newest files for this guide applied.
+async function collectFolder(r, { change = false } = {}) {
+  const p = collectPanel(r);
+  const box = $('[data-folder]', p);
+  const live = $('[data-live]', p);
+  live.innerHTML = '';
+  if (G.viewing) { box.innerHTML = '<p class="lb-warn">Estás viendo una versión anterior. Vuelve a la versión actual (Historial de versiones) y pulsa otra vez «Recoger lo que hizo tu IA».</p>'; return; }
+  box.innerHTML = '<p class="lb-mut">Elige la carpeta donde trabajó tu IA (la de tu materia, o su carpeta <code>.studium</code>).</p>';
+  let root;
+  try { root = await C.openFolder(G.id, { change }); } catch (e) {
+    box.innerHTML = e?.name === 'AbortError'
+      ? '<p class="lb-mut">Para recoger lo que hizo tu IA, elige la carpeta donde trabajó: la de tu materia (Studium busca en su carpeta <code>.studium</code>) o la carpeta <code>salida</code> misma.</p><p class="lb-btns"><button type="button" class="lb-btn primary" data-es="collect-change">Elegir la carpeta</button></p>'
+      : `<p class="lb-warn">No pude abrir esa carpeta: ${esc(e?.message ?? e)}</p><p class="lb-btns"><button type="button" class="lb-btn primary" data-es="collect-change">Elegir la carpeta</button></p>`;
+    return;
+  }
+  const head = `<p class="lb-collect-folder">Carpeta: <b>${esc(root.name)}</b> <button type="button" class="lb-link" data-es="collect-change">Elegir otra carpeta</button></p>`;
+  box.innerHTML = `${head}<p class="lb-mut">Leyendo lo que escribió tu IA…</p>`;
+  let runs;
+  try { runs = await C.readRuns(root); } catch (e) { box.innerHTML = `${head}<p class="lb-warn">No pude leer la carpeta: ${esc(e?.message ?? e)}</p>`; return; }
+  folderRuns = runs.map((x) => ({ ...x, ours: oursRun(x) }));
+  const mine = folderRuns.filter((x) => x.ours);
+  const others = folderRuns.filter((x) => !x.ours);
+  const list = (xs, from) => (xs.length ? `<ol class="lb-collectitems">${xs.map((x) => `<li class="${x.ours ? 'ours' : ''}"><p><b>${runLine(x)}</b>${x.ours ? '' : ' <span class="lb-mut">· de otra guía</span>'}<br><small class="lb-mut">${runWhat(x)}</small></p>${x.ours ? `<button type="button" class="lb-btn" data-es="collect-run" data-i="${folderRuns.indexOf(x)}">Aplicar esta</button>` : ''}</li>`).join('')}</ol>` : from);
+  const newest = mine[0];
+  if (!newest) {
+    box.innerHTML = `${head}<p class="lb-warn">En esta carpeta no hay nada que tu IA haya escrito para «${esc(G.title)}».${others.length ? ' Hay de otras guías:' : ' Elige la carpeta de tu materia, o su carpeta <code>.studium</code>.'}</p>${list(others, '')}`;
+    return;
+  }
+  const stamp = C.stampOf(newest);
+  const last = local(APPLIED)[G.id];
+  const already = last?.stamp === stamp && last?.version === G.head?.id;
+  const runningNote = newest.maybeRunning || !newest.done ? `<p class="lb-warn">${newest.done ? 'Puede que tu IA siga escribiendo en esa carpeta' : 'Tu IA todavía no marcó que terminó'}: cuando termine, pulsa otra vez «Recoger lo que hizo tu IA».</p>` : '';
+  const rest = `${mine.length > 1 ? `<details class="lb-inner"><summary>Antes, en esta carpeta (${mine.length - 1})</summary>${list(mine.slice(1), '')}</details>` : ''}${others.length ? `<details class="lb-inner"><summary>De otras guías (${others.length})</summary>${list(others, '')}</details>` : ''}`;
+  if (already) { box.innerHTML = `${head}<p>Tu guía ya tiene lo más reciente de tu IA: <b>${runLine(newest)}</b>.<br><small class="lb-mut">${runWhat(newest)}</small></p>${runningNote}${rest}`; return; }
+  box.innerHTML = `${head}<p class="lb-mut">Aplicando lo más reciente: <b>${runLine(newest)}</b>…</p>`;
+  try {
+    const written = await applyRun(newest);
+    // The guide is drawn again with what was applied; the panel comes back on top of it, saying what it applied.
+    repaint();
+    $('[data-folder]', collectPanel(r)).innerHTML = `${head}<p class="lb-ok">Aplicado lo más reciente de tu IA: <b>${runLine(newest)}</b>.<br><small class="lb-mut">${runWhat(newest)} · ${written.length} ${written.length === 1 ? 'parte' : 'partes'}. Si no era esto, «Deshacer el último cambio» en ⋯.</small></p>${runningNote}${rest}`;
+    ctx?.toast?.(`Recogido y aplicado lo que tu IA escribió el ${C.whenOf(newest.newest)}.`);
+  } catch (e) {
+    box.innerHTML = `${head}<p class="lb-warn">No se pudo aplicar: ${esc(e?.message ?? e)}</p>${rest}`;
+  }
+}
+async function applyRun(run) {
+  const outputs = Object.fromEntries(Object.entries(run.files).filter(([n]) => n !== 'RESPUESTA.md'));
+  const written = await applyGot({ text: '', outputs, session: run.session, model: run.model, effort: run.effort }, run.id);
+  keepLocal(APPLIED, G.id, { stamp: C.stampOf(run), version: G.head?.id ?? '', at: Date.now() });
+  return written;
 }
 async function loadCollect(r) {
   const el = $('.lb-collectpanel [data-collect-list]', r);
@@ -1220,27 +1294,27 @@ async function loadCollect(r) {
   const mine = sessionOf();
   let note = '';
   let results = []; let sessions = [];
-  if (!ai.bridgeOf()?.token) note = `<p class="lb-warn">Studium no está conectado a tu puente en este navegador, y lo que escribió tu IA está guardado en él. Ábrelo en una terminal (<code>${esc(ai.bridgeCommand())}</code>) y conéctalo en Ajustes → Tu IA; luego vuelve aquí.</p>`;
-  else if (ai.bridgeOld()) note = '<p class="lb-warn">Tu puente es una versión anterior y no puede dar lo que guardó. Actualízalo (Ajustes → Tu IA dice cómo) y vuelve aquí.</p>';
+  if (!ai.bridgeOf()?.token) note = `<p class="lb-mut">Studium no está conectado a tu puente en este navegador.</p>`;
+  else if (ai.bridgeOld()) note = '<p class="lb-mut">Tu puente es una versión anterior y no puede dar lo que guardó.</p>';
   else {
-    try { [results, sessions] = await Promise.all([ai.bridgeResults(), ai.bridgeRecoverable(mine ? [mine] : [])]); } catch (e) { note = `<p class="lb-warn">El puente no responde (${esc(e.message)}). Ábrelo en una terminal: <code>${esc(ai.bridgeCommand())}</code>, y vuelve a pulsar «Recoger lo que hizo tu IA».</p>`; }
+    try { [results, sessions] = await Promise.all([ai.bridgeResults(), ai.bridgeRecoverable(mine ? [mine] : [])]); } catch (e) { note = `<p class="lb-mut">El puente no responde (${esc(e.message)}).</p>`; }
   }
   const row = (key, value, when, where, names, ours) => {
     const fits = fitsGuide(names);
-    return `<li class="${ours ? 'ours' : ''}"><p><b>${esc(when)}</b>${ours ? ' <span class="lb-tag">de esta guía</span>' : ''}<br><small class="lb-mut">${where ? `${esc(where)} · ` : ''}escribió ${esc(names.join(', ') || 'nada')}</small></p>
-      ${fits.length ? `<button type="button" class="lb-btn primary" data-es="collect-apply" data-${key}="${esc(value)}">Aplicar a esta guía (${fits.length} ${fits.length === 1 ? 'parte' : 'partes'})</button>` : '<small class="lb-mut">Sus partes no corresponden a esta guía.</small>'}</li>`;
+    return `<li class="${ours ? 'ours' : ''}"><p><b>${esc(when)}</b>${ours ? ' <span class="lb-mut">· de esta guía</span>' : ''}<br><small class="lb-mut">${where ? `${esc(where)} · ` : ''}escribió ${esc(names.join(', ') || 'nada')}</small></p>
+      ${fits.length ? `<button type="button" class="lb-btn" data-es="collect-apply" data-${key}="${esc(value)}">Aplicar esta</button>` : '<small class="lb-mut">Sus partes no corresponden a esta guía.</small>'}</li>`;
   };
+  const time = (at) => new Date(at).getTime() || 0;
   const items = [
-    ...results.filter((x) => x.files?.length).map((x) => { const ours = pend?.runId === x.id || String(x.label ?? '').includes(`«${G.title}»`); return { at: x.at, ours, html: row('result', x.id, `${whenOf(x.at)} · ${x.label || 'pedido de Studium'}`, 'guardado en el puente', x.files, ours) }; }),
-    ...sessions.map((x) => ({ at: x.at, ours: !!mine && x.session === mine, html: row('session', x.session, `${whenOf(x.at)} · sesión de Claude Code`, String(x.cwd ?? ''), Object.keys(x.files ?? {}), !!mine && x.session === mine) })),
-  ].sort((a, b) => (Number(b.ours) - Number(a.ours)) || String(b.at).localeCompare(String(a.at)));
-  el.innerHTML = `${note}${items.length ? `<ol class="lb-collectitems">${items.map((x) => x.html).join('')}</ol>` : note ? '' : '<p class="lb-mut">El puente no tiene nada guardado de tu IA.</p>'}`;
+    ...results.filter((x) => x.files?.length).map((x) => { const ours = pend?.runId === x.id || String(x.label ?? '').includes(`«${G.title}»`); return { at: time(x.at), ours, html: row('result', x.id, `${C.whenOf(time(x.at))} · ${x.label || 'pedido de Studium'}`, 'copia del puente', x.files, ours) }; }),
+    ...sessions.map((x) => ({ at: time(x.at), ours: !!mine && x.session === mine, html: row('session', x.session, `${C.whenOf(time(x.at))} · sesión de Claude Code`, String(x.cwd ?? ''), Object.keys(x.files ?? {}), !!mine && x.session === mine) })),
+  ].sort((a, b) => (Number(b.ours) - Number(a.ours)) || b.at - a.at);
+  el.innerHTML = `<p class="lb-mut">Una copia de lo que había cuando cada pedido terminó; lo de tu carpeta (arriba) puede ser más reciente.</p>${note}${items.length ? `<ol class="lb-collectitems">${items.map((x) => x.html).join('')}</ol>` : note ? '' : '<p class="lb-mut">El puente no tiene nada guardado.</p>'}`;
 }
-// Applies what was collected: saved as a new version, never asking the AI (no topic missing is written here).
-async function collectApply(b) {
-  const r = b.dataset.session ? await ai.bridgeRecover(b.dataset.session) : await ai.bridgeResult(b.dataset.result);
-  if (!r || (!Object.keys(r.outputs ?? {}).length && !r.text)) throw new Error('El puente ya no tiene esos archivos.');
+// Applies what was collected as a new version, never asking the AI (no topic missing is written here).
+async function applyGot(r, runId = '') {
   const got = { ...r, way: 'bridge:claude', provider: 'anthropic' };
+  if (!Object.keys(got.outputs ?? {}).length && !got.text) throw new Error('No trae ningún archivo.');
   await ensureBase();
   if (got.session) await keepSession(got.session);
   let written;
@@ -1253,8 +1327,13 @@ async function collectApply(b) {
     if (a.lessons.length) await proposeLessons(a.lessons, { de: 'recogido', guia: G.id, titulo: G.title, kind: 'estudio' }).catch(() => 0);
   }
   const p = local(PENDING)[G.id];
-  if (p && (!b.dataset.result || p.runId === b.dataset.result)) keepLocal(PENDING, G.id, null);
+  if (p && (!runId || p.runId === runId)) keepLocal(PENDING, G.id, null);
   return written;
+}
+async function collectApply(b) {
+  const r = b.dataset.session ? await ai.bridgeRecover(b.dataset.session) : await ai.bridgeResult(b.dataset.result);
+  if (!r) throw new Error('El puente ya no tiene esos archivos.');
+  return applyGot(r, b.dataset.result ?? '');
 }
 async function askChange(note, first, box) {
   await ensureBase();
@@ -1803,8 +1882,9 @@ function wire(r) {
     // Hiding the panel never stops the AI (his words: it could not be hidden to keep reading while it worked).
     if (kind === 'ask-close' || kind === 'ask-hide') { $('.lb-askpanel', r).hidden = true; return; }
     if (kind === 'collect') { stopped = false; await busy(b, async () => { const got = await collect(boxOf(b)); if (!got) return; repaint(); ctx?.toast?.(`Aplicado lo que escribió tu IA${got.learned ? `; anotó ${got.learned} ${got.learned === 1 ? 'aprendizaje' : 'aprendizajes'}` : ''}.`); }); return; }
-    if (kind === 'collect-open') { collectOpen(r); return; }
+    if (kind === 'collect-open' || kind === 'collect-change') { await collectFolder(r, { change: kind === 'collect-change' }); return; }
     if (kind === 'collect-close') { $('.lb-collectpanel', r)?.remove(); return; }
+    if (kind === 'collect-run') { const run = folderRuns[Number(b.dataset.i)]; if (!run) return; await busy(b, async () => { const w = await applyRun(run); $('.lb-collectpanel', r)?.remove(); repaint(); ctx?.toast?.(`Aplicado lo que tu IA escribió el ${C.whenOf(run.newest)} (${w.length} ${w.length === 1 ? 'parte' : 'partes'}). Si no era esto, «Deshacer el último cambio» en ⋯.`); }); return; }
     if (kind === 'collect-apply') { await busy(b, async () => { const w = await collectApply(b); if (!w) return; $('.lb-collectpanel', r)?.remove(); repaint(); ctx?.toast?.(`Recogido y aplicado (${w.length} ${w.length === 1 ? 'parte' : 'partes'}). Si no era esto, «Deshacer el último cambio» en ⋯.`); }); return; }
     if (kind === 'collect-forget') { keepLocal(PENDING, G.id, null); repaint(); return; }
     if (kind === 'stop') { stopped = true; ctl?.abort(); return; }
