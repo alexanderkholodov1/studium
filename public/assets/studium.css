@@ -4028,6 +4028,14 @@ canvas.prop { display: block; }
 .lb-ask { position: fixed; right: 78px; bottom: 20px; z-index: 7; padding: 12px 18px; border: 0; border-radius: 16px; background: var(--lb-accent); color: #fff; font: 800 15px var(--display); cursor: pointer; box-shadow: 0 14px 30px -14px rgba(0, 0, 0, .6), inset 0 -4px 0 rgba(0, 0, 0, .2); }
 .lb-askpanel { position: fixed; right: 20px; bottom: 20px; z-index: 10; width: min(560px, calc(100vw - 40px)); max-height: calc(100vh - 40px); overflow: auto; padding: 18px 20px; border: 1px solid var(--lb-line); border-radius: 20px; background: var(--lb-paper); box-shadow: 0 30px 70px -30px rgba(0, 0, 0, .6); }
 .lb-askpanel h3 { margin: 0 0 6px; font: 800 20px var(--display); }
+/* «Recoger lo que hizo tu IA» in a study guide: the line in «Pedir un cambio a tu IA», and its panel */
+.lb-collect-line { margin: 10px 0; }
+.lb-collectpanel { position: fixed; right: 20px; bottom: 20px; z-index: 12; width: min(560px, calc(100vw - 40px)); max-height: calc(100vh - 40px); overflow: auto; padding: 18px 20px; border: 1px solid var(--lb-line); border-radius: 20px; background: var(--lb-paper); box-shadow: 0 30px 70px -30px rgba(0, 0, 0, .6); }
+.lb-collectpanel h3 { display: flex; justify-content: space-between; align-items: center; margin: 0 0 6px; font: 800 20px var(--display); }
+.lb-collectitems { margin: 10px 0 0; padding: 0; list-style: none; display: grid; gap: 10px; }
+.lb-collectitems li { padding: 10px 12px; border: 1px solid var(--lb-line); border-radius: 12px; overflow-wrap: anywhere; }
+.lb-collectitems li.ours { border-color: var(--lb-accent, currentColor); }
+.lb-collectitems p { margin: 0 0 8px; }
 .lb-askpanel textarea { width: 100%; padding: 10px 12px; border: 1px solid var(--lb-line); border-radius: 12px; background: transparent; color: var(--lb-ink); font: inherit; resize: vertical; }
 .lb-check { display: flex; gap: 8px; align-items: baseline; margin: 8px 0; }
 .lb-check small { color: var(--lb-mut); }
@@ -4407,7 +4415,7 @@ a.lb-btn { text-decoration: none; display: inline-block; }
   html.printing .nav, html.printing .tabbar, html.printing .play, html.printing .fx-top, html.printing .scene, html.printing .fb-fab, html.printing .tour-help,
   html.printing .egg-radio, html.printing .beta-ribbon, html.printing .toast { display: none !important; }
   html.printing main.view:not(:has(.print-root)) { display: none !important; }
-  html.printing .print-root :is(button, select, input, form, nav.top, .lb-top, .lb-side, .lb-ask, .lb-askpanel, .tj-tray, .tj-adjpop, [data-export="skip"]) { display: none !important; }
+  html.printing .print-root :is(button, select, input, form, nav.top, .lb-top, .lb-side, .lb-ask, .lb-askpanel, .lb-collectpanel, .tj-tray, .tj-adjpop, [data-export="skip"]) { display: none !important; }
   html.printing .print-root { box-shadow: none !important; }
   html.printing .print-root section, html.printing .print-root figure { break-inside: avoid-page; }
   html.printing body { background: #fff !important; }

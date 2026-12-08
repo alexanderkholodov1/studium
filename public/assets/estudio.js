@@ -570,7 +570,8 @@ function menuHTML() {
     [G.readonly || G.shared ? '' : mi('data-es="share-open"', 'share', 'Compartir…', VIS_INFO[visNow()].name),
       isTrabajo() && G.owner === uid() && groupOf(G.id) ? mi('data-tj="invite"', 'group', 'Invitar a tu grupo…') : ''],
     [G.shared ? '' : mi('data-es="hist-open"', 'history', 'Historial de versiones'),
-      !G.readonly && canUndo() ? mi('data-es="undo"', 'undo', 'Deshacer el último cambio') : ''],
+      !G.readonly && canUndo() ? mi('data-es="undo"', 'undo', 'Deshacer el último cambio') : '',
+      G.readonly || G.shared || G.viewing ? '' : mi('data-es="collect-open"', 'download', 'Recoger lo que hizo tu IA…')],
     [sub('download', 'Descargar', `${mi('data-es="export-html"', '', 'Página web', '.html')}${mi('data-es="export-pdf"', '', 'PDF', '.pdf')}`)],
     [sub('look', 'Apariencia', `
       ${isHTML() ? row('Página', chips('modo', [['studium', 'Adaptada a Studium'], ['tal-cual', 'Tal cual']], modoOf())) : ''}
@@ -932,6 +933,7 @@ function askPanel(mode = 'change') {
       <textarea name="note" rows="8" maxlength="30000" placeholder="Por ejemplo: qué sobra, qué no se entiende, qué gráfica no sirve, cómo la quieres…">${rest ? esc(rest.nota) : ''}</textarea>
       ${rest ? '' : isHTML() ? '<p class="lb-mut">Tu guía es una página HTML: Claude Code, por el puente, la recibe como archivo y edita solo lo que cambia, sin que se mande entera (gasta mucho menos). El resultado es una versión nueva; la anterior queda en el historial.</p>' : `<label class="lb-check"><input type="checkbox" name="first" ${firstOn() ? 'checked' : ''}> Primero rehaz un tema y muéstramelo; si me gusta, sigue con el resto</label>`}
       ${runHTML()}
+      ${rest ? '' : COLLECT_LINE}
       <p class="lb-btns"><button type="submit" class="lb-btn primary">${rest ? 'Seguir con el resto' : 'Pedir el cambio'}</button><button type="button" class="lb-btn" data-es="ask-close">Cancelar</button></p>
       <div data-live></div></form></div>`;
 }
@@ -1190,6 +1192,71 @@ async function collect(box) {
   await save(adopt(r).next, { tipo: 'escribir', etiqueta: 'Tu IA escribió la guía' }, { ai: madeBy(r) });
   keepLocal(PENDING, G.id, null);
   return { written: ['esquema'], learned: 0 };
+}
+// «Recoger lo que hizo tu IA», always at hand (his report, 2026-12-08: in a written study guide it was nowhere; only
+// the banner of a pending request, which this browser may not have). It lists what the bridge kept for this guide (its
+// results, by the guide's title in their label) and what Claude Code wrote in «salida» (its sessions, this guide's
+// first), and applies one as it is: no AI is asked again, no quota is spent.
+const COLLECT_LINE = '<p class="lb-mut lb-collect-line">¿Tu IA ya trabajó en esta guía y no llegó aquí (se cortó, se cerró la página o el puente)? <button type="button" class="lb-btn" data-es="collect-open">Recoger lo que hizo tu IA</button></p>';
+function collectOpen(r) {
+  closeMenus(null);
+  $('.lb-askpanel', r)?.setAttribute('hidden', '');
+  $('.lb-collectpanel', r)?.remove();
+  (r.querySelector('.lb-app') ?? r).insertAdjacentHTML('beforeend', `<div class="lb-collectpanel" role="dialog" aria-label="Recoger lo que hizo tu IA">
+      <h3>Recoger lo que hizo tu IA <button type="button" class="lb-icon lb-min" data-es="collect-close" aria-label="Cerrar" title="Cerrar">×</button></h3>
+      <p class="lb-mut">Lo que tu IA escribió para esta guía aunque no haya llegado a ella. Se aplica tal cual, sin volver a pedírselo ni gastar tu cuota; si no era eso, «Deshacer el último cambio» en ⋯.</p>
+      <div data-collect-list><p class="lb-mut">Buscando lo que escribió tu IA…</p></div><div data-live></div></div>`);
+  loadCollect(r);
+}
+const whenOf = (at) => { const d = new Date(at); return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('es', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); };
+// Which of these files are this guide's: the page for a guide in HTML; else its outline or topics it has.
+function fitsGuide(names) {
+  if (isHTML()) return names.filter((n) => n === 'guia.html');
+  const ids = new Set((G.outline?.temas ?? []).map((t) => `${t.id}.json`));
+  return names.filter((n) => n === 'esquema.json' || ids.has(n));
+}
+async function loadCollect(r) {
+  const el = $('.lb-collectpanel [data-collect-list]', r);
+  if (!el) return;
+  const pend = local(PENDING)[G.id];
+  const mine = sessionOf();
+  let note = '';
+  let results = []; let sessions = [];
+  if (!ai.bridgeOf()?.token) note = `<p class="lb-warn">Studium no está conectado a tu puente en este navegador, y lo que escribió tu IA está guardado en él. Ábrelo en una terminal (<code>${esc(ai.bridgeCommand())}</code>) y conéctalo en Ajustes → Tu IA; luego vuelve aquí.</p>`;
+  else if (ai.bridgeOld()) note = '<p class="lb-warn">Tu puente es una versión anterior y no puede dar lo que guardó. Actualízalo (Ajustes → Tu IA dice cómo) y vuelve aquí.</p>';
+  else {
+    try { [results, sessions] = await Promise.all([ai.bridgeResults(), ai.bridgeRecoverable(mine ? [mine] : [])]); } catch (e) { note = `<p class="lb-warn">El puente no responde (${esc(e.message)}). Ábrelo en una terminal: <code>${esc(ai.bridgeCommand())}</code>, y vuelve a pulsar «Recoger lo que hizo tu IA».</p>`; }
+  }
+  const row = (key, value, when, where, names, ours) => {
+    const fits = fitsGuide(names);
+    return `<li class="${ours ? 'ours' : ''}"><p><b>${esc(when)}</b>${ours ? ' <span class="lb-tag">de esta guía</span>' : ''}<br><small class="lb-mut">${where ? `${esc(where)} · ` : ''}escribió ${esc(names.join(', ') || 'nada')}</small></p>
+      ${fits.length ? `<button type="button" class="lb-btn primary" data-es="collect-apply" data-${key}="${esc(value)}">Aplicar a esta guía (${fits.length} ${fits.length === 1 ? 'parte' : 'partes'})</button>` : '<small class="lb-mut">Sus partes no corresponden a esta guía.</small>'}</li>`;
+  };
+  const items = [
+    ...results.filter((x) => x.files?.length).map((x) => { const ours = pend?.runId === x.id || String(x.label ?? '').includes(`«${G.title}»`); return { at: x.at, ours, html: row('result', x.id, `${whenOf(x.at)} · ${x.label || 'pedido de Studium'}`, 'guardado en el puente', x.files, ours) }; }),
+    ...sessions.map((x) => ({ at: x.at, ours: !!mine && x.session === mine, html: row('session', x.session, `${whenOf(x.at)} · sesión de Claude Code`, String(x.cwd ?? ''), Object.keys(x.files ?? {}), !!mine && x.session === mine) })),
+  ].sort((a, b) => (Number(b.ours) - Number(a.ours)) || String(b.at).localeCompare(String(a.at)));
+  el.innerHTML = `${note}${items.length ? `<ol class="lb-collectitems">${items.map((x) => x.html).join('')}</ol>` : note ? '' : '<p class="lb-mut">El puente no tiene nada guardado de tu IA.</p>'}`;
+}
+// Applies what was collected: saved as a new version, never asking the AI (no topic missing is written here).
+async function collectApply(b) {
+  const r = b.dataset.session ? await ai.bridgeRecover(b.dataset.session) : await ai.bridgeResult(b.dataset.result);
+  if (!r || (!Object.keys(r.outputs ?? {}).length && !r.text)) throw new Error('El puente ya no tiene esos archivos.');
+  const got = { ...r, way: 'bridge:claude', provider: 'anthropic' };
+  await ensureBase();
+  if (got.session) await keepSession(got.session);
+  let written;
+  if (isHTML()) ({ written } = await finishChange(got, '', false, null, {}));
+  else {
+    const a = adopt(got);
+    if (!a.written.length) throw new Error('Lo que escribió tu IA no trae ninguna parte de esta guía.');
+    await save(a.next, { tipo: 'cambio', etiqueta: 'Recogido lo que escribió tu IA' }, { ai: madeBy(got), pendiente: G.rest });
+    written = a.written;
+    if (a.lessons.length) await proposeLessons(a.lessons, { de: 'recogido', guia: G.id, titulo: G.title, kind: 'estudio' }).catch(() => 0);
+  }
+  const p = local(PENDING)[G.id];
+  if (p && (!b.dataset.result || p.runId === b.dataset.result)) keepLocal(PENDING, G.id, null);
+  return written;
 }
 async function askChange(note, first, box) {
   await ensureBase();
@@ -1653,7 +1720,7 @@ function listenClose() {
 }
 
 /* ---------- what the buttons do ---------- */
-const boxOf = (b) => b.closest('form, .lb-rest, .lb-card')?.querySelector('[data-live]') ?? $('.lb-askpanel [data-live]', root());
+const boxOf = (b) => b.closest('form, .lb-rest, .lb-card, .lb-collectpanel')?.querySelector('[data-live]') ?? $('.lb-askpanel [data-live]', root());
 async function busy(b, work) {
   const was = b?.disabled; if (b) b.disabled = true;
   try { return await work(); } catch (e) {
@@ -1752,6 +1819,9 @@ function wire(r) {
     // Hiding the panel never stops the AI (his words: it could not be hidden to keep reading while it worked).
     if (kind === 'ask-close' || kind === 'ask-hide') { $('.lb-askpanel', r).hidden = true; return; }
     if (kind === 'collect') { stopped = false; await busy(b, async () => { const got = await collect(boxOf(b)); if (!got) return; repaint(); ctx?.toast?.(`Aplicado lo que escribió tu IA${got.learned ? `; anotó ${got.learned} ${got.learned === 1 ? 'aprendizaje' : 'aprendizajes'}` : ''}.`); }); return; }
+    if (kind === 'collect-open') { collectOpen(r); return; }
+    if (kind === 'collect-close') { $('.lb-collectpanel', r)?.remove(); return; }
+    if (kind === 'collect-apply') { await busy(b, async () => { const w = await collectApply(b); if (!w) return; $('.lb-collectpanel', r)?.remove(); repaint(); ctx?.toast?.(`Recogido y aplicado (${w.length} ${w.length === 1 ? 'parte' : 'partes'}). Si no era esto, «Deshacer el último cambio» en ⋯.`); }); return; }
     if (kind === 'collect-forget') { keepLocal(PENDING, G.id, null); repaint(); return; }
     if (kind === 'stop') { stopped = true; ctl?.abort(); return; }
     if (kind === 'share-open') { closeMenus(null); const p = $('.lb-sharepop', r); if (p) { p.remove(); return; } $('.lb-top', r).insertAdjacentHTML('afterend', sharePopHTML()); placeShare(r); return; }
