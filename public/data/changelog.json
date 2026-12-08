@@ -2,6 +2,18 @@
   "about": "Lo que trae cada versión de Studium, en palabras simples. Las mejoras de seguridad se anuncian sin detalles.",
   "versions": [
     {
+      "version": "0.6.0-beta.4.3",
+      "date": "2026-12-08",
+      "title": "Parche: recoger lo que hizo tu IA",
+      "fixed": [
+        "Se corrigió un problema por el que, en una guía de estudio ya escrita, no había cómo recoger lo que tu IA escribió si no llegó a la guía."
+      ],
+      "improved": [
+        "«Recoger lo que hizo tu IA» está en «Pedir un cambio a tu IA» y en el menú ⋯ de tu guía de estudio: muestra lo que tu IA dejó guardado en tu computadora y lo aplica tal cual, sin volver a pedírselo ni gastar tu cuota.",
+        "En las guías de trabajos, «Recoger lo que hizo tu IA» está en la barra de arriba."
+      ]
+    },
+    {
       "version": "0.6.0-beta.4.1",
       "date": "2026-12-02",
       "title": "Parche: tu IA termina lo que empieza",
