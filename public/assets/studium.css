@@ -4030,6 +4030,10 @@ canvas.prop { display: block; }
 .lb-askpanel h3 { margin: 0 0 6px; font: 800 20px var(--display); }
 /* «Recoger lo que hizo tu IA» in a study guide: the line in «Pedir un cambio a tu IA», and its panel */
 .lb-collect-line { margin: 10px 0; }
+.lb-collectpanel .lb-ok { padding: 10px 12px; border-radius: 12px; background: color-mix(in oklab, var(--lb-good, #2e8b57) 14%, transparent); }
+.lb-collectpanel .lb-collect-folder { margin: 6px 0 10px; overflow-wrap: anywhere; }
+.lb-collectpanel .lb-collect-bridge { margin-top: 14px; }
+.lb-collectpanel .lb-collect-bridge > summary { cursor: pointer; font: 700 13.5px var(--display); }
 .lb-collectpanel { position: fixed; right: 20px; bottom: 20px; z-index: 12; width: min(560px, calc(100vw - 40px)); max-height: calc(100vh - 40px); overflow: auto; padding: 18px 20px; border: 1px solid var(--lb-line); border-radius: 20px; background: var(--lb-paper); box-shadow: 0 30px 70px -30px rgba(0, 0, 0, .6); }
 .lb-collectpanel h3 { display: flex; justify-content: space-between; align-items: center; margin: 0 0 6px; font: 800 20px var(--display); }
 .lb-collectitems { margin: 10px 0 0; padding: 0; list-style: none; display: grid; gap: 10px; }

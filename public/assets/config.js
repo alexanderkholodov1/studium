@@ -35,4 +35,4 @@ export const domainsOf = (s) => [...new Set(s.communities.filter((c) => c.active
 export const mailFrom = 'studiumplatform@gmail.com';
 
 // The version of the page, said in feedback and errors.
-export const VERSION = '0.6.0-beta.4.3';
+export const VERSION = '0.6.0-beta.4.4';
